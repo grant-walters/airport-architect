@@ -1,0 +1,5 @@
+[
+  { "id": "wrenfield-r76",  "maker": "Wrenfield", "model": "R76", "seats": 76,  "shape": "airliner_b", "scale": 0.8 },
+  { "id": "halden-120",     "maker": "Halden",    "model": "120", "seats": 120, "shape": "airliner_a", "scale": 0.94 },
+  { "id": "tylero-939",     "maker": "Tylero",    "model": "939", "seats": 180, "shape": "airliner_b", "scale": 1.0 }
+]

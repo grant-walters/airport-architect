@@ -1,0 +1,79 @@
+# Game design
+
+You build and run one American airport, from a private airfield to an international hub. Every flight needs its passengers, its bags and its plane ready at the same moment. When one is late, the game shows you why, and fixing it is the fun.
+
+The terminal, the baggage system and the airfield each play differently and have their own depth. A ready-made version of each means nobody has to master all three.
+
+Only the parts listed under [First prototype](#first-prototype) exist so far. Numbers are starting values, to be changed by playtesting.
+
+## The loop
+
+1. **Plan.** Accept flights and place them in open time slots.
+2. **Prepare.** Build, buy vehicles, set how many stations are open. This also works while the airport is running.
+3. **Run.** The rush tests the plan. Follow problems to their source.
+4. **Review.** A report ranks the day's delays and missed passengers by cause.
+
+Each fix lets the airport take more flights, which exposes the next weak point.
+
+## Rules for every system
+
+- **Every problem explains itself.** A late plane says: waiting for bags, because the sorting room is full, because two flights share it.
+- **Every system can run itself.** Ready-made versions and automatic settings do a decent job. Going deeper earns speed, savings or capacity.
+- **An open box must never be the best terminal.** Secure areas need walls, people slow down when they can't see where to go, and noise spreads through open space.
+
+## Time and crowds
+
+One game hour lasts 5 real minutes at normal speed. Days are slow, planes are full and crowds are big, so a late-game airport feels alive. A full hub aims for 15,000 people at once.
+
+## The parts of the airport
+
+| Part | How it should feel | Main ideas |
+| --- | --- | --- |
+| Terminal | Watching crowds find the flaws in your building | Needs, moods, sight lines, comfort. The airport runs every shop itself |
+| Security | A trade between safety, speed and cost | Strictness, equipment, sealed zones. Run under an invented agency |
+| Baggage | A tidy automation puzzle | Grows in steps: by hand, one belt, screening, tag sorting, early-bag storage |
+| Airfield | Movement and timing | Runway and taxiway layout matters. Controllers direct planes automatically |
+| Vehicles | A shared fleet | Fuel trucks, carts, tugs, buses, fire trucks, snowplows. Dispatch is automatic |
+| Emergencies | Safety net and limit on growth | Fire cover, response times, routes that must stay clear |
+| Airlines | Your main customers | Invented airlines offer routes. On-time flights build trust |
+| Staff | Simple | Assigned to a station or a zone. No shifts |
+
+People stuck in a security line miss their flight. The plane holds its doors for up to 10 game minutes if they are close, then goes.
+
+Attacks and other threats are planned as serious events, seen from above and without gore, with a setting to turn them off. Attackers will have no real-world cause, and nobody's looks or background will ever hint at guilt.
+
+Floors will have no fixed limit. Departures and arrivals are areas like any other, so they can be stacked once floors are unlocked. The challenge is making each easy to reach.
+
+Decoration gives only a small comfort edge. Deep decoration tools come late in development.
+
+## Modes
+
+- **Campaign:** one airport grows through five stages: private airfield, regional, national, international, hub.
+- **Sandbox:** the same simulation with switches for money, unlocks, weather and threats.
+- **Possible later:** city challenges, directing planes by hand, linking several airports.
+
+The setting is several imaginary American cities, each with its own climate.
+
+## First prototype
+
+One small regional airport: one runway, a fixed taxiway, four stands and a terminal you draw.
+
+| Question | Passes if |
+| --- | --- |
+| Is it fun? | The player wants to replay the same day to beat their last result |
+| Do problems explain themselves? | The player can name the cause of a late plane within a few clicks |
+| Does layout matter? | A thoughtful terminal clearly beats an open box with the same equipment |
+| Does the time scale feel right? | Walking and turnarounds look natural at normal speed |
+| Does it run well? | 10,000 people with full lighting hold 60 frames a second on a good gaming PC |
+
+## Planes and names
+
+Planes use real shapes, sizes, seat counts and turnaround times, because those differences make gates and runways interesting. Makers, model names and paint are invented. The United States and the FAA stay real, without the FAA's seal or any suggestion that it endorses the game.
+
+## Modding
+
+Plane types already live in a data file. Other definitions should move to data files where that is easy, so that players can change them later. Modding must not slow down the main game.
+
+## Left out on purpose
+
+Flying planes or driving vehicles by hand. Real airlines, airports and liveries. Outside shop owners. Crew schedules. Ticket pricing. Stock deliveries, spare parts and aircraft repair. Customs forms and other paperwork. Multiplayer, consoles, phones and browsers.

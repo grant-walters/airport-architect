@@ -1,0 +1,11 @@
+bin/
+obj/
+.godot/
+.vs/
+.vscode/
+.idea/
+*.user
+/build/
+*.tmp
+.DS_Store
+.claude/settings.local.json

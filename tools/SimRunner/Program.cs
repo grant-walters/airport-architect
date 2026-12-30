@@ -1,0 +1,35 @@
+// Runs whole days without graphics. Usage: dotnet run --project tools/SimRunner -c Release [starter|thoughtful|openbox] [seed] [-v]
+using AirportSim;
+
+string name = args.FirstOrDefault(a => char.IsLetter(a[0])) ?? "starter";
+int seed = args.Select(a => int.TryParse(a, out int s) ? s : 0).FirstOrDefault(s => s > 0, 1);
+bool verbose = args.Contains("-v");
+var layout = name switch { "thoughtful" => Presets.Thoughtful(), "openbox" => Presets.OpenBox(), _ => Presets.Starter() };
+var plan = Planner.StandardDay();
+var sim = new Simulation(layout, plan, seed);
+foreach (var i in sim.Map.Check([.. plan.Select(f => f.Stand)])) Console.WriteLine($"{(i.Blocks ? "ERROR" : "warning")}: {i.Text} {i.At}");
+Console.WriteLine($"{name}: cost ${layout.TotalCost():N0}, running cost ${layout.WagesPerHour():N0} an hour");
+
+int peak = 0; double sum = 0, max = 0;
+while (!sim.Finished && sim.Time < 6000)
+{
+    sim.Step();
+    peak = Math.Max(peak, sim.PeopleInside); sum += sim.LastStepMs; max = Math.Max(max, sim.LastStepMs);
+    if (verbose && sim.Ticks % 1500 == 0)
+    {
+        Console.WriteLine($"-- {Planner.Clock(sim.Minute)} people {sim.PeopleInside}, cars waiting {sim.CarsWaiting}, missed {sim.TotalMissed}");
+        foreach (var a in sim.Alerts().Take(4)) Console.WriteLine($"   ! {a.text}");
+        foreach (var f in sim.Flights.Where(f => f.PushedAt < 0 && sim.Minute > f.Plan.Departs)) Console.WriteLine("   " + string.Join(" > ", sim.Why(f).Select(l => l.Text)));
+    }
+}
+var r = sim.MakeReview();
+Console.WriteLine($"Ended {Planner.Clock(sim.Minute)}, finished {sim.Finished}, still inside {sim.PeopleInside}. Peak {peak} people. Step avg {sum / sim.Ticks:F3} ms, max {max:F2} ms");
+Console.WriteLine($"Grade {r.Grade}  result ${r.Result:N0}  on time {r.OnTime}/{r.Flights}  boarded {r.Boarded}/{r.Passengers}  missed {r.Missed} ({r.MissedOurFault} our fault)  mood {r.MoodAverage:F0}  food ${r.Food:N0}");
+foreach (var l in r.Lines) Console.WriteLine($"  ${l.Cost,6:N0}  {l.Text}");
+if (verbose) foreach (var f in sim.Flights) Console.WriteLine($"  {f.Plan.Code} {f.Plan.Seats} stand {f.Plan.Stand + 1}: arr {Planner.Clock(f.Plan.Arrives)} onstand {(f.OnStandAt - f.ArrivalTime) / 5:F0} late, left {f.MinutesLate:F0} late, {f.Boarded}/{f.Expected} aboard, bags {f.BagsLoaded}/{f.BagsAccepted}");
+if (!sim.Finished)
+{
+    var states = new Dictionary<string, int>();
+    for (int i = 0; i < sim.Crowd.High; i++) if (sim.Crowd.Mode[i] != Move.None) { string k = sim.P[i].State + "/" + sim.Crowd.Mode[i]; states[k] = states.GetValueOrDefault(k) + 1; }
+    Console.WriteLine("Stuck: " + string.Join(", ", states.Select(s => $"{s.Key} {s.Value}")));
+}

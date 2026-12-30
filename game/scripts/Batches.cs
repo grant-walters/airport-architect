@@ -1,0 +1,231 @@
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using AirportSim;
+using Godot;
+
+namespace AirportGame;
+
+/// <summary>Draws any number of coloured boxes in one go. Most of the prototype's shapes are made of these.</summary>
+public partial class BoxBatch : MultiMeshInstance3D
+{
+    readonly List<float> data = [];
+    int count, capacity;
+    bool uploaded;
+
+    public static BoxBatch Make(Node parent, bool glow = false, bool glass = false, bool shadows = true)
+    {
+        var mat = new StandardMaterial3D { VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true, Roughness = 0.75f };
+        if (glow) { mat.ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded; mat.Transparency = BaseMaterial3D.TransparencyEnum.Alpha; }
+        if (glass)
+        {
+            mat.Transparency = BaseMaterial3D.TransparencyEnum.Alpha; mat.Roughness = 0.08f; mat.Metallic = 0.4f;
+            mat.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
+        }
+        var b = new BoxBatch
+        {
+            Multimesh = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, Mesh = new BoxMesh { Material = mat } },
+            CastShadow = shadows && !glow && !glass ? ShadowCastingSetting.On : ShadowCastingSetting.Off,
+            CustomAabb = new Aabb(new(-2000, -10, -1500), new(5000, 500, 3000)),
+        };
+        parent.AddChild(b);
+        return b;
+    }
+
+    public void Begin() { data.Clear(); count = 0; }
+
+    public void Add(Vector3 center, Vector3 size, Color c) => Add(center, size, c, 1, 0);
+
+    /// <summary>A box turned to face (fx, fz). Its own forward is -Z.</summary>
+    public void Add(Vector3 center, Vector3 size, Color c, float cos, float sin)
+    {
+        // columns: right (x), up (y), back (z)
+        data.Add(cos * size.X); data.Add(0); data.Add(sin * size.Z); data.Add(center.X);
+        data.Add(0); data.Add(size.Y); data.Add(0); data.Add(center.Y);
+        data.Add(-sin * size.X); data.Add(0); data.Add(cos * size.Z); data.Add(center.Z);
+        data.Add(c.R); data.Add(c.G); data.Add(c.B); data.Add(c.A);
+        count++;
+    }
+
+    public void End()
+    {
+        if (count > capacity) { capacity = Math.Max(64, count * 3 / 2); Multimesh.InstanceCount = capacity; }
+        Multimesh.VisibleInstanceCount = count;
+        if (count == 0) return;
+        while (data.Count < capacity * 16) data.Add(0);
+        RenderingServer.MultimeshSetBuffer(Multimesh.GetRid(), System.Runtime.InteropServices.CollectionsMarshal.AsSpan(data));
+    }
+}
+
+/// <summary>A small model made of boxes in its own space, facing -Z, that can be stamped anywhere.</summary>
+public sealed class BoxModel
+{
+    public readonly List<(Vector3 at, Vector3 size, Color color, bool glow)> Parts = [];
+    public BoxModel Box(float x, float y, float z, float w, float h, float d, string color, bool glow = false)
+    { Parts.Add((new(x, y, z), new(w, h, d), new Color(color), glow)); return this; }
+
+    public void Stamp(BoxBatch solid, BoxBatch glow, Vector3 at, Vector2 face, Color? paint = null, float scale = 1)
+    {
+        // rotation that turns -Z toward face
+        float l = face.Length(); if (l < 1e-4f) { face = new(0, -1); l = 1; }
+        float cos = -face.Y / l, sin = -face.X / l;
+        foreach (var (p, s, c, g) in Parts)
+        {
+            var w = new Vector3(cos * p.X + sin * p.Z, p.Y, -sin * p.X + cos * p.Z) * scale + at;
+            var color = paint is { } pc && c.R > 0.99f && c.G < 0.01f && c.B > 0.99f ? pc : c;   // magenta = paint me
+            (g ? glow : solid).Add(w, s * scale, color, cos, sin);
+        }
+    }
+}
+
+/// <summary>Draws the crowd: a detailed figure close to the camera and a simple one far away.</summary>
+public partial class PeopleView : Node3D
+{
+    MultiMeshInstance3D near = null!, far = null!;
+    float[] nearData = [], farData = [];
+    readonly float[] phase;
+    readonly int capacity;
+    public int NearCount, FarCount;
+    public float DetailDistance = 70;
+    public Func<int, (Color shirt, bool sit, bool bag)> Look = i => (Palette[i % Palette.Length], false, i % 3 == 0);
+
+    public static readonly Color[] Palette =
+    [
+        new("c8553d"), new("2f6690"), new("e8e4d9"), new("3a5a40"), new("6d597a"), new("d9a441"), new("44576b"), new("9b2335"),
+        new("7ea3b8"), new("e0b1a0"), new("242b33"), new("8a8f98"), new("5b8e7d"), new("b56576"), new("f1f1ee"), new("34516b"),
+    ];
+
+    public PeopleView() : this(6000) { }
+    public PeopleView(int cap) { capacity = cap; phase = new float[cap]; }
+
+    public override void _Ready()
+    {
+        var mat = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/person.gdshader") };
+        near = Make(Figure(false), mat); far = Make(Figure(true), mat);
+        nearData = new float[capacity * 20]; farData = new float[capacity * 20];
+        for (int i = 0; i < capacity; i++) phase[i] = i * 1.7f % 6.28f;
+    }
+
+    MultiMeshInstance3D Make(Mesh mesh, Material mat)
+    {
+        mesh.SurfaceSetMaterial(0, mat);
+        var m = new MultiMeshInstance3D
+        {
+            Multimesh = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, UseCustomData = true, Mesh = mesh, InstanceCount = capacity, VisibleInstanceCount = 0 },
+            CustomAabb = new Aabb(new(-600, -5, -600), new(1500, 60, 1500)),
+        };
+        AddChild(m);
+        return m;
+    }
+
+    /// <summary>Low-poly person, 1.75 m tall, facing -Z.</summary>
+    static ArrayMesh Figure(bool simple)
+    {
+        var st = new SurfaceTool();
+        st.Begin(Mesh.PrimitiveType.Triangles);
+        void Tube(int part, float swing, Vector3 a, float rax, float raz, Vector3 b, float rbx, float rbz, int sides)
+        {
+            for (int i = 0; i < sides; i++)
+            {
+                float t0 = i * Mathf.Tau / sides, t1 = (i + 1) * Mathf.Tau / sides;
+                Vector3 P(Vector3 c, float rx, float rz, float t) => c + new Vector3(Mathf.Cos(t) * rx, 0, Mathf.Sin(t) * rz);
+                Vector3 N(float t) => new Vector3(Mathf.Cos(t), 0.15f, Mathf.Sin(t)).Normalized();
+                V(P(a, rax, raz, t0), N(t0)); V(P(b, rbx, rbz, t0), N(t0)); V(P(b, rbx, rbz, t1), N(t1));
+                V(P(a, rax, raz, t0), N(t0)); V(P(b, rbx, rbz, t1), N(t1)); V(P(a, rax, raz, t1), N(t1));
+                V(b, Vector3.Up); V(P(b, rbx, rbz, t1), Vector3.Up); V(P(b, rbx, rbz, t0), Vector3.Up);
+            }
+            void V(Vector3 p, Vector3 n) { st.SetUV(new(part, swing)); st.SetNormal(n); st.SetColor(Colors.White); st.AddVertex(p); }
+        }
+        if (simple)
+        {
+            Tube(2, 0, new(0, 0, 0), 0.13f, 0.11f, new(0, 0.86f, 0), 0.17f, 0.12f, 4);
+            Tube(0, 0, new(0, 0.84f, 0), 0.2f, 0.13f, new(0, 1.45f, 0), 0.23f, 0.12f, 4);
+            Tube(1, 0, new(0, 1.47f, 0), 0.09f, 0.1f, new(0, 1.66f, 0), 0.1f, 0.11f, 4);
+            Tube(4, 0, new(0, 1.62f, 0), 0.11f, 0.12f, new(0, 1.76f, 0), 0.07f, 0.08f, 4);
+            Tube(5, 0, new(0.34f, 0.05f, 0.25f), 0.17f, 0.12f, new(0.34f, 0.6f, 0.25f), 0.17f, 0.12f, 4);
+        }
+        else
+        {
+            foreach (float s in new[] { -1f, 1f })
+            {
+                Tube(2, s, new(s * 0.1f, 0.0f, -0.03f), 0.065f, 0.13f, new(s * 0.1f, 0.09f, 0), 0.06f, 0.08f, 6);
+                Tube(2, s, new(s * 0.1f, 0.07f, 0), 0.06f, 0.065f, new(s * 0.095f, 0.88f, 0), 0.09f, 0.1f, 6);
+                Tube(3, s, new(s * 0.29f, 0.8f, 0), 0.045f, 0.05f, new(s * 0.235f, 1.42f, 0), 0.055f, 0.065f, 5);
+            }
+            Tube(0, 0, new(0, 0.84f, 0), 0.185f, 0.12f, new(0, 1.1f, 0), 0.17f, 0.11f, 8);
+            Tube(0, 0, new(0, 1.1f, 0), 0.17f, 0.11f, new(0, 1.38f, 0), 0.22f, 0.125f, 8);
+            Tube(0, 0, new(0, 1.38f, 0), 0.22f, 0.125f, new(0, 1.47f, 0), 0.1f, 0.08f, 8);
+            Tube(1, 0, new(0, 1.45f, 0), 0.055f, 0.055f, new(0, 1.54f, 0), 0.06f, 0.06f, 6);
+            Tube(1, 0, new(0, 1.52f, -0.01f), 0.065f, 0.075f, new(0, 1.62f, -0.01f), 0.088f, 0.105f, 8);
+            Tube(1, 0, new(0, 1.62f, -0.01f), 0.088f, 0.105f, new(0, 1.71f, 0), 0.08f, 0.09f, 8);
+            Tube(4, 0, new(0, 1.6f, 0.03f), 0.098f, 0.098f, new(0, 1.7f, 0.02f), 0.098f, 0.112f, 8);
+            Tube(4, 0, new(0, 1.7f, 0.015f), 0.098f, 0.112f, new(0, 1.77f, 0.01f), 0.05f, 0.06f, 8);
+            Tube(5, 0, new(0.36f, 0.06f, 0.25f), 0.19f, 0.13f, new(0.36f, 0.62f, 0.25f), 0.19f, 0.13f, 4);
+            Tube(5, 0, new(0.36f, 0.62f, 0.25f), 0.02f, 0.02f, new(0.33f, 0.98f, 0.12f), 0.02f, 0.02f, 4);
+        }
+        return st.Commit();
+    }
+
+    /// <param name="alpha">How far between the last two simulation steps to draw.</param>
+    /// <param name="dt">Simulated seconds since the last frame, so legs keep pace with speed settings.</param>
+    public void Draw(Crowd c, float alpha, Vector3 camera, float dt)
+    {
+        int n = c.High, chunks = (n + 511) / 512;
+        if (chunkNear.Length < chunks) { chunkNear = new int[chunks]; chunkFar = new int[chunks]; }
+        float limit = DetailDistance * DetailDistance;
+        // First count each block so every core knows where to write.
+        Parallel.For(0, chunks, k =>
+        {
+            int a = 0, b = 0;
+            for (int i = k * 512; i < Math.Min(n, k * 512 + 512); i++)
+            {
+                if (c.Mode[i] == Move.None || c.Hidden[i]) continue;
+                if (Near(c, i, camera, limit)) a++; else b++;
+            }
+            chunkNear[k] = a; chunkFar[k] = b;
+        });
+        int sa = 0, sb = 0;
+        for (int k = 0; k < chunks; k++) { (chunkNear[k], sa) = (sa, sa + chunkNear[k]); (chunkFar[k], sb) = (sb, sb + chunkFar[k]); }
+        NearCount = sa; FarCount = sb;
+        Parallel.For(0, chunks, k =>
+        {
+            int a = chunkNear[k] * 20, b = chunkFar[k] * 20;
+            for (int i = k * 512; i < Math.Min(n, k * 512 + 512); i++)
+            {
+                if (c.Mode[i] == Move.None || c.Hidden[i]) continue;
+                if (Near(c, i, camera, limit)) { Write(nearData, a, c, i, alpha, dt); a += 20; } else { Write(farData, b, c, i, alpha, dt); b += 20; }
+            }
+        });
+        Send(near, nearData, sa); Send(far, farData, sb);
+    }
+    int[] chunkNear = [], chunkFar = [];
+
+    static bool Near(Crowd c, int i, Vector3 cam, float limit)
+    {
+        float dx = c.X[i] - cam.X, dz = c.Y[i] - cam.Z;
+        return dx * dx + dz * dz + cam.Y * cam.Y < limit;
+    }
+
+    static void Send(MultiMeshInstance3D m, float[] data, int count)
+    {
+        m.Multimesh.VisibleInstanceCount = count;
+        if (count > 0) RenderingServer.MultimeshSetBuffer(m.Multimesh.GetRid(), data);
+    }
+
+    void Write(float[] d, int o, Crowd c, int i, float alpha, float dt)
+    {
+        float x = c.PrevX[i] + (c.X[i] - c.PrevX[i]) * alpha, z = c.PrevY[i] + (c.Y[i] - c.PrevY[i]) * alpha;
+        float fx = c.FaceX[i], fz = c.FaceY[i], l = MathF.Sqrt(fx * fx + fz * fz);
+        if (l < 1e-3f) { fx = 0; fz = -1; l = 1; }
+        float cos = -fz / l, sin = -fx / l;
+        var (shirt, sit, bag) = Look(i);
+        float r = (i * 2654435761u % 1000) / 1000f, size = 0.92f + r * 0.14f;
+        phase[i] = (phase[i] + c.Pace[i] * dt * 4.2f) % Mathf.Tau;
+        d[o] = cos * size; d[o + 1] = 0; d[o + 2] = sin * size; d[o + 3] = x;
+        d[o + 4] = 0; d[o + 5] = size; d[o + 6] = 0; d[o + 7] = 0.03f;
+        d[o + 8] = -sin * size; d[o + 9] = 0; d[o + 10] = cos * size; d[o + 11] = z;
+        shirt = shirt.SrgbToLinear();
+        d[o + 12] = shirt.R; d[o + 13] = shirt.G; d[o + 14] = shirt.B; d[o + 15] = 1;
+        d[o + 16] = phase[i]; d[o + 17] = MathF.Min(1, c.Pace[i] / 1.4f); d[o + 18] = r; d[o + 19] = (sit ? 1 : 0) + (bag ? 2 : 0);
+    }
+}
