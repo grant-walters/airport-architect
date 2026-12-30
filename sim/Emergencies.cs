@@ -34,7 +34,7 @@ public static class FireRoute
     const float ApronEdge = -76;
     public static Vector2 RunwayMiddle(bool longRunway) => new((Airfield.RunwayWest + Airfield.RunwayEast(longRunway)) / 2, Airfield.RunwayY);
 
-    public static Vector2[] To(Vector2 from, Vector2 target) => target.Y > ApronEdge
+    public static Vector2[] To(Vector2 from, Vector2 target) => target.Y <= ApronEdge && from.Y <= ApronEdge ? [target] : target.Y > ApronEdge
         ? [new(from.X, ApronEdge), new(target.X, ApronEdge), target]
         : [new(from.X, ApronEdge), target];
 
@@ -82,6 +82,13 @@ public sealed partial class Simulation
     void SyncFireTrucks()
     {
         int want = Layout.FireCover;
+        if (Layout.FireStation is { } station)
+            foreach (var t in FireTrucks)
+            {   // the station may have been moved
+                var home = station + new Vector2(-5.2f + t.Id % 3 * 5.2f, t.Id / 3 * 2f);
+                if (t.Home == home) continue;
+                t.Home = home; if (t.State == TruckState.Ready) t.Pos = home; else if (t.State == TruckState.Returning) Send(t, home, TruckState.Returning);
+            }
         while (FireTrucks.Count < want)
         {
             int n = FireTrucks.Count;

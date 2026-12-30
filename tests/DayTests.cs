@@ -6,7 +6,7 @@ static class Day
     public static Simulation Run(Layout l, int seed = 1, Action<Simulation>? each = null)
     {
         var sim = new Simulation(l, Planner.StandardDay(), seed);
-        while (!sim.Finished && sim.Time < 6000) { sim.Step(); each?.Invoke(sim); }
+        while (!sim.Finished && sim.Time < 7300) { sim.Step(); each?.Invoke(sim); }
         return sim;
     }
 }
@@ -90,7 +90,7 @@ public class LiveEditTests
     {
         var layout = Presets.Starter();
         var sim = new Simulation(layout, Planner.StandardDay(), 4);
-        while (!sim.Finished && sim.Time < 6000)
+        while (!sim.Finished && sim.Time < 7300)
         {
             sim.Step();
             if (sim.Ticks == 6000) { layout.Bulldoze(12, 37); layout.Bulldoze(8, 36); layout.Bulldoze(60, 22); sim.ApplyLayout(layout); }
@@ -152,14 +152,14 @@ public class ChaosTests
         var rng = new Random(seed);
         var layout = Presets.Starter();
         var sim = new Simulation(layout, Planner.StandardDay(), seed);
-        while (!sim.Finished && sim.Time < 2600)
+        while (!sim.Finished && sim.Time < 3900)
         {
             sim.Step();
             if (sim.Ticks % 150 != 0) continue;
             for (int k = 0; k < 3; k++)
             {
                 int x = rng.Next(Layout.W), y = rng.Next(Layout.PavementY);
-                switch (rng.Next(7))
+                switch (rng.Next(8))
                 {
                     case 0: layout.Bulldoze(x, y); break;
                     case 1: layout.SetTile(x, y, (Tile)rng.Next(4)); break;
@@ -167,7 +167,8 @@ public class ChaosTests
                     case 3: if (layout.Objects.Count > 0) layout.Objects.RemoveAt(rng.Next(layout.Objects.Count)); break;
                     case 4: if (layout.Objects.Count > 0) { var o = layout.Objects[rng.Next(layout.Objects.Count)]; o.Open = !o.Open; } break;
                     case 5: layout.Tugs = 1 + rng.Next(3); layout.BagCarts = 1 + rng.Next(4); layout.FuelTrucks = 1 + rng.Next(3); break;
-                    default: var kind = (Kind)rng.Next(10); layout.Place(kind, kind == Kind.SortRoom ? 0 : x, kind == Kind.Gate ? 0 : y, kind == Kind.Gate ? 0 : rng.Next(4), out _); break;
+                    default: var kind = (Kind)rng.Next(10); layout.Place(kind, kind == Kind.SortRoom ? 0 : x, kind == Kind.Gate && rng.Next(2) == 0 ? 0 : y, kind == Kind.Gate && rng.Next(2) == 0 ? 0 : rng.Next(4), out _); break;
+                    case 6: if (layout.Objects.Count > 0) layout.Move(layout.Objects[rng.Next(layout.Objects.Count)].Id, x, y, rng.Next(4), out _); break;
                 }
             }
             sim.ApplyLayout(layout);

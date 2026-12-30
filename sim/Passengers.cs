@@ -20,6 +20,7 @@ public struct Passenger
     public float Mood, Hunger, Toilet, Money;
     public float Timer, LineSince, LongestLine;
     public bool HasBag, Screened, Departing, GaveUp;
+    public byte Leg;            // how far along the walk between gate and plane
     public int BagNumber;       // arrivals: leaves when this many bags are out
     public MissReason LineReason;
 }
@@ -66,22 +67,28 @@ public sealed partial class Simulation
 
     void SetUpPassengers()
     {
-        foreach (var f in Flights)
-        {
-            int n = (int)MathF.Round(f.Plan.Seats * (f.Plan.Owner.Full ? Range(0.98f, 1f) : f.Plan.Private ? Range(0.4f, 0.95f) : Range(0.9f, 1f)));
-            f.Expected = n = Math.Max(1, n);
-            f.ArrivalsAboard = (int)MathF.Round(f.Plan.Seats * (f.Plan.Private ? Range(0.3f, 0.9f) : Range(0.85f, 1f)));
-            for (int i = 0; i < n; i++)
-            {
-                // Most people come about an hour and a half early, few at either end.
-                float t = (float)(Rng.NextDouble() + Rng.NextDouble()) / 2f;
-                float before = f.Plan.Private ? Tuning.LatestPrivate + t * (Tuning.EarliestPrivate - Tuning.LatestPrivate)
-                    : Tuning.LatestArrival + t * (Tuning.EarliestArrival - Tuning.LatestArrival);
-                arrivals.Add((Math.Max(0, f.DepartureTime - before * Tuning.SecondsPerGameMinute), f.Index));
-            }
-        }
-        arrivals.Sort((a, b) => a.time != b.time ? a.time.CompareTo(b.time) : a.flight.CompareTo(b.flight));
+        foreach (var f in Flights) ExpectPassengers(f);
+        SortArrivals();
     }
+
+    /// <summary>Decides who comes for a flight and when.</summary>
+    void ExpectPassengers(Flight f)
+    {
+        int n = (int)MathF.Round(f.Plan.Seats * (f.Plan.Owner.Full ? Range(0.98f, 1f) : f.Plan.Private ? Range(0.4f, 0.95f) : Range(0.9f, 1f)));
+        f.Expected = n = Math.Max(1, n);
+        f.ArrivalsAboard = (int)MathF.Round(f.Plan.Seats * (f.Plan.Private ? Range(0.3f, 0.9f) : Range(0.85f, 1f)));
+        for (int i = 0; i < n; i++)
+        {
+            // Most people come about an hour and a half early, few at either end.
+            float t = (float)(Rng.NextDouble() + Rng.NextDouble()) / 2f;
+            float before = f.Plan.Private ? Tuning.LatestPrivate + t * (Tuning.EarliestPrivate - Tuning.LatestPrivate)
+                : Tuning.LatestArrival + t * (Tuning.EarliestArrival - Tuning.LatestArrival);
+            arrivals.Add((Math.Max((float)Time, f.DepartureTime - before * Tuning.SecondsPerGameMinute), f.Index));
+        }
+    }
+
+    /// <summary>Puts everyone still to come in order.</summary>
+    void SortArrivals() => arrivals.Sort(nextArrival, arrivals.Count - nextArrival, Comparer<(float time, int flight)>.Create((a, b) => a.time != b.time ? a.time.CompareTo(b.time) : a.flight.CompareTo(b.flight)));
 
     void StepArrivingCars()
     {
@@ -137,11 +144,44 @@ public sealed partial class Simulation
         if (p.Type == PersonType.Business) Crowd.Speed[i] *= 1.1f;
         p.HasBag = Rng.NextDouble() < (p.Type switch { PersonType.Business => 0.3, PersonType.Family => 0.9, _ => 0.65 });
         if (Flights[flight].Plan.Private) p.HasBag = false;     // small bags stay with their owners
-        if (Secured) ChooseLandside(i); else { p.Screened = true; ChooseAirside(i); }
+        Redecide(i);
     }
 
-    /// <summary>False at a private airfield, where passengers walk straight to their gate.</summary>
-    public readonly bool Secured;
+    // ---- Which gates are behind security ----
+
+    readonly HashSet<int> openStands = [];
+    /// <summary>Private passengers walk straight to a gate that the public can reach. Everyone else is screened first.</summary>
+    bool WalksUp(Flight f) => f.Plan.Private && openStands.Contains(f.Plan.Stand);
+    bool OnPublicSide(int i) => !float.IsPositiveInfinity(DistanceFrom(Map.Nav.TileOf(Crowd.X[i], Crowd.Y[i]), Map.Field(SiteMap.CurbGoal)));
+
+    // ---- The walk between a gate and its plane ----
+
+    readonly Dictionary<(int gate, int stand), Vector2[]> walks = [];
+    /// <summary>Turning points outdoors, from the gate to beside the plane's door. Gates on the north side go straight there.</summary>
+    Vector2[] WalkOut(PlacedObject gate, int stand)
+    {
+        if (gate.Rot == 0 && gate.Y == 0) return [];
+        if (walks.TryGetValue((gate.Id, stand), out var known)) return known;
+        return walks[(gate.Id, stand)] = Outdoors.Way(Layout, gate, stand);
+    }
+
+    void WalkToPlane(int i)
+    {
+        ref var p = ref P[i]; var f = Flights[p.Flight];
+        var way = Map.Find(p.Station) is { } gate ? WalkOut(gate, f.Plan.Stand) : [];
+        Crowd.Script(i, p.Leg < way.Length ? way[p.Leg] : Airfield.PlaneDoor(f.Plan) + new Vector2(4.5f, 0));
+        if (p.Leg++ >= way.Length) p.Leg = byte.MaxValue;
+    }
+
+    void WalkFromPlane(int i)
+    {
+        ref var p = ref P[i]; var f = Flights[p.Flight]; var gate = GateFor(f.Plan.Stand);
+        var way = gate is null ? [] : WalkOut(gate, f.Plan.Stand);
+        if (p.Leg < way.Length) { Crowd.Script(i, way[way.Length - 1 - p.Leg]); p.Leg++; return; }
+        float gx = Layout.StandX(f.Plan.Stand);
+        Crowd.Script(i, gate?.ToWorld(4.5f, -1.5f) ?? new(gx, -1.5f), gate?.ToWorld(4.5f, 2.5f) ?? new(gx, 2.5f));
+        p.Leg = byte.MaxValue;
+    }
 
     // ---- Stations ----
 
@@ -154,7 +194,8 @@ public sealed partial class Simulation
         var old = new Dictionary<int, Station>(Stations);
         Stations.Clear();
         foreach (var list in stationsOf) list.Clear();
-        benches.Clear();
+        benches.Clear(); walks.Clear(); openStands.Clear();
+        foreach (var o in Layout.Objects) if (o.Kind == Kind.Gate && o.Open && Map.GateZone(o) is Zone.Landside or Zone.Leak) openStands.Add(o.Stand);
         foreach (var o in Layout.Objects)
         {
             if (o.Def.QueueWidth == 0) continue;
@@ -269,10 +310,8 @@ public sealed partial class Simulation
                 break;
             case Kind.Gate:
                 p.State = PState.WalkingToPlane;
-                int stand = s.Obj.Stand;
-                var door = Airfield.PlaneDoor(Flights[p.Flight].Plan);
-                Crowd.Speed[i] = MathF.Max(Crowd.Speed[i], 2.1f);
-                Crowd.Script(i, new(s.Obj.X + 1.5f + k, -1.5f), door + new Vector2(4.5f, 0));
+                Crowd.Speed[i] = MathF.Max(Crowd.Speed[i], 2.1f); p.Leg = 0;
+                Crowd.Script(i, s.Obj.ToWorld(1.5f + k, -1.5f));
                 break;
         }
         void Next(int who) { P[who].State = PState.Deciding; P[who].Timer = 0; P[who].Station = -1; }
@@ -378,6 +417,13 @@ public sealed partial class Simulation
         if (gate is null) { p.State = PState.Deciding; p.Timer = 3; Crowd.Stop(i); return; }
         int tile = Map.Nav.TileOf(Crowd.X[i], Crowd.Y[i]);
         float toGate = DistanceFrom(tile, Map.Field(gate.Id)) / Tuning.WalkSpeed / Tuning.SecondsPerGameMinute;
+        if (float.IsPositiveInfinity(toGate))
+        {   // the gate is on the other side of security, perhaps because a wall went up or this is a later flight
+            if (!WalksUp(f) && OnPublicSide(i)) { p.Screened = false; ChooseLandside(i); }
+            else if (WalksUp(f) && !OnPublicSide(i)) ChooseExit(i);
+            else { p.State = PState.Deciding; p.Timer = 3; Crowd.Stop(i); }
+            return;
+        }
         float spare = MinutesLeft(p) - Tuning.DoorsCloseMinutes - 12 - toGate;
         bool boarding = f.BoardingOpen;
         Crowd.Hurry[i] = spare < 0;
@@ -480,12 +526,13 @@ public sealed partial class Simulation
                 case PState.WaitingAtGate: WaitAirside(i, ref p); break;
                 case PState.WalkingToPlane:
                     if (!arrived) break;
+                    if (p.Leg < byte.MaxValue) { WalkToPlane(i); break; }
                     Flights[p.Flight].Boarded++;
                     CountMood(p); Leave(i);
                     break;
                 case PState.LeavingPlane:
                     if (!arrived) break;
-                    ChooseExit(i);
+                    if (p.Leg < byte.MaxValue) WalkFromPlane(i); else ChooseExit(i);
                     break;
                 case PState.ToExitLane:
                     if (!arrived) break;
@@ -496,10 +543,7 @@ public sealed partial class Simulation
                 case PState.ThroughExit:
                     if (!arrived) break;
                     p.Screened = false; p.Station = -1;
-                    var fl = Flights[p.Flight];
-                    if (p.HasBag && !p.Departing && Map.Find(fl.ClaimId) is { } claim && Map.Goals[claim.Id].Length > 0)
-                    { p.State = PState.ToClaim; Crowd.Follow(i, Map.Field(claim.Id)); }
-                    else GoToCurb(i);
+                    if (p.Departing && !p.GaveUp) Redecide(i); else GoToClaimOrCurb(i);
                     break;
                 case PState.ToClaim:
                     if (arrived || Crowd.Field[i] is { } cf && cf.DistFrom(Map.Nav.TileOf(Crowd.X[i], Crowd.Y[i])) < 1 + i % 4)
@@ -555,8 +599,9 @@ public sealed partial class Simulation
     {
         ref var p = ref P[i];
         if (p.Type == PersonType.Cleaner) return;
-        if (!p.Departing || p.GaveUp) { if (p.Screened) ChooseExit(i); else GoToCurb(i); }
-        else if (Flights[p.Flight].DoorsClosed) MissFlight(i);
+        if (!p.Departing || p.GaveUp) { if (p.Screened) ChooseExit(i); else GoToCurb(i); return; }
+        if (!p.Screened && WalksUp(Flights[p.Flight])) p.Screened = true;
+        if (Flights[p.Flight].DoorsClosed) MissFlight(i);
         else if (p.Screened) ChooseAirside(i);
         else ChooseLandside(i);
     }
@@ -565,7 +610,7 @@ public sealed partial class Simulation
     {
         ref var p = ref P[i];
         LeaveStation(i);
-        if (!Secured) { GoToCurb(i); return; }
+        if (OnPublicSide(i)) { p.Screened = false; if (p.Departing && !p.GaveUp) Redecide(i); else GoToClaimOrCurb(i); return; }
         p.Screened = true;
         int tile = Map.Nav.TileOf(Crowd.X[i], Crowd.Y[i]);
         PlacedObject? best = null; float d = float.PositiveInfinity;
@@ -578,6 +623,14 @@ public sealed partial class Simulation
         if (best is null) { p.State = PState.Deciding; p.Timer = 2; Crowd.Stop(i); return; }
         p.State = PState.ToExitLane; p.Station = best.Id;
         Crowd.Follow(i, Map.Field(best.Id));
+    }
+
+    void GoToClaimOrCurb(int i)
+    {
+        ref var p = ref P[i];
+        if (p.HasBag && !p.Departing && Map.Find(Flights[p.Flight].ClaimId) is { } claim && Map.Goals[claim.Id].Length > 0)
+        { p.State = PState.ToClaim; Crowd.Follow(i, Map.Field(claim.Id)); }
+        else GoToCurb(i);
     }
 
     void GoToCurb(int i)
@@ -630,8 +683,8 @@ public sealed partial class Simulation
         if (!busy) LeaveStation(i);
         p.Mood = MathF.Max(0, p.Mood - 45);
         // Rebooked if a later flight has a seat, otherwise they go home.
-        foreach (var later in Flights)
-            if (later.Plan.Departs > Minute + 30 && !later.DoorsClosed && later.Expected < later.Plan.Seats)
+        foreach (var later in Due)
+            if (later.Plan.Private == f.Plan.Private && later.Plan.Departs > Minute + 30 && !later.DoorsClosed && later.Expected < later.Plan.Seats)
             {
                 later.Expected++; p.Flight = (short)later.Index; p.LongestLine = 0;
                 if (!busy) { p.State = PState.Deciding; p.Timer = Range(0.5f, 3); Crowd.Stop(i); }
@@ -663,7 +716,6 @@ public sealed partial class Simulation
 
     void Deplane(Flight f)
     {
-        var gate = GateFor(f.Plan.Stand);
         var door = Airfield.PlaneDoor(f.Plan);
         int i = Crowd.Add(door + new Vector2(4.5f, 0), MathF.Max(1.5f, Tuning.WalkSpeed + Range(-1, 1) * Tuning.WalkSpeedSpread));
         if (i < 0) return;
@@ -675,8 +727,7 @@ public sealed partial class Simulation
             Type = PersonType.Arriving, Flight = (short)f.Index, Station = -1, Seat = -1, Mood = 70,
             State = PState.LeavingPlane, HasBag = bag, BagNumber = bag ? ++f.bagsClaimed : 0, Screened = true,
         };
-        float gx = gate is null ? Layout.StandX(f.Plan.Stand) : gate.X + 4.5f;
-        Crowd.Script(i, new(gx, -1.5f), new(gx, 2.5f));
+        WalkFromPlane(i);
     }
 
     // ---- After a layout change ----

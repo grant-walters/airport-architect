@@ -8,7 +8,8 @@ public static class Tuning
 {
     public const float Tick = 0.1f;
     public const float SecondsPerGameMinute = 5f;
-    public const int DayStartMinute = 4 * 60 + 15;
+    public const int OpeningMinute = 4 * 60 + 15;   // the first staff come in
+    public const int LatestNight = 4 * 60;          // a plane still stuck this long after midnight is given up on
 
     // Passengers
     public const float WalkSpeed = 1.9f;

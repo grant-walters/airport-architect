@@ -32,7 +32,7 @@ public class PrivateFieldTests
         Assert.DoesNotContain(new SiteMap(c.Layout).Check(c.Plan()), i => i.Blocks);
         var sim = c.StartDay();
         while (!sim.Finished && sim.Minute < 26 * 60) sim.Step();
-        Assert.True(sim.Finished); Assert.False(sim.Secured);
+        Assert.True(sim.Finished);
         Assert.Equal(0, sim.PeopleInside);
         Assert.All(sim.Flights, f => Assert.Equal(f.Expected, f.Boarded + f.Missed));
     }
@@ -163,7 +163,7 @@ public class MoneyTests
         Assert.Contains(news, n => n.Contains("Tylero Executive Airport"));
         Assert.DoesNotContain(Fly("guzzy-violation").News, n => n.Contains("Executive"));
         c.Stage = 2; Assert.Equal("municipal field executive regional", Open());
-        c.Title = "executive"; var back = SaveFile.LoadCareer(SaveFile.Write(c)).career;
+        c.Title = "executive"; var back = SaveFile.LoadCareer(SaveFile.Write(c)).Career;
         Assert.Equal("Tylero Executive Airport", back.FullName); Assert.True(back.JetLanded);
 
         string Open() => string.Join(' ', AirportTitle.All.Where(c.Unlocked).Select(t => t.Id));
@@ -285,7 +285,7 @@ public class CareerSaveTests
     {
         var c = Careers.New(4); AutoPlayer.PlayDay(c);
         string json = SaveFile.Write(c);
-        var (back, sim, _, lost) = SaveFile.LoadCareer(json);
+        var (back, sim, _, _, lost, _) = SaveFile.LoadCareer(json);
         Assert.Null(sim); Assert.False(lost);
         Assert.Equal(json, SaveFile.Write(back));
         Assert.Equal(c.Money, back.Money); Assert.Equal("TST", back.Code);
@@ -296,16 +296,23 @@ public class CareerSaveTests
     public void A_day_in_progress_carries_on_as_if_nothing_happened()
     {
         var c = Careers.New(2, 2, GameMode.Sandbox, new Rules(FreeMoney: true, KeenAirlines: true));
-        foreach (var o in c.Offers.ToList()) c.Accept(o);
+        foreach (var o in c.Offers.Skip(1).ToList()) c.Accept(o);
         Assert.NotEmpty(c.Contracts);
-        var start = c.Layout.Copy(); var sim = c.StartDay();
+        var start = c.Layout.Copy(); var plan = c.Plan(); var sim = c.StartWholeDay(5 * 60); c.Built = sim.Layout;
+        while (sim.Ticks < 200) sim.Step();
+        // A flight joins, one is moved, something is built, and one job is still only planned.
+        Assert.Null(c.Accept(c.Offers[0] with { Departs = 19 * 60, Aircraft = "guzzy-127" }, sim));
+        var late = c.Contracts.OrderBy(x => x.Departs).Last(x => sim.CanDrop(sim.Flights.First(f => !f.Dropped && f.Plan.Contract == x.Terms.Id))); c.Move(late, 10); c.ReplanToday(late, sim);
         while (sim.Ticks < 9000) sim.Step();
         c.Layout.Place(Kind.Security, 41, 15, 0, out _); sim.ApplyLayout(c.Layout);
         while (sim.Ticks < 14000) sim.Step();
-        var (back, again, _, lost) = SaveFile.LoadCareer(SaveFile.Write(c, sim, start));
-        Assert.False(lost); Assert.NotNull(again);
-        Assert.Equal(sim.Ticks, again.Ticks);
+        c.Settle(sim);
+        var work = new Construction(); c.Layout = c.Layout.Copy(); c.Layout.CarParks++; work.Order(c.Layout, 1);
+        var (back, again, _, _, lost, planned) = SaveFile.LoadCareer(SaveFile.Write(c, sim, start, plan, c.EmergenciesToday, work));
+        Assert.False(lost); Assert.NotNull(again); Assert.Single(planned.Jobs); Assert.Same(back.Layout, planned.Jobs[0].Target);
+        Assert.Equal(sim.Ticks, again.Ticks); back.Built = again.Layout;
         while (!sim.Finished) sim.Step(); while (!again.Finished) again.Step();
+        Assert.True(sim.Minute >= 24 * 60);
         Assert.Equal(sim.MakeReview().Result, again.MakeReview().Result);
         Assert.Equal(c.FinishDay(sim).Trust, back.FinishDay(again).Trust);
         Assert.Equal(c.Money, back.Money);
@@ -321,7 +328,7 @@ public class EmergencyTests
     static Simulation Run(Layout l, FireKind kind, int flight = 1)
     {
         var sim = new Simulation(l, Planner.StandardDay(), 1); sim.PlanFire(kind, flight);
-        while (!sim.Finished && sim.Time < 9000)
+        while (!sim.Finished && sim.Time < 10300)
         {
             sim.Step();
             if (sim.Ticks % 50 == 0) { sim.Alerts(); foreach (var f in sim.Flights) Assert.NotEmpty(sim.Why(f)); }
@@ -354,5 +361,114 @@ public class EmergencyTests
         Assert.True(FireRoute.ResponseMinutes(new(-62, -40), true) <= Tuning.FireResponseMinutes);
         Assert.True(FireRoute.ResponseMinutes(new(-160, 50), true) > Tuning.FireResponseMinutes);
         Assert.NotNull(new Layout().CanPlaceFireStation(new(80, -40)));
+    }
+}
+
+public class RunningDayTests
+{
+    [Fact]
+    public void Money_comes_in_as_each_flight_leaves_and_midnight_adds_nothing_twice()
+    {
+        var c = Careers.New(3); foreach (var o in c.Offers.ToList()) c.Accept(o);
+        float before = c.Funds; var sim = c.StartWholeDay(6 * 60); int rises = 0; float last = before;
+        while (!sim.Finished)
+        {
+            int left = sim.Flights.Count(f => f.PushedAt >= 0); sim.Step();
+            if (sim.Flights.Count(f => f.PushedAt >= 0) == left) continue;
+            c.Settle(sim); if (c.Funds > last) rises++; last = c.Funds;
+        }
+        Assert.True(rises >= c.Contracts.Count - 1, $"{rises} rises");
+        c.Settle(sim); float evening = c.Funds; int handled = c.FlightsHandled; Assert.Equal(before + sim.MakeReview().Result, evening, 0.5f);
+        var report = c.FinishDay(sim);
+        Assert.Equal(evening - report.Upkeep, c.Funds, 0.5f); Assert.Equal(handled, c.FlightsHandled); Assert.Equal(c.Contracts.Count, handled);
+    }
+
+    [Fact]
+    public void Staff_cost_nothing_once_the_last_flight_has_gone()
+    {
+        var c = Careers.New(3); c.Accept(c.Offers[0]); var sim = c.StartWholeDay();
+        while (!sim.Settled || sim.Ticks < 100) sim.Step();
+        float wages = sim.Totals().Wages; while (!sim.Finished) sim.Step();
+        Assert.Equal(wages, sim.Totals().Wages, 0.5f); Assert.InRange(sim.Minute, 24 * 60, 24 * 60 + 5);
+    }
+
+    [Fact]
+    public void A_plane_that_can_never_leave_does_not_hold_up_the_next_day()
+    {
+        var c = Careers.New(3); c.Accept(c.Offers[0]); c.Layout.FuelTrucks = 0; var sim = c.StartWholeDay();
+        Assert.Contains(sim.Alerts(), a => a.text.Contains("fuel truck"));
+        while (!sim.Finished) { sim.Step(); Assert.True(sim.Minute < 29 * 60); }
+        Assert.False(sim.Flights[0].OnTime); Assert.True(sim.Totals().DelayCosts > 0);
+    }
+
+    [Fact]
+    public void Flights_signed_too_late_start_tomorrow()
+    {
+        var c = Careers.New(3); var sim = c.StartWholeDay(15 * 60); sim.Step();
+        var early = c.Offers.First(o => o.Departs < 15 * 60);
+        Assert.Null(c.Accept(early, sim)); Assert.Empty(sim.Flights); Assert.Empty(c.Plan());
+        Assert.Null(c.Accept(early with { Id = 800, Departs = 19 * 60 }, sim)); Assert.Single(sim.Flights); Assert.Single(c.Plan());
+        c.Cancel(c.Contracts[1], sim); Assert.True(sim.Flights[0].Dropped);
+        while (!sim.Finished) sim.Step();
+        int left = c.Contracts[0].DaysLeft; c.FinishDay(sim); Assert.Equal(left, c.Contracts[0].DaysLeft); Assert.Single(c.Plan());
+    }
+
+    [Fact]
+    public void Runway_work_waits_until_no_plane_is_moving()
+    {
+        var c = Careers.New(3); foreach (var o in c.Offers.ToList()) c.Accept(o);
+        var sim = c.StartWholeDay(); while (sim.AirfieldClear) sim.Step();
+        var work = new Construction(); var longer = c.Layout.Copy(); longer.LongRunway = true; work.Order(longer, 1);
+        Assert.False(work.Step(sim)); Assert.True(work.WaitingForRunway);
+        while (!work.Step(sim)) sim.Step();
+        Assert.True(sim.AirfieldClear); Assert.True(sim.Layout.LongRunway);
+        while (!sim.Finished) sim.Step(); Assert.All(sim.Flights, f => Assert.True(f.OnTime));
+    }
+}
+
+public class SecurityByGateTests
+{
+    /// <summary>The small terminal's secure wing for one stand, and a gate for pilots in a hut of its own.</summary>
+    static Layout Mixed()
+    {
+        var l = Presets.SmallTerminal(2);
+        l.Remove(l.Objects.First(o => o.Kind == Kind.Gate && o.Stand == 1));
+        for (int x = 51; x <= 70; x++) for (int y = 0; y < 17; y++) if (l.ObjectAt(x, y) is null) l.SetTile(x, y, Tile.Floor);
+        for (int y = 0; y < 18; y++) if (l.ObjectAt(51, y) is null) l.SetTile(51, y, Tile.Wall);
+        foreach (var o in l.Objects.Where(o => o.X > 44 && o.X + o.W > 51 && o.Y < 17).ToList()) l.Remove(o);
+        for (int y = 0; y < 18; y++) l.SetTile(51, y, Tile.Wall);
+        l.SetTile(60, 17, Tile.Door); l.SetTile(61, 17, Tile.Door);
+        Assert.Null(l.Place(Kind.Gate, 58, 0, 0, out var g)); g!.Stand = 1;
+        return l;
+    }
+
+    [Fact]
+    public void One_secure_gate_is_enough_for_airlines_while_pilots_use_the_open_one()
+    {
+        var l = Mixed(); var map = new SiteMap(l);
+        Assert.Equal(Zone.Airside, map.GateZone(l.Objects.First(o => o.Kind == Kind.Gate && o.Stand == 0)));
+        Assert.Equal(Zone.Landside, map.GateZone(l.Objects.First(o => o.Kind == Kind.Gate && o.Stand == 1)));
+        List<FlightPlan> plan = [new(1, "buddy-air", "Dry Creek", "dixair-27", 9 * 60, 0), new(2, "local-pilots", "Dry Creek", "guzzy-tacoma", 9 * 60 + 10, 1), new(3, "local-pilots", "Dry Creek", "guzzy-tacoma", 11 * 60, 0), new(4, "local-pilots", "Dry Creek", "guzzy-tacoma", 11 * 60 + 10, 1)];
+        Assert.DoesNotContain(map.Check(plan), i => i.Blocks);
+        var sim = new Simulation(l, plan, 2); while (!sim.Finished && sim.Minute < 14 * 60) sim.Step();
+        Assert.True(sim.Finished); Assert.Equal(0, sim.PeopleInside); Assert.Equal(0, sim.TotalMissed); Assert.All(sim.Flights, f => Assert.True(f.OnTime));
+        // An airline at the open gate is refused, and told which gate.
+        Assert.Contains(map.Check([plan[0] with { Stand = 1 }]), i => i.Blocks && i.Text.Contains("stand 2") && i.Text.Contains("isn't behind security"));
+    }
+
+    [Fact]
+    public void The_terminal_grant_needs_only_one_secure_gate()
+    {
+        var c = Careers.New(); c.Layout = Mixed(); var g = Grant.All.First(g => g.Goal == GrantGoal.TerminalReady);
+        Assert.Equal(1, c.Progress(g));
+    }
+
+    [Fact]
+    public void Arrivals_with_no_way_out_are_noticed()
+    {
+        var l = Presets.SmallTerminal(2); l.Remove(l.Objects.First(o => o.Kind == Kind.ExitLane));
+        var sim = new Simulation(l, [new(2, "local-pilots", "Dry Creek", "guzzy-tacoma", 9 * 60, 1)], 2); bool told = false;
+        while (!sim.Finished && sim.Minute < 14 * 60) { sim.Step(); told |= sim.Ticks % 50 == 0 && sim.Alerts().Any(a => a.text.Contains("can't get out")); }
+        Assert.True(told);
     }
 }

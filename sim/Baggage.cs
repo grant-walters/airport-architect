@@ -158,7 +158,7 @@ public sealed partial class Simulation
     /// <summary>Automatic dispatch: earliest departure first, nearest free vehicle.</summary>
     void Dispatch()
     {
-        foreach (var f in Flights)
+        foreach (var f in Due)
         {
             if (f.Phase != FlightPhase.AtStand) continue;
             int stand = f.Plan.Stand;

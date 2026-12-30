@@ -13,7 +13,7 @@ bool verbose = args.Contains("-v");
 var layout = name switch { "thoughtful" => Presets.Thoughtful(), "openbox" => Presets.OpenBox(), _ => Presets.Starter() };
 var plan = Planner.StandardDay();
 var sim = new Simulation(layout, plan, seed);
-foreach (var i in sim.Map.Check([.. plan.Select(f => f.Stand)])) Console.WriteLine($"{(i.Blocks ? "ERROR" : "warning")}: {i.Text} {i.At}");
+foreach (var i in sim.Map.Check(plan)) Console.WriteLine($"{(i.Blocks ? "ERROR" : "warning")}: {i.Text} {i.At}");
 Console.WriteLine($"{name}: cost ${layout.TotalCost():N0}, running cost ${layout.WagesPerHour():N0} an hour");
 
 int peak = 0; double sum = 0, max = 0;

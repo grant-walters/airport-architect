@@ -27,8 +27,10 @@ public sealed class Contract
     /// <summary>The planned departure. The player may move it up to half an hour from what was agreed.</summary>
     public int Departs { get; set; }
     public int DaysLeft { get; set; }
-    /// <summary>The day it was accepted. It can be handed back for free until that day starts.</summary>
+    /// <summary>The day it was accepted.</summary>
     public int Signed { get; set; }
+    /// <summary>The first day it flies: the day it was signed if there was still time, else the next.</summary>
+    public int From { get; set; }
     public int Flown { get; set; }
     public int OnTime { get; set; }
     public bool Renew { get; set; } = true;
@@ -93,7 +95,14 @@ public sealed class Career
     public List<string> ActiveGrants { get; init; } = [];
     public List<string> DoneGrants { get; init; } = [];
     public List<DayResult> History { get; init; } = [];
+    /// <summary>What today has already added to <see cref="Funds"/> and <see cref="FlightsHandled"/>.</summary>
+    public float PaidToday { get; set; }
+    public int HandledToday { get; set; }
+    /// <summary>The airport as ordered, which is what gets paid for.</summary>
     [System.Text.Json.Serialization.JsonIgnore] public Layout Layout { get; set; } = new();
+    /// <summary>What actually stands, when some of what was ordered hasn't been built yet. Goals and inspectors look at this.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public Layout? Built { get; set; }
+    Layout Site => Built ?? Layout;
 
     public const int MaxGrants = 3;
     static readonly string[] Cities = ["Port Merrow", "Alder Falls", "Lake Tamsin", "Dry Creek", "Sandoval Bay", "Mount Verity", "Quill Harbor", "Tessaly Springs"];
@@ -157,7 +166,7 @@ public sealed class Career
 
     /// <summary>Average trust of the airlines that have flown here, which other airlines listen to.</summary>
     public float Reputation => Flown.Count == 0 ? 40 : Flown.Average(a => Trust[a]);
-    public List<FlightPlan> Plan() => [.. Contracts.OrderBy(c => c.Departs).Select(c => c.Plan)];
+    public List<FlightPlan> Plan() => [.. Contracts.Where(c => c.From <= Day).OrderBy(c => c.Departs).Select(c => c.Plan)];
     public int DaySeed => Seed * 1009 + Day;
 
     static bool Overlaps(int arriveA, int departA, int arriveB, int departB) => arriveA < departB + 5 && arriveB < departA + 5;
@@ -168,27 +177,49 @@ public sealed class Career
     /// <summary>The first built stand with a gate that is free at the right time, else any free one, or -1.</summary>
     public int FreeStand(Offer o)
     {
-        var free = Enumerable.Range(0, Layout.Stands).Where(s => StandFree(s, o.Arrives, o.Departs)).ToList();
-        return free.Count == 0 ? -1 : free.OrderBy(s => Layout.Objects.Exists(g => g.Kind == Kind.Gate && g.Stand == s) ? 0 : 1).First();
+        var free = Enumerable.Range(0, Site.Stands).Where(s => StandFree(s, o.Arrives, o.Departs)).ToList();
+        return free.Count == 0 ? -1 : free.OrderBy(s => Site.Objects.Exists(g => g.Kind == Kind.Gate && g.Stand == s) ? 0 : 1).First();
     }
 
     /// <summary>Null if the offer can be accepted now, or the reason it can't.</summary>
     public string? CantAccept(Offer o)
     {
-        if (o.Type.LongRunway && !Layout.LongRunway) return $"The {o.Type.Name} needs a longer runway.";
-        if (Layout.FireCover < o.Type.FireRating) return $"The {o.Type.Name} needs a fire station with {(o.Type.FireRating == 1 ? "a truck" : o.Type.FireRating + " trucks")}.";
+        if (o.Type.LongRunway && !Site.LongRunway) return $"The {o.Type.Name} needs a longer runway.";
+        if (Site.FireCover < o.Type.FireRating) return $"The {o.Type.Name} needs a fire station with {(o.Type.FireRating == 1 ? "a truck" : o.Type.FireRating + " trucks")}.";
         if (FreeStand(o) < 0) return $"No stand is free from {Planner.Clock(o.Arrives)} to {Planner.Clock(o.Departs)}.";
         return null;
     }
 
-    public string? Accept(Offer o)
+    /// <param name="today">The running day. The flight joins it if there is still time, else it starts tomorrow.</param>
+    public string? Accept(Offer o, Simulation? today = null)
     {
         if (CantAccept(o) is { } why) return why;
         int stand = FreeStand(o), number = 100 + (o.Id * 37 + Seed * 13) % 800;
         while (Contracts.Exists(c => c.Number == number && c.Terms.Airline == o.Airline)) number++;
-        Contracts.Add(new Contract { Terms = o, Number = number, Stand = stand, Departs = o.Departs, DaysLeft = o.Days, Signed = Day });
-        Offers.Remove(o);
+        var c = new Contract { Terms = o, Number = number, Stand = stand, Departs = o.Departs, DaysLeft = o.Days, Signed = Day, From = Day };
+        Contracts.Add(c); Offers.Remove(o);
+        if (today is not null) JoinToday(c, today);
         return null;
+    }
+
+    void JoinToday(Contract c, Simulation today)
+    {
+        if (today.CantJoin(c.Plan) is null) { c.From = Math.Min(c.From, Day); today.Join(c.Plan); }
+        else if (c.Flown == 0 && FlightToday(c, today) is null) c.From = Day + 1;
+    }
+
+    static Flight? FlightToday(Contract c, Simulation today) => Array.Find(today.Flights, f => !f.Dropped && f.Plan.Contract == c.Terms.Id);
+
+    /// <summary>Brings a changed time or stand into the running day, if nothing has happened for that flight yet. Otherwise it counts from tomorrow.</summary>
+    public bool ReplanToday(Contract c, Simulation today)
+    {
+        if (FlightToday(c, today) is not { } f) { JoinToday(c, today); return c.From <= Day; }
+        if (f.Plan == c.Plan) return true;
+        if (!today.CanDrop(f)) return false;
+        var was = f.Plan;
+        today.Drop(f);
+        if (today.CantJoin(c.Plan) is null) { today.Join(c.Plan); return true; }
+        today.Join(was); return false;
     }
 
     /// <summary>
@@ -244,14 +275,17 @@ public sealed class Career
         return $"Stand {stand + 1} is taken then.";
     }
 
-    /// <summary>Signed this morning and not flown yet, so the player can still change their mind.</summary>
-    public bool CanHandBack(Contract c) => c.Signed == Day && c.Flown == 0;
+    /// <summary>Signed today and nothing has happened for it yet, so the player can still change their mind.</summary>
+    public bool CanHandBack(Contract c, Simulation? today = null) => c.Signed == Day && c.Flown == 0
+        && (today is null || c.From > Day || FlightToday(c, today) is not { } f || today.CanDrop(f));
 
     /// <summary>Ends a contract early, which the airline remembers, or hands back one signed this morning.</summary>
-    public void Cancel(Contract c)
+    public void Cancel(Contract c, Simulation? today = null)
     {
+        bool free = CanHandBack(c, today);
         Contracts.Remove(c);
-        if (CanHandBack(c)) { Offers.Add(c.Terms); return; }
+        if (today is not null && FlightToday(c, today) is { } f) today.Drop(f);
+        if (free) { Offers.Add(c.Terms); return; }
         ChangeTrust(c.Terms.Airline, -CareerTuning.CancelTrust / c.Terms.Owner.Patience);
     }
 
@@ -310,19 +344,19 @@ public sealed class Career
     /// <summary>How far along a grant is, and how far it has to go.</summary>
     public float Progress(Grant g, Review? today = null, Simulation? sim = null)
     {
-        int Count(Kind k) => Layout.Objects.Count(o => o.Kind == k && o.Open);
+        int Count(Kind k) => Site.Objects.Count(o => o.Kind == k && o.Open);
         return g.Goal switch
         {
             GrantGoal.FlightsPlanned => Contracts.Count,
             GrantGoal.TerminalReady => TerminalIssues().Count == 0 ? 1 : 0,
             GrantGoal.Comforts => (Count(Kind.Toilet) > 0 ? 1 : 0) + (Count(Kind.Food) > 0 ? 1 : 0) + (Count(Kind.Seats) >= 2 ? 1 : 0),
-            GrantGoal.StandsWithGates => Enumerable.Range(0, Layout.Stands).Count(s => Layout.Objects.Exists(o => o.Kind == Kind.Gate && o.Stand == s)),
+            GrantGoal.StandsWithGates => Enumerable.Range(0, Site.Stands).Count(s => Site.Objects.Exists(o => o.Kind == Kind.Gate && o.Stand == s)),
             GrantGoal.LocalTrust => MathF.Floor(Trust["local-pilots"]),
-            GrantGoal.LongRunway => Layout.LongRunway ? 1 : 0,
+            GrantGoal.LongRunway => Site.LongRunway ? 1 : 0,
             GrantGoal.FireResponse => FireReady ? 1 : 0,
             GrantGoal.AirlineOnTime => sim?.Flights.Count(f => !f.Plan.Private && f.OnTime) ?? 0,
             GrantGoal.SecurityLanes => Count(Kind.Security),
-            GrantGoal.DesksWithBelts => Layout.Objects.Exists(o => o.Kind == Kind.CheckIn) ? new SiteMap(Layout) is var m ? Layout.Objects.Count(o => o.Kind == Kind.CheckIn && o.Open && m.BeltFor(o) >= 0) : 0 : 0,
+            GrantGoal.DesksWithBelts => Site.Objects.Exists(o => o.Kind == Kind.CheckIn) ? new SiteMap(Site) is var m ? Site.Objects.Count(o => o.Kind == Kind.CheckIn && o.Open && m.BeltFor(o) >= 0) : 0 : 0,
             GrantGoal.CleanDay => sim is not null && today is { MissedOurFault: 0 } ? sim.Flights.Count(f => !f.Plan.Private) : 0,
             GrantGoal.PassengersInDay => today?.Boarded ?? 0,
             GrantGoal.Airlines => Contracts.Where(c => c.Terms.Owner.Kind != AirlineKind.Private).Select(c => c.Terms.Airline).Distinct().Count(),
@@ -333,12 +367,12 @@ public sealed class Career
     static bool IsBuilding(Grant g) => g.Goal is GrantGoal.TerminalReady or GrantGoal.Comforts or GrantGoal.StandsWithGates or GrantGoal.LongRunway or GrantGoal.FireResponse or GrantGoal.SecurityLanes or GrantGoal.DesksWithBelts;
 
     /// <summary>
-    /// Pays out every active grant whose goal has been met. Only the end of a day counts, so building something,
-    /// collecting and undoing it is not a way to make money.
+    /// Pays out every active grant whose goal has been met. Whoever then sells what a grant paid for gives the money
+    /// back at midnight, so building something, collecting and undoing it is not a way to make money.
     /// </summary>
-    List<Grant> CollectGrants(Review today, Simulation sim)
+    List<Grant> CollectGrants(Review today, Simulation sim, bool midnight)
     {
-        var done = Grant.All.Where(g => ActiveGrants.Contains(g.Id) && Progress(g, today, sim) >= g.Target).ToList();
+        var done = Grant.All.Where(g => ActiveGrants.Contains(g.Id) && (midnight || g.Goal != GrantGoal.CleanDay) && Progress(g, today, sim) >= g.Target).ToList();
         foreach (var g in done) { ActiveGrants.Remove(g.Id); DoneGrants.Add(g.Id); Funds += g.Reward; }
         return done;
     }
@@ -346,17 +380,17 @@ public sealed class Career
     /// <summary>Takes back grants for things that were built, paid for and then sold. Closing something for a while is fine.</summary>
     List<Grant> ReclaimGrants()
     {
-        var real = Layout; Layout = real.Copy();
-        foreach (var o in Layout.Objects) o.Open = true;
+        var real = Built; Built = Site.Copy();
+        foreach (var o in Built.Objects) o.Open = true;
         var gone = Grant.All.Where(g => DoneGrants.Contains(g.Id) && IsBuilding(g) && Progress(g) < g.Target).ToList();
-        Layout = real;
+        Built = real;
         foreach (var g in gone) { DoneGrants.Remove(g.Id); Funds -= g.Advance + g.Reward; }
         return gone;
     }
 
     // ---- Stages ----
 
-    public bool FireReady => Layout.FireStation is { } s && Layout.FireTrucks > 0 && FireRoute.ResponseMinutes(s, Layout.LongRunway) <= Tuning.FireResponseMinutes;
+    public bool FireReady => Site.FireStation is { } s && Site.FireTrucks > 0 && FireRoute.ResponseMinutes(s, Site.LongRunway) <= Tuning.FireResponseMinutes;
     public string StageName => Stage == 1 ? "Private airfield" : "Regional airport";
 
     /// <summary>What the airport needs before it can welcome airlines. Empty at the last stage that exists.</summary>
@@ -369,8 +403,8 @@ public sealed class Career
         [
             new("The local pilots speak well of you", local >= CareerTuning.TrustForRegional, $"Trust {local:F0} of {CareerTuning.TrustForRegional:F0}"),
             new("Enough experience", FlightsHandled >= CareerTuning.FlightsForRegional, $"{Math.Min(FlightsHandled, CareerTuning.FlightsForRegional)} of {CareerTuning.FlightsForRegional} flights handled"),
-            new("A runway long enough for airliners", Layout.LongRunway, $"${Catalog.LongRunwayCost:N0}"),
-            new("Fire trucks can reach the runway in time", FireReady, Layout.FireStation is { } s ? $"{FireRoute.ResponseMinutes(s, Layout.LongRunway):F1} minutes, and {Tuning.FireResponseMinutes:F0} is the most allowed" : "No fire station yet"),
+            new("A runway long enough for airliners", Site.LongRunway, $"${Catalog.LongRunwayCost:N0}"),
+            new("Fire trucks can reach the runway in time", FireReady, Site.FireStation is { } s ? $"{FireRoute.ResponseMinutes(s, Site.LongRunway):F1} minutes, and {Tuning.FireResponseMinutes:F0} is the most allowed" : "No fire station yet"),
             new("A terminal with check-in, security and baggage claim", issues.Count == 0, issues.Count == 0 ? "Ready" : string.Join(" ", issues.Select(i => i.Text).Distinct().Take(5))),
             new("The inspection fee", Money >= CareerTuning.InspectionFee, $"${CareerTuning.InspectionFee:N0}"),
         ];
@@ -391,7 +425,12 @@ public sealed class Career
     }
 
     /// <summary>What the building still lacks before airline passengers can use it.</summary>
-    List<Issue> TerminalIssues() => [.. new SiteMap(Layout).Check([.. Layout.Objects.Where(o => o.Kind == Kind.Gate).Select(o => o.Stand).DefaultIfEmpty(0).Take(1)]).Where(i => i.Blocks)];
+    List<Issue> TerminalIssues()
+    {   // One gate that works for airlines is enough. The others may stay private.
+        var map = new SiteMap(Site);
+        return Site.Objects.Where(o => o.Kind == Kind.Gate && o.Open).Select(o => o.Stand).DefaultIfEmpty(0)
+            .Select(s => map.Check([s], []).Where(i => i.Blocks).ToList()).MinBy(i => i.Count)!;
+    }
 
     public string? Advance()
     {
@@ -409,18 +448,38 @@ public sealed class Career
 
     // ---- The end of a day ----
 
-    public Simulation StartDay() => new(Layout, Plan(), DaySeed, Rules.Emergencies && Stage > 1);
+    public bool EmergenciesToday => Rules.Emergencies && Stage > 1;
+    /// <summary>Just today's flights, without the empty hours. For tests and balancing.</summary>
+    public Simulation StartDay() => new(Layout, Plan(), DaySeed, EmergenciesToday);
+    /// <summary>A day that runs until midnight, whatever happens in it.</summary>
+    public Simulation StartWholeDay(int from = 0) => new(Site, Plan(), DaySeed, EmergenciesToday, from, wholeDay: true);
+
+    /// <summary>
+    /// Puts everything earned and spent since last time into the bank, and pays for grants as soon as they are done.
+    /// Call it as often as you like. Returns the grants that were finished.
+    /// </summary>
+    public List<Grant> Settle(Simulation sim) => Settle(sim, false);
+
+    List<Grant> Settle(Simulation sim, bool midnight)
+    {
+        var r = sim.Totals(); int handled = sim.Flights.Count(f => f.PushedAt >= 0);
+        Funds += r.Result - PaidToday; PaidToday = r.Result;
+        FlightsHandled += handled - HandledToday; HandledToday = handled;
+        return CollectGrants(r, sim, midnight);
+    }
+
+    /// <summary>Forgets a day that can't be carried on, along with what it earned.</summary>
+    public void LoseToday() { Funds -= PaidToday; FlightsHandled -= HandledToday; PaidToday = 0; HandledToday = 0; }
 
     public DayReport FinishDay(Simulation sim)
     {
         var r = sim.MakeReview();
-        Layout = sim.Layout.Copy();
+        if (Built is null) Layout = sim.Layout.Copy();
         var report = new DayReport { Result = new(Day, r.Result, r.Flights, r.OnTime, r.Boarded, r.Missed, r.Grade) };
-        Funds += r.Result;
-        FlightsHandled += r.Flights;
+        var grants = Settle(sim, true); PaidToday = 0; HandledToday = 0;
         History.Add(report.Result);
 
-        foreach (var g in sim.Flights.GroupBy(f => f.Plan.Airline))
+        foreach (var g in sim.Flights.Where(f => !f.Dropped).GroupBy(f => f.Plan.Airline))
         {
             var a = Airline.Get(g.Key); float before = Trust[a.Id], change = 0; int late = 0, missed = 0, bags = 0;
             foreach (var f in g)
@@ -451,7 +510,7 @@ public sealed class Career
         var ended = new List<(string Name, string City)>();
         foreach (var c in Contracts.ToList())
         {
-            if (--c.DaysLeft > 0) continue;
+            if (c.From > Day || --c.DaysLeft > 0) continue;
             string who = $"{c.Terms.Owner.Name} to {c.Terms.City}";
             float share = c.Flown == 0 ? 1 : c.OnTime / (float)c.Flown;
             if (share < c.Terms.OnTimeTarget) { report.News.Add($"{who} did not renew. {share:P0} of its flights left on time, and it wanted {c.Terms.OnTimeTarget:P0}."); Contracts.Remove(c); }
@@ -465,7 +524,7 @@ public sealed class Career
         }
 
         foreach (var e in ended.GroupBy(e => e.Name)) report.News.Add($"{e.Key}: {(e.Count() == 1 ? "contract" : "contracts")} finished to {string.Join(", ", e.Select(x => x.City))}.");
-        foreach (var g in CollectGrants(r, sim)) report.News.Add($"Grant finished: {g.Name}. You received ${g.Reward:N0}.");
+        foreach (var g in grants) report.News.Add($"Grant finished: {g.Name}. You received ${g.Reward:N0}.");
         foreach (var g in ReclaimGrants()) report.News.Add($"What the grant \"{g.Name}\" paid for is gone, so you paid back ${g.Advance + g.Reward:N0}. You can take it again.");
         report.Upkeep = Layout.TotalCost() * CareerTuning.UpkeepShare; Funds -= report.Upkeep;
         if (Loan > 0) { report.Interest = Loan * CareerTuning.LoanInterest; Funds -= report.Interest; }

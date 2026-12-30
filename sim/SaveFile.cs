@@ -10,11 +10,12 @@ public static class SaveFile
     sealed record Building(List<Floor> Floors, List<PlacedObject> Objects, List<CleaningZone> Zones, int FuelTrucks, int BagCarts, int Tugs, int NextId,
         int Stands, int CarParks, int FireTrucks, bool LongRunway, float[]? FireStation);
     sealed record Practice(int Version, Building Building, List<FlightPlan> Plan);
-    sealed record Edit(long Tick, Building Building);
+    sealed record Edit(long Tick, Building? Building, FlightPlan? Join, int Drop);
+    sealed record Planned(Building Building, int Batch);
     /// <summary>A day in progress: where it started, what changed, how far it got, and numbers to check the replay against.</summary>
-    sealed record Today(Building Start, List<Edit> Edits, long Tick, int People, int Boarded);
+    sealed record Today(Building Start, List<FlightPlan>? Plan, int From, bool Emergencies, List<Edit> Edits, List<Planned>? Work, long Tick, int People, int Boarded);
     sealed record Game(int Version, Career Career, Building Building, Today? Today);
-    const int Version = 2;
+    const int Version = 3, OldestReadable = 2;
 
     static readonly JsonSerializerOptions Options = new() { IgnoreReadOnlyProperties = true, Converters = { new JsonStringEnumConverter() } };
 
@@ -31,36 +32,47 @@ public static class SaveFile
 
     // ---- Careers ----
 
+    /// <summary>A loaded career. The day is missing if it was saved between days or can't be carried on.</summary>
+    public sealed record Loaded(Career Career, Simulation? Sim, Layout? Start, List<FlightPlan>? Plan, bool DayLost, Construction Work);
+
     /// <param name="start">The layout the running day started with. Leave out between days.</param>
-    public static string Write(Career c, Simulation? sim = null, Layout? start = null) => JsonSerializer.Serialize(new Game(Version, c, Pack(c.Layout),
-        sim is null || start is null ? null : new(Pack(start), [.. sim.Edits.Select(e => new Edit(e.tick, Pack(e.layout)))], sim.Ticks, sim.PeopleInside, sim.Flights.Sum(f => f.Boarded))), Options);
+    /// <param name="plan">The flights the running day started with.</param>
+    public static string Write(Career c, Simulation? sim = null, Layout? start = null, IEnumerable<FlightPlan>? plan = null, bool emergencies = false, Construction? work = null) => JsonSerializer.Serialize(new Game(Version, c, Pack(c.Layout),
+        sim is null || start is null ? null : new(Pack(start), [.. plan ?? c.Plan()], sim.StartMinute, emergencies,
+            [.. sim.Changes.Select(e => new Edit(e.Tick, e.Layout is { } l ? Pack(l) : null, e.Join, e.Drop))], [.. (work?.Jobs ?? []).Select(j => new Planned(Pack(j.Target), j.Batch))], sim.Ticks, sim.PeopleInside, sim.Flights.Sum(f => f.Boarded))), Options);
 
     /// <summary>
     /// Loads a career. A day in progress is played again from its start with the same edits, which gives
     /// exactly the same day. If a newer version of the game no longer does, the day starts over.
     /// </summary>
-    public static (Career career, Simulation? sim, Layout? start, bool dayLost) LoadCareer(string json)
+    public static Loaded LoadCareer(string json)
     {
         var d = JsonSerializer.Deserialize<Game>(json, Options) ?? throw new InvalidDataException("Empty save");
         CheckVersion(d.Version);
         d.Career.Layout = Unpack(d.Building);
-        if (d.Today is not { } t) return (d.Career, null, null, false);
-        var start = Unpack(t.Start); var now = d.Career.Layout;
-        d.Career.Layout = start;
-        var sim = d.Career.StartDay();
-        d.Career.Layout = now;
+        if (d.Today is not { } t) return new(d.Career, null, null, null, false, new());
+        if (d.Version < Version || t.Plan is null) { d.Career.LoseToday(); return new(d.Career, null, null, null, true, new()); }
+        var start = Unpack(t.Start);
+        var sim = new Simulation(start, t.Plan, d.Career.DaySeed, t.Emergencies, t.From, wholeDay: true);
         int next = 0;
         while (true)
         {
-            while (next < t.Edits.Count && t.Edits[next].Tick == sim.Ticks) sim.ApplyLayout(Unpack(t.Edits[next++].Building));
+            while (next < t.Edits.Count && t.Edits[next].Tick == sim.Ticks)
+            {
+                var e = t.Edits[next++];
+                if (e.Building is { } b) sim.ApplyLayout(Unpack(b)); else if (e.Join is { } f) sim.Join(f); else sim.Drop(sim.Flights[e.Drop]);
+            }
             if (sim.Ticks >= t.Tick || sim.Finished) break;
             sim.Step();
         }
         bool same = sim.PeopleInside == t.People && sim.Flights.Sum(f => f.Boarded) == t.Boarded;
-        return same ? (d.Career, sim, start, false) : (d.Career, null, null, true);
+        if (!same) { d.Career.LoseToday(); return new(d.Career, null, null, null, true, new()); }
+        var work = new Construction();
+        foreach (var j in t.Work ?? []) work.Order(j == t.Work![^1] ? d.Career.Layout : Unpack(j.Building), j.Batch);
+        return new(d.Career, sim, start, t.Plan, false, work);
     }
 
-    static void CheckVersion(int v) { if (v != Version) throw new InvalidDataException($"This airport was saved by a different version of the game (save format {v}, this version reads {Version})."); }
+    static void CheckVersion(int v) { if (v is < OldestReadable or > Version) throw new InvalidDataException($"This airport was saved by a different version of the game (save format {v}, this version reads {Version})."); }
 
     static Building Pack(Layout l) => new([.. l.Floors.Select(f => new Floor(Pack(f.Tiles.Select(t => (int)t)), Pack(f.Belts.Select(b => (int)b))))],
         l.Objects, l.Zones, l.FuelTrucks, l.BagCarts, l.Tugs, l.NextId, l.Stands, l.CarParks, l.FireTrucks, l.LongRunway, l.FireStation is { } s ? [s.X, s.Y] : null);

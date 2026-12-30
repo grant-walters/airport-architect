@@ -83,8 +83,10 @@ public sealed class Flight(FlightPlan plan, int index)
     public Cause? Blocker;
     public int ClaimId;
     internal int bagsClaimed;
-    public float DepartureTime => (Plan.Departs - Tuning.DayStartMinute) * Tuning.SecondsPerGameMinute;
-    public float ArrivalTime => (Plan.Arrives - Tuning.DayStartMinute) * Tuning.SecondsPerGameMinute;
+    /// <summary>Taken off today's plan before anything happened. It counts for nothing.</summary>
+    public bool Dropped;
+    public float DepartureTime => Plan.Departs * Tuning.SecondsPerGameMinute;
+    public float ArrivalTime => Plan.Arrives * Tuning.SecondsPerGameMinute;
     public bool Deplaned => ArrivalsAboard == 0;
     public bool Unloaded => ArrivalBagsUnloaded >= ArrivalBags;
     public double MinutesLate => PushedAt < 0 ? 0 : Math.Max(0, (PushedAt - DepartureTime) / Tuning.SecondsPerGameMinute);

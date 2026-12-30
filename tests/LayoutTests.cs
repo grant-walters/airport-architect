@@ -9,7 +9,7 @@ public class LayoutTests
     public void Presets_can_open_and_fit_the_budget(string name)
     {
         var l = name switch { "starter" => Presets.Starter(), "thoughtful" => Presets.Thoughtful(), _ => Presets.OpenBox() };
-        Assert.DoesNotContain(new SiteMap(l).Check(All), i => i.Blocks);
+        Assert.DoesNotContain(new SiteMap(l).Check(All, []), i => i.Blocks);
         Assert.True(l.TotalCost() <= Tuning.StartingBudget, $"{name} costs {l.TotalCost()}");
     }
 
@@ -25,19 +25,60 @@ public class LayoutTests
     {
         var l = Presets.Starter();
         l.SetTile(30, 24, Tile.Door);
-        Assert.Contains(new SiteMap(l).Check(All), i => i.Blocks && i.Text.Contains("without going through security"));
+        Assert.Contains(new SiteMap(l).Check(All, []), i => i.Blocks && i.Text.Contains("walk round security"));
     }
 
     [Fact]
     public void An_empty_plot_explains_what_is_missing() =>
-        Assert.True(new SiteMap(Presets.Empty()).Check(All).Count(i => i.Blocks) >= 5);
+        Assert.True(new SiteMap(Presets.Empty()).Check(All, []).Count(i => i.Blocks) >= 5);
 
     [Fact]
-    public void Gates_only_fit_on_the_north_edge()
+    public void Gates_go_in_any_outside_wall()
     {
-        var l = new Layout(); l.Room(0, 0, 60, 30);
-        Assert.NotNull(l.CanPlace(Kind.Gate, 10, 5, 0));
-        Assert.Null(l.CanPlace(Kind.Gate, 10, 0, 0));
+        var l = new Layout(); l.Room(20, 10, 60, 40);
+        Assert.NotNull(l.CanPlace(Kind.Gate, 30, 20, 0));       // indoors
+        Assert.Null(l.CanPlace(Kind.Gate, 30, 10, 0));          // north
+        Assert.Null(l.CanPlace(Kind.Gate, 59, 20, 1));          // east
+        Assert.Null(l.CanPlace(Kind.Gate, 20, 20, 3));          // west
+        Assert.Null(l.CanPlace(Kind.Gate, 30, 39, 2));          // south
+        Assert.NotNull(l.CanPlace(Kind.Gate, 30, 10, 2));       // backwards
+    }
+
+    [Theory, InlineData(58, 5, 1), InlineData(14, 5, 3), InlineData(20, 10, 2)]
+    public void People_walk_round_the_building_from_a_side_gate(int x, int y, int rot)
+    {
+        var l = Presets.Office(); var gate = l.Objects.First(o => o.Kind == Kind.Gate && o.Stand == 0);
+        if (rot == 1) x = 63;
+        Assert.Null(l.Move(gate.Id, x, y, rot, out var moved)); Assert.Equal(0, moved!.Stand);
+        var sim = new Simulation(l, [new(1, "local-pilots", "Dry Creek", "guzzy-tacoma", 9 * 60, 0)], 3);
+        while (!sim.Finished && sim.Minute < 14 * 60)
+        {
+            sim.Step();
+            for (int i = 0; i < sim.Crowd.High; i++)
+                if (sim.Crowd.Mode[i] == Move.Scripted && sim.P[i].State is PState.WalkingToPlane or PState.LeavingPlane && sim.Crowd.Pos(i) is var at && Layout.InLot((int)MathF.Floor(at.X), (int)MathF.Floor(at.Y)))
+                    Assert.False(l[(int)at.X, (int)at.Y] == Tile.Wall && l.ObjectAt((int)at.X, (int)at.Y) is null, $"through a wall at {at}");
+        }
+        Assert.True(sim.Finished); Assert.True(sim.Flights[0].OnTime);
+    }
+
+    [Fact]
+    public void Moving_something_is_free_and_puts_the_wall_back()
+    {
+        var l = Presets.SmallTerminal(); int cost = l.TotalCost(); var lane = l.Objects.First(o => o.Kind == Kind.Security); lane.Open = false;
+        Assert.Null(l.Move(lane.Id, 30, 15, 0, out var moved)); Assert.False(moved!.Open);
+        Assert.Equal(Tile.Wall, l[37, 17]); Assert.InRange(l.TotalCost(), cost - 1, cost + 1);
+        Assert.NotNull(l.Move(moved.Id, 0, 25, 0, out _)); Assert.NotNull(l.Find(moved.Id));
+    }
+
+    [Fact]
+    public void Fire_stations_fit_between_runway_and_taxiway_and_refusals_say_why()
+    {
+        var l = new Layout();
+        Assert.Null(l.CanPlaceFireStation(new(80, -122))); Assert.Null(l.CanPlaceFireStation(new(80, -220))); Assert.Null(l.CanPlaceFireStation(new(-62, -40)));
+        Assert.Contains("runway", l.CanPlaceFireStation(new(80, -150))); Assert.Contains("taxiway", l.CanPlaceFireStation(new(80, -92)));
+        Assert.Contains("planes park", l.CanPlaceFireStation(new(80, -40))); Assert.Contains("terminal", l.CanPlaceFireStation(new(80, 20)));
+        Assert.True(FireRoute.ResponseMinutes(new(80, -122), true) < 2);
+        l.LongRunway = false; l.FireStation = new(345, -130); Assert.Contains("Move it first", l.CantExtendRunway());
     }
 
     [Fact]

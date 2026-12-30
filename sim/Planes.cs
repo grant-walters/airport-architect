@@ -18,7 +18,7 @@ public sealed partial class Simulation
     {
         ClearRunway();
         LandingQueue = 0;
-        foreach (var f in Flights)
+        foreach (var f in Due)
         {
             // Planes appear a few minutes before their arrival time and wait in the air if they must.
             if (f.Phase != FlightPhase.Expected || Time < f.ArrivalTime - (f.Plan.Type.LongRunway ? 64 : 76)) continue;
@@ -221,8 +221,9 @@ public sealed partial class Simulation
 
     void StepFlights()
     {
-        foreach (var f in Flights)
+        foreach (var f in Due)
         {
+            if (f.Dropped) continue;
             float minutesLeft = (float)(f.Plan.Departs - Minute);
             if (f.Phase == FlightPhase.AtStand)
             {

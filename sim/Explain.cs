@@ -45,7 +45,7 @@ public sealed partial class Simulation
             ("Fuel", f.Fueled ? 1 : Vehicles.Find(v => v.Job == Job.Fuel && v.Flight == f && v.Working) is { } t ? 1 - t.Timer / MathF.Max(1, f.FuelLeft) : 0, f.Fueled ? "Done" : "Waiting or under way"),
             ("Bags on", bagTotal == 0 ? 0 : f.BagsLoaded / (float)bagTotal, $"{f.BagsLoaded} of {bagTotal} checked in"),
             ("Passengers on", f.Expected == 0 ? 0 : f.Boarded / (float)f.Expected, $"{f.Boarded} of {f.Expected}" + (f.Missed > 0 ? $", {f.Missed} missed it" : "")),
-            ("Pushback", f.PushedAt >= 0 ? 1 : 0, f.PushedAt >= 0 ? $"Left at {Planner.Clock(Tuning.DayStartMinute + f.PushedAt / Tuning.SecondsPerGameMinute)}" : $"Due {Planner.Clock(f.Plan.Departs)}"),
+            ("Pushback", f.PushedAt >= 0 ? 1 : 0, f.PushedAt >= 0 ? $"Left at {Planner.Clock(f.PushedAt / Tuning.SecondsPerGameMinute)}" : $"Due {Planner.Clock(f.Plan.Departs)}"),
         ];
         // Small planes carry no checked bags and need no tug.
         return f.Plan.Private ? [.. all.Where((_, i) => i is not (1 or 4)).Select(r => r.Item1 == "Pushback" ? ("Leaving", r.Item2, r.Item3) : r)] : all;
@@ -177,7 +177,7 @@ public sealed partial class Simulation
         var sec = where.Find(w => w.label.Contains("security"));
         if (sec.count > 0) AddLineReason(Kind.Security, links);
         else if (where.Find(w => w.label.Contains("check-in")).count > 0) AddLineReason(Kind.CheckIn, links);
-        else if (f.BoardingOpenedAt > 0 && Tuning.DayStartMinute + f.BoardingOpenedAt / Tuning.SecondsPerGameMinute - (f.Plan.Departs - BoardingOpens(f)) is var lateBy && lateBy > 3)
+        else if (f.BoardingOpenedAt > 0 && f.BoardingOpenedAt / Tuning.SecondsPerGameMinute - (f.Plan.Departs - BoardingOpens(f)) is var lateBy && lateBy > 3)
         {
             links.Add(new($"Boarding opened {Min(lateBy)} late, because the cabin wasn't ready.", Airfield.Stand(f.Plan.Stand)));
             links.Add(new($"{f.Plan.Owner.Name} allows only {f.Plan.Turnaround} minutes from arriving to leaving."));
@@ -249,7 +249,7 @@ public sealed partial class Simulation
         {
             case Kind.Gate:
                 list.Add($"Serves stand {o.Stand + 1}.");
-                if (Flights.FirstOrDefault(f => f.Plan.Stand == o.Stand && f.Phase != FlightPhase.Gone) is { } next)
+                if (Due.FirstOrDefault(f => f.Plan.Stand == o.Stand && f.Phase != FlightPhase.Gone) is { } next)
                     list.Add($"Next out: {next.Plan.Code} to {next.Plan.City} at {Planner.Clock(next.Plan.Departs)}.");
                 break;
             case Kind.SortRoom:
@@ -286,9 +286,48 @@ public sealed partial class Simulation
         }
         foreach (var o in Layout.Objects)
             if (o.Kind == Kind.SortRoom && Sort(o.Id).Unsorted.Count >= Tuning.SortBuffer) list.Add((14, "The bag sorting room is full and the belt has stopped", o.Center, -1, o.Id));
+        if (Stranded() is { Count: > 0 } lost) list.Add((800, $"{S(lost.Count, "person", "people")} can't get out: no open exit lane leads from the secure area to the public area", Crowd.Pos(lost[0]), -1, 0));
         if (CarsWaiting > 4) list.Add((CarsWaiting, $"The curb is full: {CarsWaiting} cars waiting", new Vector2(50, 61), -1, 0));
         list.Sort((a, b) => b.Item1.CompareTo(a.Item1));
         return list;
+    }
+
+    /// <summary>People who want to leave but have no way to.</summary>
+    List<int> Stranded()
+    {
+        var list = new List<int>();
+        for (int i = 0; i < Crowd.High; i++)
+            if (Crowd.Mode[i] == Move.Still && P[i].State == PState.Deciding && P[i].Type != PersonType.Cleaner && (!P[i].Departing || P[i].GaveUp) && !OnPublicSide(i)) list.Add(i);
+        return list;
+    }
+
+    /// <summary>The person standing nearest to a place, or -1.</summary>
+    public int PersonAt(Vector2 at, float within = 1.1f)
+    {
+        int best = -1;
+        for (int i = 0; i < Crowd.High; i++)
+            if (Crowd.Mode[i] != Move.None && !Crowd.Hidden[i] && Vector2.Distance(Crowd.Pos(i), at) is var d && d < within) { within = d; best = i; }
+        return best;
+    }
+
+    /// <summary>Who someone is and what they are doing.</summary>
+    public (string who, List<string> about, int flight) DescribePerson(int i)
+    {
+        ref var p = ref P[i]; var about = new List<string>();
+        if (p.Type == PersonType.Cleaner) return ("Cleaner", ["On your staff, so not counted among the passengers. Walks round the area you drew and cleans the dirtiest spots."], -1);
+        var f = Flights[p.Flight].Plan;
+        string station = p.Station >= 0 && Map.Find(p.Station) is { } o ? o.Def.Name.ToLowerInvariant() : "";
+        about.Add(p.State switch
+        {
+            PState.ToCheckIn or PState.ToSecurity => $"Walking to the {station}.", PState.InLine => $"In line at the {station} for {Min((Time - p.LineSince) / Tuning.SecondsPerGameMinute)}.",
+            PState.BeingServed => $"Being served at the {station}.", PState.ToSeat => "Looking for a seat.", PState.Seated => "Sitting until boarding starts.",
+            PState.ToGateArea => "Walking to the gate.", PState.WaitingAtGate => "Waiting by the gate.", PState.WalkingToPlane => "Walking out to the plane.", PState.LeavingPlane => "Coming in from the plane.",
+            PState.ToClaim => "Walking to baggage claim.", PState.AtClaim => "Waiting for a bag.", PState.ToExitLane or PState.ThroughExit => "On the way out through the exit lane.", PState.ToCurb => "Leaving the airport.",
+            _ => !OnPublicSide(i) && (!p.Departing || p.GaveUp) ? "Can't find a way out. No open exit lane leads to the public area." : p.Departing && !p.GaveUp && GateFor(f.Stand) is null ? "Has no gate to go to." : "Deciding where to go.",
+        });
+        if (p.GaveUp) about.Add($"Missed {f.Code} and is going home.");
+        about.Add($"Mood {p.Mood:F0} of 100.");
+        return (p.Departing ? $"Passenger to {f.City}, {f.Code} at {Planner.Clock(f.Departs)}" : $"Arrived on {f.Code}", about, p.Flight);
     }
 
     static string Cap(string s) => char.ToUpperInvariant(s[0]) + s[1..];
@@ -309,21 +348,7 @@ public sealed partial class Simulation
     /// <summary>The end-of-day report. Works at any moment, so it can also show progress.</summary>
     public Review MakeReview()
     {
-        var r = new Review
-        {
-            Flights = Flights.Length, OnTime = Flights.Count(f => f.OnTime), Passengers = arrivals.Count,
-            Boarded = Flights.Sum(f => f.Boarded), Missed = TotalMissed, MissedOurFault = MissedOurFault,
-            BagsLost = Flights.Sum(f => f.BagsLost), Food = FoodIncome, MoodAverage = MoodCount == 0 ? 0 : MoodSum / MoodCount,
-        };
-        r.Fees = Flights.Sum(f => f.Boarded * f.Plan.Fee);
-        r.Landing = Flights.Where(f => f.LandedAt >= 0).Sum(f => f.Plan.Type.LandingFee);
-        r.Fuel = Flights.Where(f => f.Fueled).Sum(f => f.Plan.Type.FuelProfit);
-        r.Drivers = (int)(arrivals.Count(a => a.time <= Time) * Tuning.DriversShare); r.Spaces = Layout.CarParks * Tuning.CarParkSpaces;
-        r.Parking = Math.Min(r.Drivers, r.Spaces) * Tuning.ParkingFee;
-        r.Wages = (float)wages;
-        r.DelayCosts = (float)Flights.Sum(f => Math.Max(0, f.MinutesLate - Tuning.OnTimeGraceMinutes)) * Tuning.DelayCostPerMinute;
-        r.MissedCosts = MissedOurFault * Tuning.MissedFlightCost;
-        r.BagCosts = r.BagsLost * Tuning.LostBagCost;
+        var r = Totals();
         foreach (Cause c in Enum.GetValues<Cause>())
         {
             var hit = Flights.Where(f => f.Delay[(int)c] >= 1 && !f.OnTime && f.PushedAt >= 0).ToList();
@@ -342,12 +367,33 @@ public sealed partial class Simulation
         }
         if (Emergency is { Stage: not FireStage.Coming } fire)
         {
-            r.EmergencyCosts = fire.Cost;
             r.Lines.Add(new(FireReport(), fire.Cost, fire.At, fire.Flight));
         }
         if (r.Drivers > r.Spaces) r.Lines.Add(new($"The car park was full: {S(r.Drivers - r.Spaces, "driver")} parked elsewhere", (r.Drivers - r.Spaces) * Tuning.ParkingFee, new Vector2(Layout.W / 2f, 90)));
         if (r.BagsLost > 0) r.Lines.Add(new($"{S(r.BagsLost, "bag")} left behind", r.BagCosts, Layout.Objects.Find(o => o.Kind == Kind.SortRoom)?.Center));
         r.Lines = [.. r.Lines.OrderByDescending(l => l.Cost)];
+        return r;
+    }
+
+    /// <summary>Money and counts so far. Each part is settled the moment it happens: a flight's fees when it leaves its stand.</summary>
+    public Review Totals()
+    {
+        var r = new Review
+        {
+            Flights = Flights.Count(f => !f.Dropped), OnTime = Flights.Count(f => f.OnTime), Passengers = arrivals.Count,
+            Boarded = Flights.Sum(f => f.Boarded), Missed = TotalMissed, MissedOurFault = MissedOurFault,
+            BagsLost = Flights.Sum(f => f.BagsLost), Food = FoodIncome, MoodAverage = MoodCount == 0 ? 0 : MoodSum / MoodCount,
+        };
+        r.Fees = Flights.Where(f => f.PushedAt >= 0).Sum(f => f.Boarded * f.Plan.Fee);
+        r.Landing = Flights.Where(f => f.LandedAt >= 0).Sum(f => f.Plan.Type.LandingFee);
+        r.Fuel = Flights.Where(f => f.Fueled).Sum(f => f.Plan.Type.FuelProfit);
+        r.Drivers = (int)(arrivals.Count(a => a.time <= Time) * Tuning.DriversShare); r.Spaces = Layout.CarParks * Tuning.CarParkSpaces;
+        r.Parking = Math.Min(r.Drivers, r.Spaces) * Tuning.ParkingFee;
+        r.Wages = (float)wages;
+        r.DelayCosts = (float)Flights.Sum(f => Math.Max(0, f.MinutesLate - Tuning.OnTimeGraceMinutes)) * Tuning.DelayCostPerMinute;
+        r.MissedCosts = MissedOurFault * Tuning.MissedFlightCost;
+        r.BagCosts = r.BagsLost * Tuning.LostBagCost;
+        if (Emergency is { Stage: not FireStage.Coming } fire) r.EmergencyCosts = fire.Cost;
         return r;
     }
 }
