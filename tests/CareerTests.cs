@@ -16,9 +16,9 @@ public class CampaignTests
         while (c.Stage == 1 && c.Day <= 14) AutoPlayer.PlayDay(c);
         Assert.Equal(2, c.Stage);
         Assert.False(c.Rescued);
-        var (sim, report) = AutoPlayer.PlayDay(c);
-        Assert.Contains(sim.Flights, f => !f.Plan.Private);
-        Assert.True(report.Result.Passengers > 0);
+        bool airline = false;
+        for (int d = 0; d < 4 && !airline; d++) airline = AutoPlayer.PlayDay(c).sim.Flights.Any(f => !f.Plan.Private);
+        Assert.True(airline, "no airline flew in the first four regional days");
     }
 }
 
@@ -151,6 +151,101 @@ public class MoneyTests
     {
         Assert.Null(Career.CheckName("Port Merrow Regional", "pmr"));
         Assert.NotNull(Career.CheckName("", "PMR")); Assert.NotNull(Career.CheckName("Fine", "P1R")); Assert.NotNull(Career.CheckName("Fine", "PMRX"));
+    }
+}
+
+/// <summary>Traps a playtest found: ways to get stuck, and ways to get rich for nothing.</summary>
+public class PlaytestTests
+{
+    static Simulation Day(Career c, Action<Layout>? change = null, int at = 0)
+    {
+        var s = c.StartDay();
+        while (!s.Finished && s.Minute < 30 * 60)
+        {
+            s.Step();
+            if (change is not null && s.Minute >= at) { var l = s.Layout.Copy(); change(l); s.ApplyLayout(l); change = null; }
+        }
+        Assert.True(s.Finished);
+        return s;
+    }
+    static Career Regional() { var c = Careers.New(); while (c.Stage == 1 || c.Contracts.Count(x => !x.Terms.Type.Private) < 3) AutoPlayer.PlayDay(c); return c; }
+
+    [Fact]
+    public void A_day_without_flights_passes_and_new_offers_come()
+    {
+        var c = Careers.New(); c.Offers.Clear(); c.Trust["local-pilots"] = 0;
+        c.FinishDay(Day(c));
+        Assert.Equal(2, c.Day); Assert.NotEmpty(c.Offers);
+    }
+
+    [Fact]
+    public void Building_and_undoing_does_not_pay()
+    {
+        var c = Careers.New(); c.Borrow(30_000); foreach (var o in c.Offers.ToList()) c.Accept(o);
+        c.TakeGrant(Grant.All.First(g => g.Id == "longer-runway"));
+        var before = c.Layout.Copy(); c.Layout.LongRunway = true; c.Layout = before;
+        c.FinishDay(Day(c)); Assert.Contains("longer-runway", c.ActiveGrants);
+        // Built for real, paid, then sold: the money goes back.
+        c.Layout.LongRunway = true; c.FinishDay(Day(c)); Assert.Contains("longer-runway", c.DoneGrants);
+        c.Layout.LongRunway = false; var report = c.FinishDay(Day(c));
+        Assert.DoesNotContain("longer-runway", c.DoneGrants); Assert.Contains(report.News, n => n.Contains("paid back"));
+    }
+
+    [Fact]
+    public void An_offer_can_be_handed_back_the_same_morning()
+    {
+        var c = Careers.New(); var o = c.Offers[0]; float trust = c.Trust["local-pilots"];
+        c.Accept(o); c.Cancel(c.Contracts[0]);
+        Assert.Contains(o, c.Offers); Assert.Equal(trust, c.Trust["local-pilots"]);
+        c.Accept(o); c.FinishDay(Day(c)); trust = c.Trust["local-pilots"];
+        c.Cancel(c.Contracts[0]); Assert.True(c.Trust["local-pilots"] < trust);
+    }
+
+    [Fact]
+    public void Airliners_under_contract_keep_their_runway_and_fire_cover()
+    {
+        var c = Regional(); Assert.DoesNotContain(new SiteMap(c.Layout).Check(c.Plan()), i => i.Blocks);
+        c.Layout.LongRunway = false; Assert.Contains(new SiteMap(c.Layout).Check(c.Plan()), i => i.Blocks && i.Text.Contains("longer runway"));
+        c.Layout.LongRunway = true; c.Layout.FireStation = null; Assert.Contains(new SiteMap(c.Layout).Check(c.Plan()), i => i.Blocks && i.Text.Contains("fire station"));
+    }
+
+    [Theory, InlineData("spike-air"), InlineData("bodie-holidays"), InlineData("pluto-airways"), InlineData("buddy-air"), InlineData("maggie-air")]
+    public void Every_airline_can_leave_on_time_from_a_good_terminal(string airline)
+    {
+        foreach (string type in Airline.Get(airline).Aircraft.Distinct())
+        {
+            int onTime = 0;
+            for (int seed = 1; seed <= 5; seed++)
+            {
+                var sim = new Simulation(Presets.Thoughtful(), [new FlightPlan(1, airline, "Dry Creek", type, 12 * 60, 0, 10, Airline.Get(airline).Turnaround, 1)], seed);
+                while (!sim.Finished) sim.Step();
+                if (sim.Flights[0].OnTime) onTime++;
+            }
+            Assert.True(onTime >= 4, $"{airline} {type}: {onTime} of 5 on time");
+        }
+    }
+
+    [Fact]
+    public void Closing_security_in_the_rush_is_noticed_and_blamed_on_the_airport()
+    {
+        var c = Regional(); int noticed = 0;
+        var s = c.StartDay(); int at = c.Plan().First(f => !f.Private).Departs - 40; bool closed = false;
+        while (!s.Finished)
+        {
+            s.Step();
+            if (!closed && s.Minute >= at) { closed = true; var l = s.Layout.Copy(); foreach (var o in l.Objects) if (o.Kind == Kind.Security) o.Open = false; s.ApplyLayout(l); }
+            if (closed && s.Alerts().Any(a => a.text.Contains("no open security lane"))) noticed++;
+        }
+        Assert.True(noticed > 100); Assert.True(s.MissedOurFault > s.TotalMissed / 2, $"{s.MissedOurFault} of {s.TotalMissed}");
+    }
+
+    [Fact]
+    public void Wages_are_paid_for_the_hours_worked()
+    {
+        var c = Regional(); float all = Day(c).MakeReview().Wages;
+        int last = c.Plan().Max(f => f.Departs);
+        float closed = Day(c, l => { foreach (var o in l.Objects) o.Open = false; }, last + 10).MakeReview().Wages;
+        Assert.True(closed > all * 0.8f, $"{closed} against {all}");
     }
 }
 

@@ -74,7 +74,7 @@ public static class Tuning
     public const float ParkingFee = 12f;
     public const float DriversShare = 1 / 3f;       // the rest are dropped off
     public const int CarParkSpaces = 150;
-    public const float FoodSale = 7f;                 // after paying for the food
+    public const float FoodSale = 5f;                 // after paying for the food
     public const float MissedFlightCost = 90f;
     public const float LostBagCost = 60f;
     public const float DelayCostPerMinute = 120f;

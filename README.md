@@ -8,7 +8,7 @@ Airport Architect is a game about designing and running an airport. You draw the
 
 ## Where it stands
 
-This is the **second playtest build**, the start of a campaign. It is early: expect plain shapes, rough edges and numbers that still need balancing. The name is a working title.
+This is the **third playtest build**, the start of a campaign. It is early: expect plain shapes, rough edges and numbers that still need balancing. The name is a working title.
 
 What you can do now:
 
@@ -53,7 +53,6 @@ Open `game/project.godot` in Godot and press F5. The game targets Windows and Li
 | Mouse wheel | Zoom, down to eye level |
 | Middle-drag, Q, E | Turn and tilt |
 | Space, 1, 2, 3, 4 | Pause, normal, 2×, 4×, 10× |
-| N | Skip quiet time until the next plane or passenger |
 | R | Turn an object before placing it |
 | X | Remove tool |
 | V | Low walls |

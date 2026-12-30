@@ -233,7 +233,7 @@ public sealed partial class Simulation
                 }
                 else if (f.CleaningLeft > 0 && !OnFire(f)) f.CleaningLeft -= Tuning.Tick;
                 if (f.Deplaned && f.CleaningLeft <= 0) f.Cleaned = true;
-                if (!f.BoardingOpen && f.Cleaned && minutesLeft <= BoardingOpens(f)) f.BoardingOpen = true;
+                if (!f.BoardingOpen && f.Cleaned && minutesLeft <= BoardingOpens(f)) { f.BoardingOpen = true; f.BoardingOpenedAt = Time; }
 
                 if (f.BoardingOpen && !f.DoorsClosed && Ticks % 5 == 0)
                 {

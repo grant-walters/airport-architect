@@ -34,6 +34,9 @@ public partial class Main : Node
         if (Args.ContainsKey("shot") && !Args.ContainsKey("play") && !Args.ContainsKey("crowdtest")) _ = Shoot(8);
     }
 
+    /// <summary>Closing the window saves, like going to the title screen does.</summary>
+    public override void _Notification(int what) { if (what == NotificationWMCloseRequest && screen is GameScreen { Career: not null } game && Args.Count == 0) game.Save(); }
+
     void Show(Node n) { screen?.QueueFree(); screen = n; AddChild(n); }
     public void StartGame(string preset) => Show(new GameScreen(this, preset));
 

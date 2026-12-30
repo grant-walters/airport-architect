@@ -12,7 +12,6 @@ public static class AutoPlayer
         foreach (var g in c.OpenGrants.ToList())
             if (c.ActiveGrants.Count < Career.MaxGrants && Wants(c, g)) c.TakeGrant(g);
         if (c.Stage == 1) Airfield(c); else Regional(c);
-        c.CollectGrants();
         foreach (var o in c.Offers.OrderByDescending(Worth).ToList())
         {
             // Never more than the building has gates for, and leave room at the runway.
@@ -23,7 +22,6 @@ public static class AutoPlayer
             if (c.Stage > 1 && o.Type.Private && c.Contracts.Count > c.Layout.Stands * 3) continue;
             c.Accept(o);
         }
-        c.CollectGrants();
         if (c.Money < 0 && c.Loan < c.LoanLimit) c.Borrow(MathF.Min(10_000, c.LoanLimit - c.Loan));
         else if (c.Loan > 0 && c.Money > 40_000) c.Repay(10_000);
     }

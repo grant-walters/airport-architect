@@ -27,6 +27,8 @@ public sealed class Contract
     /// <summary>The planned departure. The player may move it up to half an hour from what was agreed.</summary>
     public int Departs { get; set; }
     public int DaysLeft { get; set; }
+    /// <summary>The day it was accepted. It can be handed back for free until that day starts.</summary>
+    public int Signed { get; set; }
     public int Flown { get; set; }
     public int OnTime { get; set; }
     public bool Renew { get; set; } = true;
@@ -52,6 +54,8 @@ public sealed class DayReport
     public List<TrustChange> Trust = [];
     public List<string> News = [];
     public float Interest, Levy, Upkeep;
+    /// <summary>In the bank once everything has been paid.</summary>
+    public float Money;
 }
 
 public sealed record Requirement(string Text, bool Done, string Detail);
@@ -171,28 +175,36 @@ public sealed class Career
         if (CantAccept(o) is { } why) return why;
         int stand = FreeStand(o), number = 100 + (o.Id * 37 + Seed * 13) % 800;
         while (Contracts.Exists(c => c.Number == number && c.Terms.Airline == o.Airline)) number++;
-        Contracts.Add(new Contract { Terms = o, Number = number, Stand = stand, Departs = o.Departs, DaysLeft = o.Days });
+        Contracts.Add(new Contract { Terms = o, Number = number, Stand = stand, Departs = o.Departs, DaysLeft = o.Days, Signed = Day });
         Offers.Remove(o);
         return null;
     }
 
-    /// <summary>Asks for one change. The airline says yes or keeps its first offer. Each offer can be countered once.</summary>
+    /// <summary>
+    /// Asks for one change. The airline says yes or keeps its first offer. Each offer can be countered once.
+    /// Asking for money is a gamble: a refusal can end the talks.
+    /// </summary>
     public (bool agreed, string answer) CounterOffer(Offer o, Counter ask)
     {
         var a = o.Owner;
         if (o.Countered) return (false, $"{a.Name} has already answered once.");
         float hard = ask == Counter.MoreMoney ? 0.35f : 0.1f;
         double chance = Math.Clamp(0.35 + Trust[a.Id] / 130.0 + (a.Patience - 1) * 0.4 - hard, 0.05, 0.95);
-        bool yes = new Random(DaySeed * 31 + o.Id * 7 + (int)ask).NextDouble() < chance;
+        var rng = new Random(DaySeed * 31 + o.Id * 7 + (int)ask); bool yes = rng.NextDouble() < chance;
         var next = o with { Countered = true };
         if (yes) next = ask switch
         {
-            Counter.MoreMoney => next with { Fee = Round(o.Fee * 1.12f) },
+            Counter.MoreMoney => next with { Fee = Round(o.Fee + (o.Fee * o.Type.Seats + o.Type.LandingFee + o.Type.FuelProfit) * CareerTuning.HaggleShare / o.Type.Seats) },
             Counter.Earlier => next with { Departs = Math.Max(CareerTuning.FirstDeparture, o.Departs - 60) },
             Counter.Later => next with { Departs = Math.Min(CareerTuning.LastDeparture, o.Departs + 60) },
             _ => next with { Days = o.Days * 2 },
         };
         int i = Offers.FindIndex(x => x.Id == o.Id);
+        if (!yes && ask == Counter.MoreMoney && rng.NextDouble() < CareerTuning.WalkAwayChance)
+        {
+            if (i >= 0) Offers.RemoveAt(i);
+            return (false, $"{a.Name} said no and took the flight elsewhere.");
+        }
         if (i >= 0) Offers[i] = next;
         return (yes, yes ? $"{a.Name} agreed." : $"{a.Name} said no. The first offer still stands.");
     }
@@ -221,10 +233,14 @@ public sealed class Career
         return $"Stand {stand + 1} is taken then.";
     }
 
-    /// <summary>Ends a contract early, which the airline remembers.</summary>
+    /// <summary>Signed this morning and not flown yet, so the player can still change their mind.</summary>
+    public bool CanHandBack(Contract c) => c.Signed == Day && c.Flown == 0;
+
+    /// <summary>Ends a contract early, which the airline remembers, or hands back one signed this morning.</summary>
     public void Cancel(Contract c)
     {
         Contracts.Remove(c);
+        if (CanHandBack(c)) { Offers.Add(c.Terms); return; }
         ChangeTrust(c.Terms.Airline, -CareerTuning.CancelTrust / c.Terms.Owner.Patience);
     }
 
@@ -238,7 +254,7 @@ public sealed class Career
         if (Day == 1) want += 2;
         for (int n = 0; n < want && Offers.Count < CareerTuning.MaxOffers; n++)
         {
-            var from = Airline.All.Values.Where(a => a.Stage <= Stage && (Trust[a.Id] >= 15) && Reputation >= a.MinReputation).ToList();
+            var from = Airline.All.Values.Where(a => a.Stage <= Stage && (Trust[a.Id] >= CareerTuning.StopsCalling || a.Kind == AirlineKind.Private) && Reputation >= a.MinReputation).ToList();
             if (from.Count == 0) return;
             // Trusting airlines call more often. Local pilots call less once airlines do.
             float Weight(Airline a) => (10 + Trust[a.Id]) * (a.Kind == AirlineKind.Private && Stage > 1 ? 0.25f : 1);
@@ -303,12 +319,28 @@ public sealed class Career
         };
     }
 
-    /// <summary>Pays out every active grant whose goal has been met.</summary>
-    public List<Grant> CollectGrants(Review? today = null, Simulation? sim = null)
+    static bool IsBuilding(Grant g) => g.Goal is GrantGoal.TerminalReady or GrantGoal.Comforts or GrantGoal.StandsWithGates or GrantGoal.LongRunway or GrantGoal.FireResponse or GrantGoal.SecurityLanes or GrantGoal.DesksWithBelts;
+
+    /// <summary>
+    /// Pays out every active grant whose goal has been met. Only the end of a day counts, so building something,
+    /// collecting and undoing it is not a way to make money.
+    /// </summary>
+    List<Grant> CollectGrants(Review today, Simulation sim)
     {
         var done = Grant.All.Where(g => ActiveGrants.Contains(g.Id) && Progress(g, today, sim) >= g.Target).ToList();
         foreach (var g in done) { ActiveGrants.Remove(g.Id); DoneGrants.Add(g.Id); Funds += g.Reward; }
         return done;
+    }
+
+    /// <summary>Takes back grants for things that were built, paid for and then sold. Closing something for a while is fine.</summary>
+    List<Grant> ReclaimGrants()
+    {
+        var real = Layout; Layout = real.Copy();
+        foreach (var o in Layout.Objects) o.Open = true;
+        var gone = Grant.All.Where(g => DoneGrants.Contains(g.Id) && IsBuilding(g) && Progress(g) < g.Target).ToList();
+        Layout = real;
+        foreach (var g in gone) { DoneGrants.Remove(g.Id); Funds -= g.Advance + g.Reward; }
+        return gone;
     }
 
     // ---- Stages ----
@@ -328,8 +360,22 @@ public sealed class Career
             new("Enough experience", FlightsHandled >= CareerTuning.FlightsForRegional, $"{Math.Min(FlightsHandled, CareerTuning.FlightsForRegional)} of {CareerTuning.FlightsForRegional} flights handled"),
             new("A runway long enough for airliners", Layout.LongRunway, $"${Catalog.LongRunwayCost:N0}"),
             new("Fire trucks can reach the runway in time", FireReady, Layout.FireStation is { } s ? $"{FireRoute.ResponseMinutes(s, Layout.LongRunway):F1} minutes, and {Tuning.FireResponseMinutes:F0} is the most allowed" : "No fire station yet"),
-            new("A terminal with check-in, security and baggage claim", issues.Count == 0, issues.Count == 0 ? "Ready" : issues[0].Text),
+            new("A terminal with check-in, security and baggage claim", issues.Count == 0, issues.Count == 0 ? "Ready" : string.Join(" ", issues.Select(i => i.Text).Distinct().Take(5))),
             new("The inspection fee", Money >= CareerTuning.InspectionFee, $"${CareerTuning.InspectionFee:N0}"),
+        ];
+    }
+
+    /// <summary>Something to aim for at the last stage that exists. Nothing depends on these yet.</summary>
+    public List<Requirement> Ambitions()
+    {
+        if (Stage == 1) return [];
+        int most = History.Count == 0 ? 0 : History.Max(d => d.Passengers), busy = History.Where(d => d.Grade == "A" && d.Passengers >= CareerTuning.AimBusyPassengers).Select(d => d.Flights).DefaultIfEmpty(0).Max();
+        return
+        [
+            new("Win over Pluto Airways", Contracts.Exists(c => c.Terms.Airline == "pluto-airways"), Contracts.Exists(c => c.Terms.Airline == "pluto-airways") ? "Under contract" : Reputation >= Airline.Get("pluto-airways").MinReputation ? "It may call any day" : $"It calls once your reputation is {Airline.Get("pluto-airways").MinReputation:F0}. Yours is {Reputation:F0}"),
+            new("Be known for good service", Reputation >= CareerTuning.AimReputation, $"Reputation {Reputation:F0} of {CareerTuning.AimReputation:F0}"),
+            new("Fill the terminal", most >= CareerTuning.AimPassengers, $"{most:N0} of {CareerTuning.AimPassengers:N0} passengers in your best day"),
+            new("Run a busy day well", busy >= CareerTuning.AimFlights, $"{busy} of {CareerTuning.AimFlights} flights in your best grade A day with {CareerTuning.AimBusyPassengers:N0} passengers or more"),
         ];
     }
 
@@ -376,7 +422,7 @@ public sealed class Career
                 if (sim.Emergency is { Hurt: true } fire && fire.Flight == f.Index) change -= CareerTuning.HurtTrust;
                 if (Contracts.Find(c => c.Terms.Id == f.Plan.Contract) is { } c) { c.Flown++; if (f.OnTime) c.OnTime++; }
             }
-            Flown.Add(a.Id);
+            if (Flown.Add(a.Id) && Flown.Count > 1) report.News.Add($"{a.Name} flew here for the first time. Your reputation is the average of everyone who flies here, so a newcomer's trust of {Trust[a.Id]:F0} counts too.");
             // Gaining trust gets harder near the top.
             if (change > 0) change *= 1.3f - before / 100;
             ChangeTrust(a.Id, Math.Clamp(change, -12, 8));
@@ -403,6 +449,7 @@ public sealed class Career
 
         foreach (var e in ended.GroupBy(e => e.Name)) report.News.Add($"{e.Key}: {(e.Count() == 1 ? "contract" : "contracts")} finished to {string.Join(", ", e.Select(x => x.City))}.");
         foreach (var g in CollectGrants(r, sim)) report.News.Add($"Grant finished: {g.Name}. You received ${g.Reward:N0}.");
+        foreach (var g in ReclaimGrants()) report.News.Add($"What the grant \"{g.Name}\" paid for is gone, so you paid back ${g.Advance + g.Reward:N0}. You can take it again.");
         report.Upkeep = Layout.TotalCost() * CareerTuning.UpkeepShare; Funds -= report.Upkeep;
         if (Loan > 0) { report.Interest = Loan * CareerTuning.LoanInterest; Funds -= report.Interest; }
         if (LevyDays > 0)
@@ -410,6 +457,7 @@ public sealed class Career
             LevyDays--; report.Levy = MathF.Max(0, r.Result * CareerTuning.RescueLevy); Funds -= report.Levy;
         }
         if (!Rules.FreeMoney) CheckDebt(report);
+        report.Money = Money;
         Day++;
         NewOffers();
         return report;
@@ -441,7 +489,9 @@ public static class CareerTuning
     public const float TrustForRegional = 55, InspectionFee = 5_000;
     public const int FlightsForRegional = 20;
     public const float OnTimeTrust = 1.3f, LateTrustPerMinute = 0.08f, LateTrustMost = 5, MissedTrust = 25, CancelTrust = 5, HurtTrust = 12;
-    public const float LoanInterest = 0.012f, UpkeepShare = 0.015f;   // a day
+    public const float LoanInterest = 0.02f, UpkeepShare = 0.025f;   // a day
+    public const float HaggleShare = 0.1f, WalkAwayChance = 0.4f, StopsCalling = 15;
+    public const float AimReputation = 75; public const int AimPassengers = 3000, AimBusyPassengers = 1000, AimFlights = 25;
     public const int DaysBeforeRescue = 3, LevyDays = 10;
     public const float RescueMoney = 10_000, RescueLevy = 0.3f;
 }
