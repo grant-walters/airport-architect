@@ -64,7 +64,7 @@ One small regional airport: one runway, a fixed taxiway, four stands and a termi
 | Do problems explain themselves? | The player can name the cause of a late plane within a few clicks |
 | Does layout matter? | A thoughtful terminal clearly beats an open box with the same equipment |
 | Does the time scale feel right? | Walking and turnarounds look natural at normal speed |
-| Does it run well? | 10,000 people with full lighting hold 60 frames a second on a good gaming PC |
+| Does it run well? | 10,000 people with full lighting hold 60 frames a second on a good gaming PC. Passed in the crowd test, see [measured performance](architecture.md#measured-performance) |
 
 ## Small airport
 

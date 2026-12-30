@@ -60,6 +60,24 @@ Security, check-in and bag checks apply only when an airline flies that day or t
 
 People are one mesh with two levels of detail, animated on the graphics card.
 
+### Measured performance
+
+The goal is 60 frames a second with 10,000 people. The crowd test passed it on a Windows gaming desktop with a dedicated graphics card and 20 processor threads, at 2560 × 1369, on 30 December 2026. The exact build was not noted.
+
+| People | View | Average fps | Worst 1% fps | Crowd step |
+| --- | --- | --- | --- | --- |
+| 5,000 | Whole hall | 393 | 360 | 1.0 ms |
+| 5,000 | Close to a crowd | 295 | 270 | 1.0 ms |
+| 5,000 | Eye level | 325 | 150 | 0.9 ms |
+| 10,000 | Whole hall | 317 | 300 | 1.2 ms |
+| 10,000 | Close to a crowd | 199 | 150 | 1.2 ms |
+| 10,000 | Eye level | 214 | 210 | 1.2 ms |
+| 15,000 | Whole hall | 273 | 261 | 1.6 ms |
+| 15,000 | Close to a crowd | 188 | 180 | 1.6 ms |
+| 15,000 | Eye level | 210 | 200 | 1.7 ms |
+
+This is one test hall full of people. A full airport with planes, bags and vehicles at that size has not been measured.
+
 ## Running it without hands
 
 Anything after `--` is read by the game. This plays to 06:50, selects a flight and saves a picture:
