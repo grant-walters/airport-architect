@@ -66,7 +66,7 @@ public partial class Main : Node
 
     public void ShowMenu()
     {
-        var col = Page("Airport Architect", "Build 2, the small airport stage. This game was created by AI.");
+        var col = Page("Airport Architect", "Build 4, the small airport stage. This game was created by AI.");
         var saved = Saves.Airports();
         if (saved.Count > 0) { var last = saved[0]; Item(col, $"Continue {last.Name} ({last.Code}), day {last.Day}", "Your most recent airport", () => Load(last.Slot)); }
         Item(col, "New airport", "Start a campaign or a sandbox", ShowNew);
@@ -88,12 +88,12 @@ public partial class Main : Node
 
     void ShowLoad()
     {
-        var col = Page("Load an airport", "Airports save themselves every morning and evening, and when you leave.", 760);
+        var col = Page("Load an airport", "Airports save themselves every midnight, and when you leave.", 760);
         foreach (var a in Saves.Airports().Take(9))
         {
             var row = new HBoxContainer(); col.AddChild(row);
             Item(row, $"{a.Name} ({a.Code}), day {a.Day}, {a.Kind}", "", () => Load(a.Slot), 500);
-            if (Saves.HasPrevious(a.Slot)) Item(row, "Go back a day", "Loads this airport as it was before its last day ended", () => Load(a.Slot, true), 125);
+            if (Saves.HasPrevious(a.Slot)) Item(row, "Go back a day", "Loads this airport as it was just before its last midnight", () => Load(a.Slot, true), 125);
             Button del = null!; del = Item(row, "Delete", "", () => { if (del.Text == "Delete") del.Text = "Really?"; else { Saves.Delete(a.Slot); ShowLoad(); } }, 110);
         }
         Item(col, "Back", "", ShowMenu, 760);
@@ -103,9 +103,9 @@ public partial class Main : Node
     {
         try
         {
-            var (career, sim, morning, lost) = AirportSim.SaveFile.LoadCareer(Saves.ReadAirport(slot, previous));
-            var g = new GameScreen(this, career, slot, sim, morning); Show(g);
-            if (lost) g.Say("The game has changed since you saved, so this day starts again from the morning.");
+            var saved = AirportSim.SaveFile.LoadCareer(Saves.ReadAirport(slot, previous));
+            var g = new GameScreen(this, saved.Career, slot, saved); Show(g);
+            if (saved.DayLost) g.Say("The game has changed since you saved, so this day starts again from the morning.");
         }
         catch (Exception e)
         {
