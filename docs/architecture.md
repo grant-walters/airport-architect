@@ -63,6 +63,7 @@ Security is judged gate by gate. A gate behind a security lane can take airlines
 | `WorldView.cs` | Ground, building, vehicles, bags |
 | `PlaneView.cs` | Plane models, airline paint, and every small lamp |
 | `Things.cs` | Vehicles, cars and furniture, one draw call for each kind |
+| `Paving.cs` | The ground: runway, taxiways, apron, roads, and the lines and numbers on them |
 | `Daylight.cs` | Sun, moon, sky and apron floodlights for any hour |
 | `Showroom.cs` | A test scene for looking at plane models |
 | `Batches.cs` | Draws thousands of boxes or people in one go |
@@ -118,6 +119,10 @@ All of them are made by scripts, so a change is an edit and a rerun, not a new d
 Any airline fits any plane, because paint is placed by share of the body and not by model. To add an airline, give it a folder with `body.png` and `tail.png`, an optional `title.png`, and an entry in `liveries.json`. `aircraft.json` picks the model with `shape`.
 
 Parked planes line up by their front door, so stairs and passengers meet the door whatever the size. See `PlaneView.StandShift`.
+
+## Runways, taxiways and roads
+
+`Paving.cs` keeps a grid of 1 metre squares for each kind of surface. `Fill` paves squares, `Line` and `Number` paint on them, and `End` works out how far every point is from an edge. The ground shader uses that distance to draw shoulders, edge lines and rounded corners, so any shape made of squares looks finished without extra work. Gaps in a taxiway narrower than 30 metres are filled in as a rounded corner.
 
 To look at models without playing:
 
