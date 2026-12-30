@@ -160,7 +160,7 @@ public partial class GameScreen : Node3D
                 Say((fire.Kind == FireKind.EngineFire ? "An engine is on fire on the runway." : "Fuel has spilled at a stand.") + " Slowed to 1×. Click it under Needs attention to look.");
             }
             if (Speed > 10 && !Sim.Quiet) { Speed = steady; carry = 0; Say($"The airport is waking up. Back to {steady}×."); }
-            if (Time.GetTicksUsec() / 1000.0 > stopAt) carry = Math.Min(carry, Tuning.Tick);    // this computer can't keep up, so time slows down instead of the picture
+            if (Time.GetTicksUsec() / 1000.0 > stopAt && !Main.Args.ContainsKey("run")) carry = Math.Min(carry, Tuning.Tick);    // this computer can't keep up, so time slows down instead of the picture
         }
     }
 
@@ -538,6 +538,14 @@ public partial class GameScreen : Node3D
         if (a.TryGetValue("panel", out var panel)) { if (Sim is { Finished: true } && !Reviewed) for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); hud.ShowPanel(panel); }
         hud.Refresh(true);
         if (a.ContainsKey("save")) Save();
+        if (a.TryGetValue("run", out var length))
+        {   // lets the clock run on for this many seconds, for recording a clip with Godot's --write-movie
+            if (a.TryGetValue("speed", out var fast)) Speed = steady = float.Parse(fast);
+            if (Sim is null) StartDay();
+            Paused = false; if (length.Length == 0) return;
+            await ToSignal(GetTree().CreateTimer(double.Parse(length)), SceneTreeTimer.SignalName.Timeout);
+            if (!a.ContainsKey("shot")) { GetTree().Quit(); return; }
+        }
         if (a.ContainsKey("shot")) await Main.Shoot(a.TryGetValue("frames", out var fr) ? int.Parse(fr) : 12);
     }
 
