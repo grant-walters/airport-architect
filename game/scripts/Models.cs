@@ -81,5 +81,6 @@ public static class Models
         return m;
     }
 
-    public static Color Airline(string name) => name[0] switch { 'B' => new("2a5fb0"), 'C' => new("b3261e"), 'N' => new("1f7a6d"), _ => new("d48a1c") };
+    /// <summary>An airline's paint, from its id.</summary>
+    public static Color Airline(string id) => new(AirportSim.Airline.Get(id).Color);
 }

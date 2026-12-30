@@ -8,7 +8,8 @@ public sealed record FlightPlan(int Number, string Airline, string City, string 
     public AircraftType Type => AircraftType.Get(Aircraft);
     public int Seats => Type.Seats;
     public int Arrives => Departs - Tuning.TurnaroundMinutes;
-    public string Code => $"{Airline[..2].ToUpperInvariant()}{Number}";
+    public Airline Owner => AirportSim.Airline.Get(Airline);
+    public string Code => $"{Owner.Code}{Number}";
 }
 
 public static class Planner
@@ -16,18 +17,18 @@ public static class Planner
     /// <summary>The standard morning: two rushes with a lull between them.</summary>
     public static List<FlightPlan> StandardDay() =>
     [
-        new(210, "Bluebonnet Air", "Port Merrow", "tylero-939", 6 * 60 + 30, 0),
-        new(118, "Cardinal Regional", "Alder Falls", "wrenfield-r76", 6 * 60 + 45, 3),
-        new(342, "Northlight Airways", "Lake Tamsin", "tylero-939", 7 * 60, 1),
-        new(127, "Cardinal Regional", "Dry Creek", "halden-120", 7 * 60 + 15, 2),
-        new(218, "Bluebonnet Air", "Sandoval Bay", "halden-120", 8 * 60 + 5, 0),
-        new(133, "Cardinal Regional", "Alder Falls", "wrenfield-r76", 8 * 60 + 25, 3),
-        new(226, "Bluebonnet Air", "Port Merrow", "tylero-939", 9 * 60 + 40, 0),
-        new(350, "Northlight Airways", "Mount Verity", "tylero-939", 10 * 60, 1),
-        new(141, "Cardinal Regional", "Dry Creek", "halden-120", 10 * 60 + 15, 2),
-        new(149, "Cardinal Regional", "Alder Falls", "wrenfield-r76", 10 * 60 + 30, 3),
-        new(231, "Bluebonnet Air", "Sandoval Bay", "tylero-939", 11 * 60 + 15, 0),
-        new(358, "Northlight Airways", "Lake Tamsin", "tylero-939", 11 * 60 + 30, 1),
+        new(210, "spike-air", "Port Merrow", "tylero-939", 6 * 60 + 30, 0),
+        new(118, "maggie-air", "Alder Falls", "cleaver-c157", 6 * 60 + 45, 3),
+        new(342, "pluto-airways", "Lake Tamsin", "tylero-939", 7 * 60, 1),
+        new(127, "buddy-air", "Dry Creek", "dodidious-d420", 7 * 60 + 15, 2),
+        new(218, "bodie-holidays", "Sandoval Bay", "dodidious-d420", 8 * 60 + 5, 0),
+        new(133, "maggie-air", "Alder Falls", "cleaver-c157", 8 * 60 + 25, 3),
+        new(226, "spike-air", "Port Merrow", "tylero-939", 9 * 60 + 40, 0),
+        new(350, "pluto-airways", "Mount Verity", "tylero-939", 10 * 60, 1),
+        new(141, "buddy-air", "Dry Creek", "dodidious-d420", 10 * 60 + 15, 2),
+        new(149, "maggie-air", "Alder Falls", "cleaver-c157", 10 * 60 + 30, 3),
+        new(231, "bodie-holidays", "Sandoval Bay", "tylero-939", 11 * 60 + 15, 0),
+        new(358, "pluto-airways", "Lake Tamsin", "tylero-939", 11 * 60 + 30, 1),
     ];
 
     /// <summary>Overlaps on a stand, and planes using the runway too close together.</summary>

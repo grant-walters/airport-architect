@@ -8,7 +8,7 @@ namespace AirportGame;
 /// <summary>
 /// Entry point and title menu. For testing without hands, start with arguments after "--":
 /// --play [starter|thoughtful|openbox|empty|saved], --until 06:15, --shot file.png, --view x,z,yaw,pitch,dist,
-/// --overlay crowding, --why BL210, --panel flights|review, --crowdtest [seconds per step].
+/// --overlay crowding, --why SP210, --panel flights|review, --crowdtest [seconds per step].
 /// </summary>
 public partial class Main : Node
 {

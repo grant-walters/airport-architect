@@ -3,5 +3,5 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <ServerGarbageCollection>false</ServerGarbageCollection>
   </PropertyGroup>
-  <ItemGroup><EmbeddedResource Include="data/aircraft.json" LogicalName="aircraft.json" /></ItemGroup>
+  <ItemGroup><EmbeddedResource Include="data/*.json" LogicalName="%(Filename)%(Extension)" /></ItemGroup>
 </Project>

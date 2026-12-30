@@ -160,7 +160,7 @@ public partial class Hud : CanvasLayer
         {
             var f = sim.Flights[g.SelectedFlight];
             rows.Add(new($"{f.Plan.Code} to {f.Plan.City}", Ui.Gold, null, 20));
-            rows.Add(new($"{f.Plan.Airline}, {f.Plan.Type.Name}, {f.Plan.Seats} seats. {sim.Status(f)}.", Ui.Soft));
+            rows.Add(new($"{f.Plan.Owner.Name}, {f.Plan.Type.Name}, {f.Plan.Seats} seats. {sim.Status(f)}.", Ui.Soft));
             foreach (var (name, p, detail) in sim.Checklist(f)) rows.Add(new($"{name}: {detail}", p >= 1 ? Ui.Good : Ui.White, null, 15, Mathf.Clamp(p, 0, 1)));
             bool late = f.PushedAt < 0 ? sim.Minute > f.Plan.Departs : !f.OnTime;
             rows.Add(new(late ? "Why is it late?" : "How is it going?", Ui.Gold, null, 18));

@@ -1,0 +1,14 @@
+[
+  { "id": "local-pilots", "name": "Local pilots", "code": "LP", "color": "d48a1c", "kind": "Private", "stage": 1, "trust": 40, "about": "Owners, flying clubs and small charters. Easy to please, and they leave their planes where you tell them.",
+    "fee": 12, "patience": 1.5, "days": 4, "aircraft": ["guzzy-127", "guzzy-127", "guzzy-tacoma", "bybelcraft-jack-air", "guzzy-violation", "walterstream-w560"] },
+  { "id": "buddy-air", "name": "Buddy Air", "code": "BU", "color": "2f7fb8", "kind": "Regional", "stage": 2, "trust": 45, "about": "A small-town airline and one of the first to take a chance on you. Loyal and forgiving.",
+    "fee": 21, "patience": 1.4, "days": 6, "aircraft": ["dixair-27", "dixair-27", "cleaver-c157"] },
+  { "id": "maggie-air", "name": "Maggie Air", "code": "MA", "color": "b3261e", "kind": "Regional", "stage": 2, "trust": 45, "about": "The other early partner, just as loyal. Happy with simple stands and stairs.",
+    "fee": 21, "patience": 1.4, "days": 6, "aircraft": ["dixair-27", "cleaver-c157", "cleaver-c157"] },
+  { "id": "spike-air", "name": "Spike Air", "code": "SP", "color": "e2622a", "kind": "Budget", "stage": 2, "trust": 30, "about": "The super-cheap one. Pays very little, fills every seat, wants fast turnarounds and argues about every fee.",
+    "fee": 13, "patience": 0.8, "days": 5, "aircraft": ["tylero-939", "dodidious-d520"], "turnaround": 45, "full": true },
+  { "id": "bodie-holidays", "name": "Bodie Holidays", "code": "BO", "color": "e5a823", "kind": "Vacation", "stage": 2, "trust": 35, "about": "Sunny and cheerful, with planes full of vacationers. They buy plenty of food and check plenty of bags.",
+    "fee": 20, "patience": 1.1, "days": 4, "aircraft": ["dodidious-d420", "tylero-939"] },
+  { "id": "pluto-airways", "name": "Pluto Airways", "code": "PL", "color": "1f2a44", "kind": "Major", "stage": 2, "trust": 20, "minReputation": 60, "about": "The giant of the industry, big and reliable. It only comes to airports that have proved themselves, and it pays the best fees.",
+    "fee": 27, "patience": 0.9, "days": 8, "aircraft": ["tylero-939", "dodidious-d520"] }
+]

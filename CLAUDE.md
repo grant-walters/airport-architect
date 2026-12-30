@@ -10,7 +10,7 @@ A public, AI-created airport building and management game in Godot 4.8 with C#. 
 - Numbers live in `sim/Tuning.cs`. Say whether a number is researched or a guess.
 - This repository is public. Never commit personal details, computer names, local paths or keys. Write documents for a reader who knows nothing about the project.
 - Only CC0 assets. Record each in `CREDITS.md`. No real airlines, airports, plane makers or liveries, and check invented names against real companies. The FAA may be named, without its seal or any hint of endorsement.
-- Prefer data files for definitions, such as `sim/data/aircraft.json`, where it is easy. Modding is wanted later but must not derail development.
+- Prefer data files for definitions, such as `sim/data/aircraft.json` and `sim/data/airlines.json`, where it is easy. Modding is wanted later but must not derail development.
 - The README must always say clearly that this is an AI-created game.
 - Say what was tested and what was not. Frame rates count only when measured on a real graphics card.
 

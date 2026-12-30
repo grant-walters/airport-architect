@@ -11,7 +11,7 @@ Time moves in steps of 0.1 seconds. At 4× speed the game runs more steps, not l
 | File | Job |
 | --- | --- |
 | `Tuning.cs` | Every number a designer might change |
-| `data/aircraft.json` | Plane types: invented names, seats, which model to draw |
+| `data/aircraft.json`, `data/airlines.json` | Plane types and airlines: invented names, seats, fees, colors, which model to draw |
 | `Layout.cs` | What the player built. Plain data, so a copy is an undo step or a save |
 | `Navigation.cs` | Route maps, secure zones, lines, belts and the pre-opening check |
 | `Crowd.cs` | Moves every person, split over all processor cores |
@@ -50,7 +50,7 @@ People are one mesh with two levels of detail, animated on the graphics card.
 Anything after `--` is read by the game. This plays to 06:50, selects a flight and saves a picture:
 
 ```
-godot --path game -- --play starter --until 06:50 --why NO342 --shot out.png
+godot --path game -- --play starter --until 06:50 --why PL342 --shot out.png
 ```
 
 `--tryui` clicks through the building tools and says which work. `--view x,z,turn,tilt,distance` places the camera, `--overlay crowding` colors the floor, `--panel review` opens a window and `--crowdtest 12` runs the performance test with 12 seconds a step.
