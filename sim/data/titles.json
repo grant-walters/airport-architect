@@ -1,0 +1,7 @@
+[
+  { "id": "municipal", "text": "Municipal Airport", "unlock": "Always", "hint": "" },
+  { "id": "field", "text": "Field", "unlock": "Always", "hint": "" },
+  { "id": "executive", "text": "Executive Airport", "unlock": "PrivateJet", "hint": "after your first private jet lands" },
+  { "id": "regional", "text": "Regional Airport", "unlock": "Airlines", "hint": "once you open to airlines" },
+  { "id": "international", "text": "International Airport", "unlock": "Customs", "hint": "with customs, in a later version" }
+]

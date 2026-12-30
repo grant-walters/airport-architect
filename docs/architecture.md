@@ -21,6 +21,7 @@ Time moves in steps of 0.1 seconds. At 4× speed the game runs more steps, not l
 | `Emergencies.cs` | Engine fires, fuel spills, fire trucks and response times |
 | `Career.cs` | Everything between days: money, loans, offers, contracts, trust, grants, stages |
 | `data/grants.json` | The grants and what each one asks for |
+| `AirportTitle.cs`, `data/titles.json` | What can follow the airport's name, and what unlocks each title |
 | `AutoPlayer.cs` | Plays the campaign by itself, for tests and balancing |
 | `SaveFile.cs` | Saves and loads |
 | `Comfort.cs` | Noise, dirt, mood and cleaners |
@@ -31,6 +32,8 @@ Time moves in steps of 0.1 seconds. At 4× speed the game runs more steps, not l
 Each destination has one shared route map, which stores the distance and the next straight-line target for every tile. Everyone going there reads the same map, so 10,000 people cost no more to route than ten.
 
 The crowd reads positions from one set of arrays and writes to another. That lets every core work at once without locks and without changing the result.
+
+Speed must never change a result. `docs/performance.md` lists the shortcuts, what they save and how to check them.
 
 ### A career
 
@@ -63,6 +66,24 @@ Security, check-in and bag checks apply only when an airline flies that day or t
 | `CrowdTest.cs` | The performance test on the title screen |
 
 People are one mesh with two levels of detail, animated on the graphics card.
+
+### Measured performance
+
+The goal is 60 frames a second with 10,000 people. The crowd test passed it on a Windows gaming desktop with a dedicated graphics card and 20 processor threads, at 2560 × 1369, on 30 December 2026. The exact build was not noted.
+
+| People | View | Average fps | Worst 1% fps | Crowd step |
+| --- | --- | --- | --- | --- |
+| 5,000 | Whole hall | 393 | 360 | 1.0 ms |
+| 5,000 | Close to a crowd | 295 | 270 | 1.0 ms |
+| 5,000 | Eye level | 325 | 150 | 0.9 ms |
+| 10,000 | Whole hall | 317 | 300 | 1.2 ms |
+| 10,000 | Close to a crowd | 199 | 150 | 1.2 ms |
+| 10,000 | Eye level | 214 | 210 | 1.2 ms |
+| 15,000 | Whole hall | 273 | 261 | 1.6 ms |
+| 15,000 | Close to a crowd | 188 | 180 | 1.6 ms |
+| 15,000 | Eye level | 210 | 200 | 1.7 ms |
+
+This is one test hall full of people. A full airport with planes, bags and vehicles at that size has not been measured.
 
 ## Running it without hands
 

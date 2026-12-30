@@ -10,27 +10,49 @@ public sealed partial class Simulation
     /// <summary>0 is spotless, 1 is filthy.</summary>
     public readonly float[] Dirt = new float[Layout.W * Layout.H];
 
-    void StepComfort()
+    // 1 for each open tile and 0 for the rest, and how many shares each open tile's average has.
+    readonly float[] openTile = new float[Layout.W * Layout.H], shares = new float[Layout.W * Layout.H];
+
+    void SetUpNoise()
+    {
+        const int W = Layout.W;
+        var walk = Map.Nav.Walk;
+        for (int t = 0; t < walk.Length; t++)
+        {
+            openTile[t] = walk[t] ? 1 : 0;
+            shares[t] = 2;
+            if (!walk[t]) Noise[t] = noiseNext[t] = 0;
+            else if (t % W is > 0 and < W - 1 && t >= W && t < walk.Length - W)
+                shares[t] = 2 + (walk[t - 1] ? 1 : 0) + (walk[t + 1] ? 1 : 0) + (walk[t - W] ? 1 : 0) + (walk[t + W] ? 1 : 0);
+        }
+    }
+
+    /// <summary>
+    /// Each open tile moves toward the average of itself, counted twice, and its open neighbours. Walls
+    /// always hold exactly 0, so adding them changes nothing, and eight tiles can be done at once.
+    /// </summary>
+    static void SpreadNoise(float[] from, float[] to, float[] open, float[] shares)
     {
         const int W = Layout.W, H = Layout.H;
+        for (int y = 1; y < H - 1; y++)
+        {
+            int t = y * W + 1, end = t + W - 2;
+            for (; t <= end - Vector<float>.Count; t += Vector<float>.Count)
+            {
+                var sum = new Vector<float>(from, t) * 2 + new Vector<float>(from, t - 1) + new Vector<float>(from, t + 1) + new Vector<float>(from, t - W) + new Vector<float>(from, t + W);
+                (sum / new Vector<float>(shares, t) * new Vector<float>(open, t)).CopyTo(to, t);
+            }
+            for (; t < end; t++) to[t] = (from[t] * 2 + from[t - 1] + from[t + 1] + from[t - W] + from[t + W]) / shares[t] * open[t];
+        }
+    }
+
+    void StepComfort()
+    {
         var walk = Map.Nav.Walk;
         for (int t = 0; t < Noise.Length; t++) Noise[t] = walk[t] ? Noise[t] * 0.8f + 0.2f * MathF.Min(3, Crowd.InTile(t)) : 0;
         for (int pass = 0; pass < 3; pass++)
         {
-            Parallel.For(1, H - 1, y =>
-            {
-                for (int x = 1; x < W - 1; x++)
-                {
-                    int t = y * W + x;
-                    if (!walk[t]) { noiseNext[t] = 0; continue; }
-                    float sum = Noise[t] * 2; int n = 2;
-                    if (walk[t - 1]) { sum += Noise[t - 1]; n++; }
-                    if (walk[t + 1]) { sum += Noise[t + 1]; n++; }
-                    if (walk[t - W]) { sum += Noise[t - W]; n++; }
-                    if (walk[t + W]) { sum += Noise[t + W]; n++; }
-                    noiseNext[t] = sum / n;
-                }
-            });
+            SpreadNoise(Noise, noiseNext, openTile, shares);
             (Noise, noiseNext) = (noiseNext, Noise);
         }
 
@@ -104,7 +126,7 @@ public sealed partial class Simulation
             if (Map.Nav.Walk[t] && Dirt[t] > most) { most = Dirt[t]; best = t; }
         }
         if (best < 0) { p.Timer = 2; return; }
-        var f = Map.Nav.Build([best]);
+        var f = Map.Nav.BuildAsNeeded([best]);
         if (f.Reaches(here)) Crowd.Follow(i, f); else p.Timer = 1;
     }
 }

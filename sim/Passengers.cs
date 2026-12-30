@@ -28,6 +28,7 @@ public struct Passenger
 public sealed class Station
 {
     public required PlacedObject Obj;
+    public required FlowField Route;        // the way here
     public required Vector2[] Slots;
     public readonly List<int> Line = [];
     public required float[] Busy;           // seconds left for each position
@@ -144,16 +145,22 @@ public sealed partial class Simulation
 
     // ---- Stations ----
 
+    // Looked up thousands of times a second in a busy airport, so worked out once for each layout.
+    readonly List<Station>[] stationsOf = [.. Enum.GetValues<Kind>().Select(_ => new List<Station>())];
+    readonly Dictionary<int, int[]> benches = [];
+
     void BuildStations()
     {
         var old = new Dictionary<int, Station>(Stations);
         Stations.Clear();
+        foreach (var list in stationsOf) list.Clear();
+        benches.Clear();
         foreach (var o in Layout.Objects)
         {
             if (o.Def.QueueWidth == 0) continue;
             var st = new Station
             {
-                Obj = o, Slots = Map.QueueSlots[o.Id], Busy = new float[o.Def.MaxServers],
+                Obj = o, Route = Map.Field(o.Id), Slots = Map.QueueSlots[o.Id], Busy = new float[o.Def.MaxServers],
                 Serving = Enumerable.Repeat(-1, o.Def.MaxServers).ToArray(),
             };
             if (old.TryGetValue(o.Id, out var was) && was.Obj.X == o.X && was.Obj.Y == o.Y && was.Obj.Rot == o.Rot)
@@ -163,6 +170,7 @@ public sealed partial class Simulation
                 st.PendingBags = was.PendingBags; st.PendingFlight = was.PendingFlight; st.LastWait = was.LastWait;
             }
             Stations[o.Id] = st;
+            stationsOf[(int)o.Kind].Add(st);
         }
     }
 
@@ -290,7 +298,7 @@ public sealed partial class Simulation
         p.Station = s.Obj.Id;
         s.Inbound++;
         p.State = s.Obj.Kind == Kind.Security ? PState.ToSecurity : PState.ToCheckIn;
-        Crowd.Follow(i, Map.Field(s.Obj.Id));
+        Crowd.Follow(i, s.Route);
     }
 
     /// <summary>Takes someone out of whatever line or walk they are in.</summary>
@@ -313,10 +321,10 @@ public sealed partial class Simulation
     {
         int tile = Map.Nav.TileOf(Crowd.X[i], Crowd.Y[i]);
         Station? best = null; float cost = float.MaxValue;
-        foreach (var s in Stations.Values)
+        foreach (var s in stationsOf[(int)kind])
         {
-            if (s.Obj.Kind != kind || !s.Obj.Open) continue;
-            float d = DistanceFrom(tile, Map.Field(s.Obj.Id));
+            if (!s.Obj.Open) continue;
+            float d = DistanceFrom(tile, s.Route);
             if (float.IsPositiveInfinity(d)) continue;
             float each = kind switch { Kind.CheckIn => Tuning.CheckInTime, Kind.Security => Tuning.SecurityTime,
                 Kind.Food => Tuning.FoodTime / 2, Kind.Toilet => Tuning.ToiletTime / 8, _ => 1 };
@@ -328,12 +336,12 @@ public sealed partial class Simulation
 
     float DistanceFrom(int tile, FlowField f)
     {
-        if (f.Reaches(tile)) return f.Dist[tile];
+        if (f.DistFrom(tile) is var here && !float.IsPositiveInfinity(here)) return here;
         // Standing against a counter or in a doorway: look at the tiles around.
         int x = tile % Layout.W, y = tile / Layout.W; float best = float.PositiveInfinity;
         for (int dy = -1; dy <= 1; dy++)
             for (int dx = -1; dx <= 1; dx++)
-                if (Map.Nav.CanWalk(x + dx, y + dy)) best = MathF.Min(best, f.Dist[Layout.At(x + dx, y + dy)]);
+                if (Map.Nav.CanWalk(x + dx, y + dy)) best = MathF.Min(best, f.DistFrom(Layout.At(x + dx, y + dy)));
         return best;
     }
 
@@ -348,7 +356,11 @@ public sealed partial class Simulation
 
     float MinutesLeft(in Passenger p) => (float)(Flights[p.Flight].Plan.Departs - Minute);
 
-    PlacedObject? GateFor(int stand) => Layout.Objects.Find(o => o.Kind == Kind.Gate && o.Open && o.Stand == stand);
+    PlacedObject? GateFor(int stand)
+    {
+        foreach (var s in stationsOf[(int)Kind.Gate]) if (s.Obj.Open && s.Obj.Stand == stand) return s.Obj;
+        return null;
+    }
     bool GateIsBoarding(int stand)
     {
         foreach (var f in Flights) if (f.Plan.Stand == stand && f.BoardingOpen && !f.DoorsClosed && !OnFire(f)) return true;
@@ -385,21 +397,26 @@ public sealed partial class Simulation
         Crowd.Follow(i, Map.Field(gate.Id));
     }
 
+    /// <summary>The nearest bench to the gate that has a free seat and can be reached from here.</summary>
     int? FindSeat(PlacedObject gate, int from)
     {
-        var gf = Map.Field(gate.Id);
-        int best = -1; float bd = 26;   // people want to stay within sight of the gate
-        foreach (var o in Layout.Objects)
-        {
-            if (o.Kind != Kind.Seats) continue;
-            var goals = Map.Goals[o.Id];
-            if (goals.Length == 0) continue;
-            float d = gf.Dist[goals[0]];
-            if (d >= bd || float.IsPositiveInfinity(DistanceFrom(from, Map.Field(o.Id)))) continue;
+        if (!benches.TryGetValue(gate.Id, out var near)) benches[gate.Id] = near = BenchesNear(gate);
+        foreach (int bench in near)
             for (int k = 0; k < 4; k++)
-                if (!SeatsTaken.Contains(o.Id * 4 + k)) { best = o.Id * 4 + k; bd = d; break; }
-        }
-        return best < 0 ? null : best;
+                if (!SeatsTaken.Contains(bench * 4 + k))
+                {
+                    if (float.IsPositiveInfinity(DistanceFrom(from, Map.Field(bench)))) break;
+                    return bench * 4 + k;
+                }
+        return null;
+    }
+
+    /// <summary>Benches within sight of a gate, nearest first. Benches equally far away keep the order they were built in.</summary>
+    int[] BenchesNear(PlacedObject gate)
+    {
+        var way = Map.Field(gate.Id);
+        return [.. Layout.Objects.Where(o => o.Kind == Kind.Seats && Map.Goals[o.Id].Length > 0)
+            .Select(o => (o.Id, away: way.DistFrom(Map.Goals[o.Id][0]))).Where(b => b.away < 26).OrderBy(b => b.away).Select(b => b.Id)];
     }
 
     void StepPassengers()
@@ -442,7 +459,7 @@ public sealed partial class Simulation
                     break;
                 case PState.ToSeat:
                     if (!arrived) break;
-                    if (Layout.Find(p.Seat / 4) is not { } bench) { Redecide(i); break; }
+                    if (Map.Find(p.Seat / 4) is not { } bench) { Redecide(i); break; }
                     p.State = PState.Seated;
                     Crowd.Script(i, bench.ToWorld(p.Seat % 4 + 0.5f, 0.5f));
                     p.Timer = Range(1, 4);
@@ -451,13 +468,13 @@ public sealed partial class Simulation
                     if (arrived && Crowd.Mode[i] == Move.Scripted)
                     {
                         Crowd.Stop(i);
-                        if (Layout.Find(p.Seat / 4) is { } b2) { var d = b2.ToWorld(2, 5) - b2.ToWorld(2, 0); Crowd.FaceX[i] = d.X / 5; Crowd.FaceY[i] = d.Y / 5; }
+                        if (Map.Find(p.Seat / 4) is { } b2) { var d = b2.ToWorld(2, 5) - b2.ToWorld(2, 0); Crowd.FaceX[i] = d.X / 5; Crowd.FaceY[i] = d.Y / 5; }
                     }
                     WaitAirside(i, ref p);
                     break;
                 case PState.ToGateArea:
                     var fld = Crowd.Field[i];
-                    if (arrived || fld is not null && fld.Dist[Map.Nav.TileOf(Crowd.X[i], Crowd.Y[i])] < p.Timer)
+                    if (arrived || fld is not null && fld.DistFrom(Map.Nav.TileOf(Crowd.X[i], Crowd.Y[i])) < p.Timer)
                     { p.State = PState.WaitingAtGate; p.Timer = Range(1, 4); Crowd.GoTo(i, Crowd.Pos(i)); }
                     break;
                 case PState.WaitingAtGate: WaitAirside(i, ref p); break;
@@ -472,7 +489,7 @@ public sealed partial class Simulation
                     break;
                 case PState.ToExitLane:
                     if (!arrived) break;
-                    if (Layout.Find(p.Station) is not { } lane) { ChooseExit(i); break; }
+                    if (Map.Find(p.Station) is not { } lane) { ChooseExit(i); break; }
                     p.State = PState.ThroughExit;
                     Crowd.Script(i, lane.ToWorld(0.5f + i % 2, 0.5f), lane.ToWorld(0.5f + i % 2, 3.5f));
                     break;
@@ -480,16 +497,16 @@ public sealed partial class Simulation
                     if (!arrived) break;
                     p.Screened = false; p.Station = -1;
                     var fl = Flights[p.Flight];
-                    if (p.HasBag && !p.Departing && Layout.Find(fl.ClaimId) is { } claim && Map.Goals[claim.Id].Length > 0)
+                    if (p.HasBag && !p.Departing && Map.Find(fl.ClaimId) is { } claim && Map.Goals[claim.Id].Length > 0)
                     { p.State = PState.ToClaim; Crowd.Follow(i, Map.Field(claim.Id)); }
                     else GoToCurb(i);
                     break;
                 case PState.ToClaim:
-                    if (arrived || Crowd.Field[i] is { } cf && cf.Dist[Map.Nav.TileOf(Crowd.X[i], Crowd.Y[i])] < 1 + i % 4)
+                    if (arrived || Crowd.Field[i] is { } cf && cf.DistFrom(Map.Nav.TileOf(Crowd.X[i], Crowd.Y[i])) < 1 + i % 4)
                     { p.State = PState.AtClaim; Crowd.GoTo(i, Crowd.Pos(i)); }
                     break;
                 case PState.AtClaim:
-                    if (Flights[p.Flight].ArrivalBagsOnCarousel >= p.BagNumber || Layout.Find(Flights[p.Flight].ClaimId) is null)
+                    if (Flights[p.Flight].ArrivalBagsOnCarousel >= p.BagNumber || Map.Find(Flights[p.Flight].ClaimId) is null)
                     { p.HasBag = false; GoToCurb(i); }
                     break;
                 case PState.ToCurb:
@@ -679,7 +696,7 @@ public sealed partial class Simulation
                 case PState.BeingServed when here: continue;
                 case PState.ToCheckIn or PState.ToSecurity when here:
                     Stations[p.Station].Inbound++; Crowd.Follow(i, Map.Field(p.Station)); continue;
-                case PState.Seated when Layout.Find(p.Seat / 4) is not null: continue;
+                case PState.Seated when Map.Find(p.Seat / 4) is not null: continue;
                 case PState.Cleaning: p.Timer = 0; Crowd.Stop(i); continue;
                 case PState.ToCurb: GoToCurb(i); continue;
                 case PState.AtClaim: continue;

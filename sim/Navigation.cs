@@ -7,12 +7,136 @@ namespace AirportSim;
 /// One shared route map. For every tile it stores the walking distance to the goal and the
 /// farthest point on the way there that can be reached in a straight line. Everyone heading to
 /// the same place reads the same map, so ten thousand people cost no more to route than ten.
+///
+/// The map spreads outward from the goal and can pause at any tile. What it has settled by then is
+/// final, so a map for one person's short walk stops at that person and only carries on if asked
+/// about somewhere farther away.
 /// </summary>
 public sealed class FlowField
 {
-    public required float[] Dist;
-    public required int[] Way;
-    public bool Reaches(int tile) => !float.IsPositiveInfinity(Dist[tile]);
+    readonly NavGrid nav;
+    readonly NavGrid.Terrain ground;
+    readonly float[] dist;
+    readonly int[] way;
+    bool[]? done;               // null once the whole map is settled
+    (int tile, float dist)[] heap = new (int, float)[256];
+    int size;
+    readonly Lock busy = new();
+
+    /// <summary>The whole map. Asking for it finishes it.</summary>
+    public float[] Dist { get { Settle(-1); return dist; } }
+    public int[] Way { get { Settle(-1); return way; } }
+
+    public bool Reaches(int tile) => !float.IsPositiveInfinity(DistFrom(tile));
+    /// <summary>Walking distance from a tile, or infinity.</summary>
+    public float DistFrom(int tile) { if (Pending(tile)) Settle(tile); return dist[tile]; }
+    /// <summary>The tile to walk straight toward, or -1 when there is no way.</summary>
+    public int WayFrom(int tile) { if (Pending(tile)) Settle(tile); return way[tile]; }
+    bool Pending(int tile) => Volatile.Read(ref done) is { } d && !Volatile.Read(ref d[tile]);
+
+    internal FlowField(NavGrid grid, IEnumerable<int> goals)
+    {
+        nav = grid; ground = grid.Shape;
+        int n = grid.W * grid.H;
+        dist = new float[n]; way = new int[n]; done = new bool[n];
+        Array.Fill(dist, float.PositiveInfinity);
+        Array.Fill(way, -1);
+        foreach (int g in goals)
+            if (g >= 0 && grid.Walk[g]) { dist[g] = 0; way[g] = g; Push(g, 0); }
+    }
+
+    /// <summary>Carries on until this tile is final, or to the end for -1. Safe from several cores at once.</summary>
+    void Settle(int until)
+    {
+        if (Volatile.Read(ref done) is null) return;
+        lock (busy)
+        {
+            if (this.done is not { } done || until >= 0 && done[until]) return;
+            int W = nav.W;
+            var steps = ground.Steps;
+            ReadOnlySpan<int> move = [1, -1, W, -W, W + 1, -W + 1, W - 1, -W - 1];
+            while (size > 0)
+            {
+                int t = Pop();
+                if (done[t]) continue;
+                int tx = t % W, ty = t / W;
+                uint can = steps[t];
+                // The tile was given its neighbour's straight-line target without checking. Check now.
+                if (way[t] != t && !nav.Clear(t, way[t], ground))
+                {
+                    float best = float.PositiveInfinity; int bestN = -1;
+                    for (uint m = can; m != 0; m &= m - 1)
+                    {
+                        int k = BitOperations.TrailingZeroCount(m), n = t + move[k];
+                        if (!done[n]) continue;
+                        float d = dist[n] + (k < 4 ? 1f : 1.41421f);
+                        if (d < best) { best = d; bestN = n; }
+                    }
+                    if (bestN >= 0) { dist[t] = best; way[t] = bestN; }
+                }
+                int target = way[t];
+                float ax = target % W, ay = target / W, ad = dist[target];
+                for (uint m = can; m != 0; m &= m - 1)
+                {
+                    int k = BitOperations.TrailingZeroCount(m), n = t + move[k];
+                    if (done[n]) continue;
+                    float ox = tx + NavGrid.Dx[k] - ax, oy = ty + NavGrid.Dy[k] - ay;
+                    float d = ad + MathF.Sqrt(ox * ox + oy * oy);
+                    if (d < dist[n] - 1e-4f) { dist[n] = d; way[n] = target; Push(n, d); }
+                }
+                Volatile.Write(ref done[t], true);
+                if (t == until) return;
+            }
+            heap = [];
+            Volatile.Write(ref this.done, null);
+        }
+    }
+
+    // A four-way heap that treats ties the way .NET's PriorityQueue does. The order of ties decides which
+    // of two equally short routes people take, so replacing this with another queue would change the game.
+    void Push(int tile, float d)
+    {
+        if (size == heap.Length) Array.Resize(ref heap, size * 2);
+        int i = size++;
+        while (i > 0)
+        {
+            int up = (i - 1) >> 2;
+            if (!(d < heap[up].dist)) break;
+            heap[i] = heap[up]; i = up;
+        }
+        heap[i] = (tile, d);
+    }
+
+    int Pop()
+    {
+        var h = heap;
+        int top = h[0].tile;
+        if (--size == 0) return top;
+        var last = h[size];
+        int i = 0;
+        for (int c; (c = (i << 2) + 1) < size;)
+        {
+            int least = c;
+            for (int end = Math.Min(c + 4, size); ++c < end;) if (h[c].dist < h[least].dist) least = c;
+            if (last.dist <= h[least].dist) break;
+            h[i] = h[least]; i = least;
+        }
+        h[i] = last;
+        return top;
+    }
+
+    /// <summary>
+    /// Whether building or removing something on these tiles leaves this map exactly as it is. The search
+    /// only ever looks at tiles it reached and their neighbours, so a change farther away can't matter.
+    /// </summary>
+    internal bool Unaffected(List<int> changed)
+    {
+        foreach (int t in changed)
+            for (int y = Math.Max(0, t / nav.W - 1); y <= Math.Min(nav.H - 1, t / nav.W + 1); y++)
+                for (int x = Math.Max(0, t % nav.W - 1); x <= Math.Min(nav.W - 1, t % nav.W + 1); x++)
+                    if (Reaches(y * nav.W + x)) return false;
+        return true;
+    }
 }
 
 /// <summary>Walkable tiles and route maps for one storey of any size.</summary>
@@ -20,78 +144,94 @@ public sealed class NavGrid(int w, int h)
 {
     public readonly int W = w, H = h;
     public readonly bool[] Walk = new bool[w * h];
-    static readonly int[] Dx = [1, -1, 0, 0, 1, 1, -1, -1], Dy = [0, 0, 1, -1, 1, -1, 1, -1];
+    internal static readonly int[] Dx = [1, -1, 0, 0, 1, 1, -1, -1], Dy = [0, 0, 1, -1, 1, -1, 1, -1];
+
+    /// <summary>Facts about the walkable tiles that every route map needs.</summary>
+    internal sealed class Terrain
+    {
+        public required bool[] Walk;
+        /// <summary>Which of a tile's eight neighbours can be stepped to, one bit each in the order of Dx and Dy. Corners can't be cut.</summary>
+        public required byte[] Steps;
+        /// <summary>How many open tiles in a row start here going east, and going south. The second is stored column by column.</summary>
+        public required ushort[] OpenEast, OpenSouth;
+    }
+
+    Terrain? known;
+
+    /// <summary>Worked out once and shared by every route map until a tile changes.</summary>
+    internal Terrain Shape
+    {
+        get
+        {
+            if (Volatile.Read(ref known) is { } was && was.Walk.AsSpan().SequenceEqual(Walk)) return was;
+            var steps = new byte[W * H];
+            var east = new ushort[W * H]; var south = new ushort[W * H];
+            for (int y = H - 1; y >= 0; y--)
+                for (int x = W - 1; x >= 0; x--)
+                {
+                    int t = y * W + x;
+                    if (Walk[t])
+                    {
+                        east[t] = (ushort)(1 + (x < W - 1 ? east[t + 1] : 0));
+                        south[x * H + y] = (ushort)(1 + (y < H - 1 ? south[x * H + y + 1] : 0));
+                    }
+                    for (int k = 0; k < 8; k++)
+                        if (CanWalk(x + Dx[k], y + Dy[k]) && (k < 4 || CanWalk(x + Dx[k], y) && CanWalk(x, y + Dy[k]))) steps[t] |= (byte)(1 << k);
+                }
+            var now = new Terrain { Walk = (bool[])Walk.Clone(), Steps = steps, OpenEast = east, OpenSouth = south };
+            Volatile.Write(ref known, now);
+            return now;
+        }
+    }
 
     public bool CanWalk(int x, int y) => x >= 0 && y >= 0 && x < W && y < H && Walk[y * W + x];
     public Vector2 Center(int t) => new(t % W + 0.5f, t / W + 0.5f);
     public int TileOf(float x, float y) =>
         Math.Clamp((int)y, 0, H - 1) * W + Math.Clamp((int)x, 0, W - 1);
 
-    /// <summary>True if a person can walk straight between two tile centres without clipping a wall.</summary>
-    public bool Clear(int a, int b)
+    /// <summary>
+    /// True if a person can walk straight between two tile centres without clipping a wall. A line that
+    /// passes exactly through a corner needs both tiles beside it free.
+    ///
+    /// A straight line crosses each row in one unbroken stretch, so instead of visiting every tile this asks,
+    /// once per row, whether the next wall comes before the stretch ends. Steep lines go by columns instead.
+    /// </summary>
+    public bool Clear(int a, int b) => Clear(a, b, Shape);
+
+    internal bool Clear(int a, int b, Terrain ground)
     {
-        int x = a % W, y = a / W, x1 = b % W, y1 = b / W;
-        int dx = Math.Abs(x1 - x), dy = Math.Abs(y1 - y), sx = Math.Sign(x1 - x), sy = Math.Sign(y1 - y);
-        int err = dx - dy; dx *= 2; dy *= 2;
-        for (int n = (dx + dy) / 2; ; n--)
-        {
-            if (!Walk[y * W + x]) return false;
-            if (n <= 0) return true;
-            if (err > 0) { x += sx; err -= dy; }
-            else if (err < 0) { y += sy; err += dx; }
-            else
-            {   // exactly through a corner: both neighbours must be free
-                if (!Walk[y * W + x + sx] || !Walk[(y + sy) * W + x]) return false;
-                x += sx; y += sy; err += dx - dy; n--;
-            }
-        }
+        int ax = a % W, ay = a / W, bx = b % W, by = b / W;
+        return Math.Abs(bx - ax) >= Math.Abs(by - ay)
+            ? Clear(ax, ay, bx, by, ground.OpenEast, W) : Clear(ay, ax, by, bx, ground.OpenSouth, H);
     }
 
-    public FlowField Build(IEnumerable<int> goals)
+    /// <param name="open">For each tile, how many open tiles follow in the reading direction, itself included.</param>
+    static bool Clear(int x0, int y0, int x1, int y1, ushort[] open, int width)
     {
-        var dist = new float[W * H];
-        var way = new int[W * H];
-        Array.Fill(dist, float.PositiveInfinity);
-        Array.Fill(way, -1);
-        var done = new bool[W * H];
-        var open = new PriorityQueue<int, float>(1024);
-        foreach (int g in goals)
-            if (g >= 0 && Walk[g]) { dist[g] = 0; way[g] = g; open.Enqueue(g, 0); }
-
-        while (open.TryDequeue(out int t, out _))
+        // Go from top to bottom, and mirror lines that lean left so the sums only deal with one case.
+        if (y0 > y1) (x0, y0, x1, y1) = (x1, y1, x0, y0);
+        int dx = Math.Abs(x1 - x0), dy = y1 - y0, start = 0;
+        bool left = x1 < x0;
+        for (int row = 0; row <= dy; row++)
         {
-            if (done[t]) continue;
-            done[t] = true;
-            int tx = t % W, ty = t / W;
-            // The tile was given its neighbour's straight-line target without checking. Check now.
-            if (way[t] != t && !Clear(t, way[t]))
-            {
-                float best = float.PositiveInfinity; int bestN = -1;
-                for (int k = 0; k < 8; k++)
-                {
-                    int nx = tx + Dx[k], ny = ty + Dy[k];
-                    if (!CanWalk(nx, ny) || !done[ny * W + nx]) continue;
-                    if (k >= 4 && (!CanWalk(nx, ty) || !CanWalk(tx, ny))) continue;
-                    float d = dist[ny * W + nx] + (k < 4 ? 1f : 1.41421f);
-                    if (d < best) { best = d; bestN = ny * W + nx; }
-                }
-                if (bestN >= 0) { dist[t] = best; way[t] = bestN; }
+            int end = dx, next = 0;
+            if (row < dy)
+            {   // where the line leaves this row, and whether that is exactly at a corner
+                (end, int rest) = Math.DivRem(dx * (2 * row + 1) + dy, 2 * dy);
+                next = rest == 0 ? end - 1 : end;
             }
-            int target = way[t];
-            float ax = target % W, ay = target / W, ad = dist[target];
-            for (int k = 0; k < 8; k++)
-            {
-                int nx = tx + Dx[k], ny = ty + Dy[k];
-                if (!CanWalk(nx, ny)) continue;
-                int n = ny * W + nx;
-                if (done[n]) continue;
-                if (k >= 4 && (!CanWalk(nx, ty) || !CanWalk(tx, ny))) continue;
-                float d = ad + MathF.Sqrt((nx - ax) * (nx - ax) + (ny - ay) * (ny - ay));
-                if (d < dist[n] - 1e-4f) { dist[n] = d; way[n] = target; open.Enqueue(n, d); }
-            }
+            int from = left ? x0 - end : x0 + start;
+            if (open[(y0 + row) * width + from] <= end - start) return false;
+            start = next;
         }
-        return new FlowField { Dist = dist, Way = way };
+        return true;
     }
+
+    /// <summary>A route map, worked out completely.</summary>
+    public FlowField Build(IEnumerable<int> goals) { var f = new FlowField(this, goals); _ = f.Dist; return f; }
+
+    /// <summary>A route map worked out only as far as someone asks.</summary>
+    public FlowField BuildAsNeeded(IEnumerable<int> goals) => new(this, goals);
 
     /// <summary>All tiles connected to the seeds by walking.</summary>
     public bool[] Flood(IEnumerable<int> seeds)
@@ -125,11 +265,15 @@ public sealed class SiteMap
     /// <summary>Object id of whatever stands on the tile, or 0.</summary>
     public readonly int[] ObjectOn = new int[Layout.W * Layout.H];
     readonly ConcurrentDictionary<int, FlowField> fields = [];
+    readonly Dictionary<int, PlacedObject> byId = [];
+    public PlacedObject? Find(int id) => byId.GetValueOrDefault(id);
     public const int CurbGoal = -1;
 
-    public SiteMap(Layout layout)
+    /// <param name="before">The map this one replaces. Route maps the change can't have touched are kept.</param>
+    public SiteMap(Layout layout, SiteMap? before = null)
     {
         Layout = layout;
+        foreach (var o in layout.Objects) byId.TryAdd(o.Id, o);
         var f = layout.Floors[0];
         for (int i = 0; i < Nav.Walk.Length; i++)
             Nav.Walk[i] = f.Tiles[i] is Tile.Floor or Tile.Door or Tile.Pavement && f.Belts[i] == BeltDir.None;
@@ -142,6 +286,15 @@ public sealed class SiteMap
         BuildGoals();
         BuildBelts();
         BuildSigns();
+        if (before is not null) KeepRoutes(before);
+    }
+
+    void KeepRoutes(SiteMap before)
+    {
+        var changed = new List<int>();
+        for (int t = 0; t < Nav.Walk.Length; t++) if (Nav.Walk[t] != before.Nav.Walk[t]) changed.Add(t);
+        foreach (var (goal, f) in before.fields)
+            if (Goals.TryGetValue(goal, out var g) && g.AsSpan().SequenceEqual(before.Goals[goal]) && f.Unaffected(changed)) fields[goal] = f;
     }
 
     void BuildZones()
@@ -233,7 +386,7 @@ public sealed class SiteMap
         var q = new Queue<int>();
         for (int i = 0; i < belts.Length; i++)
             if (belts[i] != BeltDir.None && Next(i) is var n && n >= 0 && ObjectOn[n] is var id && id != 0
-                && Layout.Find(id)!.Kind == Kind.SortRoom) { BeltRoom[i] = id; q.Enqueue(i); }
+                && Find(id)!.Kind == Kind.SortRoom) { BeltRoom[i] = id; q.Enqueue(i); }
         while (q.TryDequeue(out int t))
         {
             BeltOrder.Add(t);
@@ -271,7 +424,7 @@ public sealed class SiteMap
         for (int i = 0; i < 2; i++)
         {
             int t = TileOrNone(desk.ToTile(i, -1));
-            if (t >= 0 && BeltRoom[t] != 0 && Layout.Find(BeltRoom[t]) is { Open: true }) return t;
+            if (t >= 0 && BeltRoom[t] != 0 && Find(BeltRoom[t]) is { Open: true }) return t;
         }
         return -1;
     }
@@ -279,6 +432,7 @@ public sealed class SiteMap
     void BuildSigns()
     {
         int r = (int)Tuning.SignRange;
+        var ground = Nav.Shape;
         foreach (var o in Layout.Objects)
         {
             if (o.Kind != Kind.Sign) continue;
@@ -289,7 +443,7 @@ public sealed class SiteMap
                 {
                     int t = Layout.At(x, y);
                     if (SeesSign[t] || !Nav.Walk[t]) continue;
-                    if ((x - o.X) * (x - o.X) + (y - o.Y) * (y - o.Y) <= r * r && Nav.Clear(t, at)) SeesSign[t] = true;
+                    if ((x - o.X) * (x - o.X) + (y - o.Y) * (y - o.Y) <= r * r && Nav.Clear(t, at, ground)) SeesSign[t] = true;
                 }
         }
     }

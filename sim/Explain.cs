@@ -338,7 +338,7 @@ public sealed partial class Simulation
             int fault = g.Count(m => m.ourFault);
             var station = g.GroupBy(m => m.station).MaxBy(x => x.Count())!.Key;
             r.Lines.Add(new($"{S(g.Count(), "passenger")} missed a flight: {MissName(g.Key)}" + (fault == 0 ? ". Not the airport's fault" : ""),
-                fault * Tuning.MissedFlightCost, Layout.Find(station)?.Center, g.First().flight));
+                fault * Tuning.MissedFlightCost, Map.Find(station)?.Center, g.First().flight));
         }
         if (Emergency is { Stage: not FireStage.Coming } fire)
         {

@@ -21,9 +21,10 @@ static class DataFile
 /// <param name="Private">Small planes that taxi under their own power and carry no checked bags.</param>
 /// <param name="Turnaround">Game minutes it needs on its stand.</param>
 /// <param name="FireRating">Fire trucks the airport must have before this plane may land.</param>
+/// <param name="Jet">A private jet. The first one to land unlocks an airport title.</param>
 /// <param name="Shape">Name of the model file the game draws.</param>
 public sealed record AircraftType(string Id, string Maker, string Model, int Seats, bool Private, int Turnaround,
-    bool LongRunway, int FireRating, float LandingFee, float FuelProfit, string Shape, float Scale)
+    bool LongRunway, int FireRating, float LandingFee, float FuelProfit, string Shape, float Scale, bool Jet = false)
 {
     public string Name => $"{Maker} {Model}";
 

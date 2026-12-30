@@ -92,6 +92,8 @@ public partial class WorldView
         field.End(); fieldGlow.End(); parked.End();
     }
 
+    public void Rename(string name, Layout l) { AirportName = name; SetSign(l); }
+
     /// <summary>The name over the public side of the building, and the code where pilots can see it.</summary>
     void SetSign(Layout l)
     {

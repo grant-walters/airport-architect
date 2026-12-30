@@ -91,7 +91,7 @@ public sealed partial class Simulation
         for (int i = 0; i < BeltBags.Length; i++)
             if (BeltBags[i] != 0 && Map.BeltRoom[i / 2] == 0) { Sort(home.Id).Unsorted.Enqueue(BeltBags[i] - 1); BeltBags[i] = 0; }
         foreach (var (id, room) in SortRooms.ToList())
-            if (Layout.Find(id) is null)
+            if (Map.Find(id) is null)
             {
                 while (room.Unsorted.TryDequeue(out int b)) Sort(home.Id).Unsorted.Enqueue(b);
                 SortRooms.Remove(id);
@@ -245,7 +245,7 @@ public sealed partial class Simulation
             case Job.Fuel: f.Fueled = true; SendHome(v); break;
             case Job.UnloadPlane:
                 f.ArrivalBagsUnloaded += v.Bags;
-                if (Layout.Find(f.ClaimId) is { } claim) Assign(v, Job.BagsToClaim, f, RoadSide(claim));
+                if (Map.Find(f.ClaimId) is { } claim) Assign(v, Job.BagsToClaim, f, RoadSide(claim));
                 else { f.ArrivalBagsOnCarousel += v.Bags; v.Bags = 0; SendHome(v); }
                 break;
             case Job.BagsToClaim:

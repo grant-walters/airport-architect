@@ -68,7 +68,7 @@ public partial class GameScreen : Node3D
 
     public override void _Ready()
     {
-        World = new WorldView { AirportName = Career?.Name ?? "", AirportCode = Career?.Code ?? "" }; AddChild(World);
+        World = new WorldView { AirportName = Career?.FullName ?? "", AirportCode = Career?.Code ?? "" }; AddChild(World);
         people = new PeopleView(6000) { Look = LookOf }; AddChild(people);
         Camera = new CameraRig(); AddChild(Camera);
         hud = new Hud(this); AddChild(hud);
@@ -212,6 +212,7 @@ public partial class GameScreen : Node3D
     /// <summary>Undo stops here, because something has happened that can't be undone.</summary>
     public void ForgetUndo() { undo.Clear(); redo.Clear(); }
     /// <summary>After anything about flights changes.</summary>
+    public void Retitle(string id) { Career!.Title = id; World.Rename(Career.FullName, Layout); }
     public void PlanChanged() { if (Career is null) return; NoticeGrants(); if (Sim is null || Sim.Finished) Plan = Career.Plan(); Recheck(); }
     public void Undo() { if (!CanUndo) return; redo.Add(Layout); var l = undo[^1]; undo.RemoveAt(undo.Count - 1); Use(l); }
     public void Redo() { if (!CanRedo) return; undo.Add(Layout); var l = redo[^1]; redo.RemoveAt(redo.Count - 1); Use(l); }
@@ -424,6 +425,9 @@ public partial class GameScreen : Node3D
             await Click(Button("Take it")); Expect(c.Money > cash, "take a grant");
             await Click(Button("Close")); await Click(Button("Airport")); int stands = Layout.Stands;
             await Click(hud.FindChildren("*", "Button", true, false).OfType<Button>().First(q => q.Text.StartsWith("Build one") && q.IsVisibleInTree()).GetGlobalRect().GetCenter() * GetViewport().GetScreenTransform().Scale); Expect(Layout.Stands == stands + 1, "build a stand");
+            var list = hud.FindChildren("*", "OptionButton", true, false).OfType<OptionButton>().First(q => q.Text == "Municipal Airport"); float zoom = GetViewport().GetScreenTransform().Scale.Y;
+            await Click(Button("Municipal Airport")); await Frames(20); var menu = list.GetPopup();
+            await Click(((Vector2)menu.Position + new Vector2(60, menu.Size.Y * 1.5f / menu.ItemCount)) * zoom); await Frames(20); Expect(c.Title == "field" && World.AirportName == "Port Merrow Field", "choose another title");
             await Click(Button("Close")); await Click(Button("Undo")); Expect(Layout.Stands == stands, "undo the stand");
             await Click(Button("Start the day")); Expect(Sim is not null, "start the day");
             await Click(Button("10×")); Expect(Speed == 10, "set the speed");

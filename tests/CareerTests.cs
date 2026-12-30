@@ -146,6 +146,35 @@ public class MoneyTests
         static void Day(Career c) { var s = c.StartDay(); while (!s.Finished) s.Step(); c.FinishDay(s); }
     }
 
+    [Theory]
+    [InlineData("Tylero", "municipal", "Tylero Municipal Airport"), InlineData("Tylero", "field", "Tylero Field"), InlineData("Tylero Regional", "", "Tylero Regional")]
+    [InlineData("Tylero Regional Airport", "municipal", "Tylero Municipal Airport"), InlineData("Fieldstone ", "field", "Fieldstone Field"), InlineData("Tylero", "unknown", "Tylero")]
+    [InlineData(" ", "field", "")]
+    public void A_title_is_never_doubled(string typed, string title, string shown) => Assert.Equal(shown, AirportTitle.Full(typed, title));
+
+    [Fact]
+    public void Titles_unlock_with_milestones_and_are_saved()
+    {
+        var c = Career.New("Tylero", "tyl", GameMode.Campaign); Assert.Equal("Tylero Municipal Airport", c.FullName);
+        Assert.Equal("", Career.New("Tylero Regional", "tyl", GameMode.Campaign).Title);
+        Assert.Equal("municipal field", Open());
+        Fly("guzzy-127"); Assert.False(c.JetLanded);
+        var news = Fly("guzzy-violation").News; Assert.Equal("municipal field executive", Open());
+        Assert.Contains(news, n => n.Contains("Tylero Executive Airport"));
+        Assert.DoesNotContain(Fly("guzzy-violation").News, n => n.Contains("Executive"));
+        c.Stage = 2; Assert.Equal("municipal field executive regional", Open());
+        c.Title = "executive"; var back = SaveFile.LoadCareer(SaveFile.Write(c)).career;
+        Assert.Equal("Tylero Executive Airport", back.FullName); Assert.True(back.JetLanded);
+
+        string Open() => string.Join(' ', AirportTitle.All.Where(c.Unlocked).Select(t => t.Id));
+        DayReport Fly(string type)
+        {
+            c.Contracts.Clear(); c.Offers.Clear();
+            var o = new Offer(c.NextId++, "local-pilots", "Dry Creek", type, 10 * 60, 20, 5, 0.5f, c.Day + 1); c.Offers.Add(o);
+            Assert.Null(c.Accept(o)); var s = c.StartDay(); while (!s.Finished) s.Step(); return c.FinishDay(s);
+        }
+    }
+
     [Fact]
     public void Names_and_codes_are_checked()
     {
