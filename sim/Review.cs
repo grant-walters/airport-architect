@@ -6,9 +6,10 @@ public sealed record ReviewLine(string Text, float Cost, System.Numerics.Vector2
 public sealed class Review
 {
     public int Flights, OnTime, Passengers, Boarded, Missed, MissedOurFault, BagsLost;
-    public float Fees, Parking, Food, Wages, DelayCosts, MissedCosts, BagCosts, MoodAverage;
+    public int Drivers, Spaces;
+    public float Fees, Landing, Fuel, EmergencyCosts, Parking, Food, Wages, DelayCosts, MissedCosts, BagCosts, MoodAverage;
     public List<ReviewLine> Lines = [];
-    public float Result => Fees + Parking + Food - Wages - DelayCosts - MissedCosts - BagCosts;
+    public float Result => Fees + Landing + Fuel + Parking + Food - Wages - DelayCosts - MissedCosts - BagCosts - EmergencyCosts;
     public string Grade
     {
         get

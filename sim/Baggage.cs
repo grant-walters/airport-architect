@@ -179,7 +179,7 @@ public sealed partial class Simulation
                 && FreeVehicle(VehicleKind.BagCart, RoadSide(room)) is { } fetch)
                 Assign(fetch, Job.FetchBags, f, RoadSide(room));
 
-            if (f.DoorsClosed && !Vehicles.Exists(v => v.Job == Job.Push && v.Flight == f) && FreeVehicle(VehicleKind.Tug, TugSpot(stand)) is { } tug)
+            if (f.DoorsClosed && !f.Plan.Private && !Vehicles.Exists(v => v.Job == Job.Push && v.Flight == f) && FreeVehicle(VehicleKind.Tug, TugSpot(stand)) is { } tug)
                 Assign(tug, Job.Push, f, TugSpot(stand));
         }
     }
@@ -193,6 +193,7 @@ public sealed partial class Simulation
             if (v.Route.Count > 0) { DriveOn(v); if (v.Route.Count > 0) continue; }
             if (v.Job == Job.None) continue;
             if (!v.Working) { v.Working = true; StartWork(v); }
+            else if (v.Job is Job.Fuel or Job.UnloadPlane or Job.LoadPlane && OnFire(v.Flight!)) continue;
             else if ((v.Timer -= Tuning.Tick) <= 0) FinishWork(v);
         }
         if (Ticks % 50 == 0) SyncVehicles();
@@ -220,7 +221,7 @@ public sealed partial class Simulation
         var f = v.Flight;
         switch (v.Job)
         {
-            case Job.Fuel: v.Timer = f!.FuelLeft; break;
+            case Job.Fuel: v.Timer = f!.FuelLeft; MaybeSpill(f); break;
             case Job.UnloadPlane:
                 v.Bags = Math.Min(Tuning.CartCapacity, f!.ArrivalBags - f.ArrivalBagsPicked);
                 f.ArrivalBagsPicked += v.Bags;

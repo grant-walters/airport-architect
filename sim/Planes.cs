@@ -11,6 +11,8 @@ public sealed partial class Simulation
     public int LandingQueue { get; private set; }
 
     const float ApproachStart = -900;
+    float EastLink => Airfield.EastLink(Layout.LongRunway);
+    static float FlySpeed(Flight f) => f.Plan.Type.LongRunway ? Tuning.JetSpeed : Tuning.SmallPlaneSpeed;
 
     void StepPlanes()
     {
@@ -19,11 +21,11 @@ public sealed partial class Simulation
         foreach (var f in Flights)
         {
             // Planes appear a few minutes before their arrival time and wait in the air if they must.
-            if (f.Phase != FlightPhase.Expected || Time < f.ArrivalTime - 64) continue;
+            if (f.Phase != FlightPhase.Expected || Time < f.ArrivalTime - (f.Plan.Type.LongRunway ? 64 : 76)) continue;
             LandingQueue++;
             bool departureFirst = Planes.Exists(p => p.AtHold && p.WaitTime > 35);
             bool holdFree = !Planes.Exists(p => p.Flight.Phase == FlightPhase.Landing || p.Flight.Phase == FlightPhase.TaxiIn && p.Leg == 0 && p.Waiting);
-            if (runwayUser is null && Time >= runwayFreeAt && holdFree && !departureFirst) StartLanding(f);
+            if (runwayUser is null && Time >= runwayFreeAt && holdFree && !departureFirst && FireCovered(f)) StartLanding(f);
         }
         for (int i = Planes.Count - 1; i >= 0; i--) StepPlane(Planes[i]);
         Planes.RemoveAll(p => p.Flight.Phase == FlightPhase.Gone);
@@ -32,11 +34,11 @@ public sealed partial class Simulation
     void StartLanding(Flight f)
     {
         f.Phase = FlightPhase.Landing;
-        f.ArrivalBags = (int)MathF.Round(f.ArrivalsAboard * Tuning.BagShare);
+        f.ArrivalBags = f.Plan.Private ? 0 : (int)MathF.Round(f.ArrivalsAboard * Tuning.BagShare);
         var p = new Plane
         {
-            Flight = f, Pos = new(ApproachStart, Airfield.RunwayY), Speed = 68, OnRunway = true,
-            Path = Airfield.Smooth(30, new(ApproachStart, Airfield.RunwayY), new(Airfield.EastLink, Airfield.RunwayY), new(Airfield.EastLink, Airfield.HoldY)),
+            Flight = f, Pos = new(ApproachStart, Airfield.RunwayY), Speed = FlySpeed(f), OnRunway = true,
+            Path = Airfield.Smooth(30, new(ApproachStart, Airfield.RunwayY), new(EastLink, Airfield.RunwayY), new(EastLink, Airfield.HoldY)),
         };
         Planes.Add(p);
         runwayUser = p;
@@ -63,10 +65,11 @@ public sealed partial class Simulation
         {
             case FlightPhase.Landing:
             {
-                float along = p.Pos.X;
+                float along = p.Pos.X, fly = FlySpeed(f);
                 p.Height = MathF.Max(0, (Airfield.RunwayWest + 40 - along) * 0.055f);
-                float target = p.Height > 0 ? 68 : along < Airfield.EastLink - 60 && p.Pos.Y < Airfield.RunwayY + 1 ? MathF.Max(12, MathF.Sqrt(MathF.Max(0, 2 * 4.6f * (Airfield.EastLink - 50 - along)) + 144)) : 12;
-                target = MathF.Min(target, 68);
+                float target = p.Height > 0 ? fly : along < EastLink - 60 && p.Pos.Y < Airfield.RunwayY + 1 ? MathF.Max(12, MathF.Sqrt(MathF.Max(0, 2 * 4.6f * (EastLink - 50 - along)) + 144)) : 12;
+                target = MathF.Min(target, fly);
+                target = BurnsOnRunway(p) ? MathF.Max(0, p.Speed - 7 * Tuning.Tick) : MathF.Min(target, p.Speed + 4 * Tuning.Tick);
                 p.Speed = target;
                 Advance(p);
                 if (AtEnd(p)) { p.Speed = 0; p.Waiting = true; f.LandedAt = Time; f.Phase = FlightPhase.TaxiIn; p.Path = [p.Pos]; p.Leg = 0; }
@@ -78,10 +81,10 @@ public sealed partial class Simulation
                     p.WaitTime += Tuning.Tick;
                     // Hold off the taxiway until the stand is empty, so late planes don't trap each other.
                     if (!StandFree(f.Plan.Stand, f)) break;
-                    if (Planes.Exists(o => o != p && o.Pos.Y > Airfield.HoldY + 5 && o.Pos.Y < Airfield.TaxiwayY + 25 && MathF.Abs(o.Pos.X - Airfield.EastLink) < Tuning.PlaneSpacing)) break;
+                    if (Planes.Exists(o => o != p && o.Pos.Y > Airfield.HoldY + 5 && o.Pos.Y < Airfield.TaxiwayY + 25 && MathF.Abs(o.Pos.X - EastLink) < Tuning.PlaneSpacing)) break;
                     p.Waiting = false; p.WaitTime = 0;
                     float x = Layout.StandX(f.Plan.Stand);
-                    p.Path = Airfield.Smooth(26, p.Pos, new(Airfield.EastLink, Airfield.TaxiwayY), new(x, Airfield.TaxiwayY), new(x, Airfield.StandY));
+                    p.Path = Airfield.Smooth(26, p.Pos, new(EastLink, Airfield.TaxiwayY), new(x, Airfield.TaxiwayY), new(x, Airfield.StandY));
                     p.Leg = 0;
                     break;
                 }
@@ -106,7 +109,7 @@ public sealed partial class Simulation
             case FlightPhase.TaxiOut:
                 if (!AtEnd(p)) { Taxi(p, Tuning.TaxiSpeed); break; }
                 p.Speed = 0; p.AtHold = true; p.WaitTime += Tuning.Tick;
-                if (runwayUser is not null || Time < runwayFreeAt) break;
+                if (runwayUser is not null || Time < runwayFreeAt || !FireCovered(f)) break;
                 p.AtHold = false; p.OnRunway = true; p.WaitTime = 0; runwayUser = p;
                 f.Phase = FlightPhase.TakingOff;
                 p.Path = Airfield.Smooth(26, p.Pos, new(Airfield.WestLink, Airfield.RunwayY), new(1500, Airfield.RunwayY));
@@ -114,9 +117,10 @@ public sealed partial class Simulation
                 break;
             case FlightPhase.TakingOff:
                 bool lined = p.Pos.Y < Airfield.RunwayY + 0.5f;
-                p.Speed = lined ? MathF.Min(85, p.Speed + 4.2f * Tuning.Tick) : MathF.Min(9, p.Speed + 2 * Tuning.Tick);
+                float lift = FlySpeed(f);
+                p.Speed = lined ? MathF.Min(lift * 1.25f, p.Speed + 4.2f * Tuning.Tick) : MathF.Min(9, p.Speed + 2 * Tuning.Tick);
                 Advance(p);
-                if (p.Speed > 68) p.Height += (p.Speed - 60) * 0.35f * Tuning.Tick * MathF.Min(1, 0.3f + p.Height / 10);
+                if (p.Speed > lift) p.Height += (p.Speed - lift + 8) * 0.35f * Tuning.Tick * MathF.Min(1, 0.3f + p.Height / 10);
                 if (p.Pos.X > 1200) { f.Phase = FlightPhase.Gone; f.TookOffAt = Time; }
                 break;
         }
@@ -132,12 +136,17 @@ public sealed partial class Simulation
         {
             if (o == p || o.OnRunway || o.Flight.Phase is FlightPhase.AtStand or FlightPhase.Landing) continue;
             if (o.Flight.Phase == FlightPhase.TaxiIn && o.Waiting) continue;
+            // All taxiway traffic runs west, so a small plane leaving its stand goes first and planes to the east give way.
+            if (p.Flight.Plan.Private && p.Flight.Phase == FlightPhase.TaxiOut && p.Pos.Y > Airfield.TaxiwayY + 3 && o.Flight.Phase == FlightPhase.TaxiIn && o.Pos.X > p.Pos.X) continue;
             var d = o.Pos - p.Pos; float dist = d.Length();
             // A plane being pushed back is coming toward us, so keep clear of where it will end up.
             if (o.Flight.Phase == FlightPhase.Pushback && Vector2.Distance(o.Path[^1], p.Pos) is var end && end < dist) { d = o.Path[^1] - p.Pos; dist = end; }
             if (dist > Tuning.PlaneSpacing + 30 || Vector2.Dot(d, ahead) < 0.45f * dist) continue;
             limit = MathF.Min(limit, MathF.Max(0, (dist - Tuning.PlaneSpacing) * 0.5f));
         }
+        // Two planes should never wait for each other, but if they do, one eases past.
+        if (p.WaitTime > 90) p.creep = 14;
+        if (p.creep > 0) { p.creep -= Tuning.Tick; limit = MathF.Max(limit, 4); }
         // Slow for the end of the path: a stand or the holding line.
         float left = Vector2.Distance(p.Pos, p.Path[^1]);
         if (left < 40) limit = MathF.Min(limit, 2.2f + left * 0.25f);
@@ -195,6 +204,19 @@ public sealed partial class Simulation
         p.Leg = 0; p.WaitTime = 0;
     }
 
+    /// <summary>Small planes need no tug. They turn on the spot and taxi out forward.</summary>
+    void TaxiAway(Flight f)
+    {
+        if (!TaxiwayClearBehind(f.Plan.Stand)) return;
+        var p = Planes.Find(q => q.Flight == f)!;
+        float x = Layout.StandX(f.Plan.Stand);
+        f.Phase = FlightPhase.TaxiOut; f.PushedAt = Time; f.Blocker = null;
+        p.Path = Airfield.Smooth(8, p.Pos, new(x, Airfield.StandY + 8), new(x + 13, Airfield.StandY + 8), new(x + 13, Airfield.TaxiwayY), new(Airfield.WestLink, Airfield.TaxiwayY), new(Airfield.WestLink, Airfield.HoldY));
+        p.Leg = 0; p.WaitTime = 0;
+    }
+
+    static int BoardingOpens(Flight f) => Math.Min(Tuning.BoardingOpensMinutes, f.Plan.Turnaround - 10);
+
     // ---- Turnaround ----
 
     void StepFlights()
@@ -204,14 +226,14 @@ public sealed partial class Simulation
             float minutesLeft = (float)(f.Plan.Departs - Minute);
             if (f.Phase == FlightPhase.AtStand)
             {
-                if (f.ArrivalsAboard > 0)
+                if (f.ArrivalsAboard > 0 && !OnFire(f))
                 {
                     f.DeplaneTimer -= Tuning.Tick;
                     if (f.DeplaneTimer <= 0) { Deplane(f); f.DeplaneTimer += Tuning.DeplanePerPerson; }
                 }
-                else if (f.CleaningLeft > 0) f.CleaningLeft -= Tuning.Tick;
+                else if (f.CleaningLeft > 0 && !OnFire(f)) f.CleaningLeft -= Tuning.Tick;
                 if (f.Deplaned && f.CleaningLeft <= 0) f.Cleaned = true;
-                if (!f.BoardingOpen && f.Cleaned && minutesLeft <= Tuning.BoardingOpensMinutes) f.BoardingOpen = true;
+                if (!f.BoardingOpen && f.Cleaned && minutesLeft <= BoardingOpens(f)) f.BoardingOpen = true;
 
                 if (f.BoardingOpen && !f.DoorsClosed && Ticks % 5 == 0)
                 {
@@ -227,7 +249,8 @@ public sealed partial class Simulation
                 bool bagsDone = f.BagsLoaded >= f.BagsAccepted;
                 if (f.DoorsClosed && !bagsDone && minutesLeft < -Tuning.MaxBagHoldMinutes)
                 { f.BagsLost = f.BagsAccepted - f.BagsLoaded; bagsDone = true; }
-                f.ReadyToPush = f.DoorsClosed && f.Boarded >= f.Expected - f.Missed && f.Fueled && f.Unloaded && bagsDone;
+                if (f.Plan.Private && f.ReadyToPush) { TaxiAway(f); if (f.PushedAt >= 0) continue; }
+                f.ReadyToPush = !OnFire(f) && f.DoorsClosed && f.Boarded >= f.Expected - f.Missed && f.Fueled && f.Unloaded && bagsDone;
             }
             if (f.PushedAt >= 0) continue;
             f.Blocker = CurrentBlocker(f);
@@ -238,9 +261,10 @@ public sealed partial class Simulation
     /// <summary>The one job this plane is waiting for right now. Order follows what unlocks what.</summary>
     Cause? CurrentBlocker(Flight f)
     {
+        if (OnFire(f)) return Cause.Emergency;
         if (f.Phase is FlightPhase.Expected or FlightPhase.Landing or FlightPhase.TaxiIn)
             return Time > f.ArrivalTime + 15 ? Cause.LateArrival : null;
-        if (f.ReadyToPush) return TaxiwayClearBehind(f.Plan.Stand) ? Cause.Tug : Cause.Taxiway;
+        if (f.ReadyToPush) return TaxiwayClearBehind(f.Plan.Stand) ? f.Plan.Private ? null : Cause.Tug : Cause.Taxiway;
         if (!f.Deplaned) return Cause.Deplaning;
         if (!f.Cleaned) return Cause.Cleaning;
         if (!f.DoorsClosed) return f.Plan.Departs - Minute < Tuning.DoorsCloseMinutes && f.Boarded < f.Expected ? Cause.HeldForPassengers : Cause.Boarding;

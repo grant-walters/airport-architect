@@ -140,7 +140,7 @@ public partial class GameScreen : Node3D
     public void Undo() { if (!CanUndo) return; redo.Add(Layout); var l = undo[^1]; undo.RemoveAt(undo.Count - 1); Use(l); }
     public void Redo() { if (!CanRedo) return; undo.Add(Layout); var l = redo[^1]; redo.RemoveAt(redo.Count - 1); Use(l); }
 
-    public void Recheck() { Issues = Map.Check([.. Plan.Select(f => f.Stand).Distinct()]); hud?.Refresh(true); }
+    public void Recheck() { Issues = Map.Check(Plan); hud?.Refresh(true); }
     public void Save() { Saves.Write(SaveFile.Write(Layout, Plan)); }
     public void PickTool(Tool t, Kind k = default) { Tool = t; Kind = k; dragFrom = null; hud.Refresh(true); }
 

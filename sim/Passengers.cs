@@ -67,14 +67,15 @@ public sealed partial class Simulation
     {
         foreach (var f in Flights)
         {
-            int n = (int)MathF.Round(f.Plan.Seats * Range(0.9f, 1f));
-            f.Expected = n;
-            f.ArrivalsAboard = (int)MathF.Round(f.Plan.Seats * Range(0.85f, 1f));
+            int n = (int)MathF.Round(f.Plan.Seats * (f.Plan.Owner.Full ? Range(0.98f, 1f) : f.Plan.Private ? Range(0.4f, 0.95f) : Range(0.9f, 1f)));
+            f.Expected = n = Math.Max(1, n);
+            f.ArrivalsAboard = (int)MathF.Round(f.Plan.Seats * (f.Plan.Private ? Range(0.3f, 0.9f) : Range(0.85f, 1f)));
             for (int i = 0; i < n; i++)
             {
                 // Most people come about an hour and a half early, few at either end.
                 float t = (float)(Rng.NextDouble() + Rng.NextDouble()) / 2f;
-                float before = Tuning.LatestArrival + t * (Tuning.EarliestArrival - Tuning.LatestArrival);
+                float before = f.Plan.Private ? Tuning.LatestPrivate + t * (Tuning.EarliestPrivate - Tuning.LatestPrivate)
+                    : Tuning.LatestArrival + t * (Tuning.EarliestArrival - Tuning.LatestArrival);
                 arrivals.Add((Math.Max(0, f.DepartureTime - before * Tuning.SecondsPerGameMinute), f.Index));
             }
         }
@@ -134,8 +135,12 @@ public sealed partial class Simulation
         if (p.Type == PersonType.Family) Crowd.Speed[i] *= 0.85f;
         if (p.Type == PersonType.Business) Crowd.Speed[i] *= 1.1f;
         p.HasBag = Rng.NextDouble() < (p.Type switch { PersonType.Business => 0.3, PersonType.Family => 0.9, _ => 0.65 });
-        ChooseLandside(i);
+        if (Flights[flight].Plan.Private) p.HasBag = false;     // small bags stay with their owners
+        if (Secured) ChooseLandside(i); else { p.Screened = true; ChooseAirside(i); }
     }
+
+    /// <summary>False at a private airfield, where passengers walk straight to their gate.</summary>
+    public readonly bool Secured;
 
     // ---- Stations ----
 
@@ -346,7 +351,7 @@ public sealed partial class Simulation
     PlacedObject? GateFor(int stand) => Layout.Objects.Find(o => o.Kind == Kind.Gate && o.Open && o.Stand == stand);
     bool GateIsBoarding(int stand)
     {
-        foreach (var f in Flights) if (f.Plan.Stand == stand && f.BoardingOpen && !f.DoorsClosed) return true;
+        foreach (var f in Flights) if (f.Plan.Stand == stand && f.BoardingOpen && !f.DoorsClosed && !OnFire(f)) return true;
         return false;
     }
 
@@ -543,6 +548,7 @@ public sealed partial class Simulation
     {
         ref var p = ref P[i];
         LeaveStation(i);
+        if (!Secured) { GoToCurb(i); return; }
         p.Screened = true;
         int tile = Map.Nav.TileOf(Crowd.X[i], Crowd.Y[i]);
         PlacedObject? best = null; float d = float.PositiveInfinity;

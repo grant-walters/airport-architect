@@ -14,6 +14,10 @@ public sealed partial class Simulation
     public string Status(Flight f) => f.Phase switch
     {
         FlightPhase.Expected when Time < f.ArrivalTime => $"Arrives at {Planner.Clock(f.Plan.Arrives)}",
+        FlightPhase.Expected when !FireCovered(f) => "Circling until fire cover is back",
+        FlightPhase.Landing when BurningNow(f) => "Stopped on the runway with an engine fire",
+        FlightPhase.AtStand when OnFire(f) => "Fuel spill, everything stopped",
+        FlightPhase.TaxiOut when !FireCovered(f) => "Holding until fire cover is back",
         FlightPhase.Expected => "Circling, waiting to land",
         FlightPhase.Landing => "Landing",
         FlightPhase.TaxiIn => StandFree(f.Plan.Stand, f) ? "Taxiing to its stand" : $"Waiting for stand {f.Plan.Stand + 1} to empty",
@@ -33,7 +37,7 @@ public sealed partial class Simulation
         int bagTotal = f.BagsAccepted;
         float cleanTotal = Tuning.CleaningBase + f.Plan.Seats * Tuning.CleaningPerSeat;
         int off = f.Phase < FlightPhase.AtStand ? 0 : 1;
-        return
+        (string, float, string)[] all =
         [
             ("Passengers off", !here ? 0 : f.Deplaned ? 1 : 1 - f.ArrivalsAboard / (float)f.Plan.Seats, f.Deplaned && here ? "Done" : $"{f.ArrivalsAboard} still aboard"),
             ("Bags off", !here ? 0 : f.ArrivalBags == 0 ? 1 : f.ArrivalBagsUnloaded / (float)f.ArrivalBags, $"{f.ArrivalBagsUnloaded} of {f.ArrivalBags}"),
@@ -43,6 +47,8 @@ public sealed partial class Simulation
             ("Passengers on", f.Expected == 0 ? 0 : f.Boarded / (float)f.Expected, $"{f.Boarded} of {f.Expected}" + (f.Missed > 0 ? $", {f.Missed} missed it" : "")),
             ("Pushback", f.PushedAt >= 0 ? 1 : 0, f.PushedAt >= 0 ? $"Left at {Planner.Clock(Tuning.DayStartMinute + f.PushedAt / Tuning.SecondsPerGameMinute)}" : $"Due {Planner.Clock(f.Plan.Departs)}"),
         ];
+        // Small planes carry no checked bags and need no tug.
+        return f.Plan.Private ? [.. all.Where((_, i) => i is not (1 or 4)).Select(r => r.Item1 == "Pushback" ? ("Leaving", r.Item2, r.Item3) : r)] : all;
     }
 
     /// <summary>"Why is this late?" from the plane back to the root problem.</summary>
@@ -64,12 +70,13 @@ public sealed partial class Simulation
         {
             case null: links.Add(new(f.Phase < FlightPhase.AtStand ? "Nothing is holding it up yet." : "Everything is on schedule.")); break;
             case Cause.LateArrival: WhyLateArrival(f, links); break;
+            case Cause.Emergency: links.Add(new("Fuel has spilled round the plane, so all work on it has stopped.", at)); WhyFire(links); break;
             case Cause.Deplaning: links.Add(new($"Passengers are still getting off: {f.ArrivalsAboard} to go.", at)); AddLateStart(f, links); break;
             case Cause.Cleaning: links.Add(new("The cabin is being cleaned.", at)); AddLateStart(f, links); break;
             case Cause.Unloading: links.Add(new($"Arriving bags are still aboard: {f.ArrivalBags - f.ArrivalBagsUnloaded} to go.", at)); WhyVehicle(VehicleKind.BagCart, f, links); break;
             case Cause.Fuel: links.Add(new("It has not finished fueling.", at)); WhyVehicle(VehicleKind.FuelTruck, f, links); break;
             case Cause.Bags: WhyBags(f, links); break;
-            case Cause.Boarding: links.Add(new(f.BoardingOpen ? $"Boarding is under way: {f.Boarded} of {f.Expected} aboard." : $"Boarding opens at {Planner.Clock(f.Plan.Departs - Tuning.BoardingOpensMinutes)}.", at)); if (late > -15) AddLateStart(f, links); break;
+            case Cause.Boarding: links.Add(new(f.BoardingOpen ? $"Boarding is under way: {f.Boarded} of {f.Expected} aboard." : $"Boarding opens at {Planner.Clock(f.Plan.Departs - BoardingOpens(f))}.", at)); if (late > -15) AddLateStart(f, links); break;
             case Cause.HeldForPassengers: WhyPassengers(f, links); break;
             case Cause.Tug: links.Add(new("It is ready, but needs a tug.", at)); WhyVehicle(VehicleKind.Tug, f, links); break;
             case Cause.Taxiway:
@@ -94,6 +101,12 @@ public sealed partial class Simulation
             var before = Planes.Find(p => p.Flight != f && p.Flight.Plan.Stand == f.Plan.Stand && p.Flight.Phase is FlightPhase.AtStand or FlightPhase.Pushback or FlightPhase.TaxiIn)!.Flight;
             links.Add(new($"It has landed, but {before.Plan.Code} is still on stand {f.Plan.Stand + 1}.", Airfield.Stand(f.Plan.Stand), 0, before.Index));
             if (links.Count < 10) links.AddRange(Why(before).Skip(1));
+        }
+        else if (EmergencyNow && (f.Phase == FlightPhase.Expected || BurningNow(f)))
+        {
+            if (BurningNow(f)) links.Add(new("An engine caught fire as it landed.", FireAt));
+            else links.Add(new(runwayUser is { } b && BurningNow(b.Flight) ? $"It is circling, because {b.Flight.Plan.Code} is on fire on the runway." : "It is circling, because the fire trucks are busy and it may not land without cover.", FireAt));
+            WhyFire(links);
         }
         else if (f.Phase == FlightPhase.Expected)
         {
@@ -249,6 +262,7 @@ public sealed partial class Simulation
     public List<(float weight, string text, Vector2? at, int flight, int obj)> Alerts()
     {
         var list = new List<(float, string, Vector2?, int, int)>();
+        if (EmergencyNow) list.Add((1000, FireHeadline(), FireAt, Emergency!.Flight, 0));
         foreach (var g in Flights.Where(f => f.PushedAt < 0 && f.Blocker is not null && Minute > f.Plan.Departs + 1).GroupBy(f => f.Blocker!.Value))
         {
             var worst = g.MinBy(f => f.Plan.Departs)!;
@@ -275,7 +289,7 @@ public sealed partial class Simulation
     {
         Cause.LateArrival => "the plane arrived late", Cause.Deplaning => "passengers still getting off", Cause.Unloading => "arriving bags not unloaded",
         Cause.Cleaning => "cabin not cleaned", Cause.Fuel => "waiting for fuel", Cause.Bags => "waiting for bags", Cause.Boarding => "boarding not finished",
-        Cause.HeldForPassengers => "doors held for passengers", Cause.Tug => "waiting for a tug", _ => "taxiway blocked",
+        Cause.HeldForPassengers => "doors held for passengers", Cause.Tug => "waiting for a tug", Cause.Emergency => "fuel spill", _ => "taxiway blocked",
     };
     public static string MissName(MissReason r) => r switch
     {
@@ -293,8 +307,11 @@ public sealed partial class Simulation
             Boarded = Flights.Sum(f => f.Boarded), Missed = TotalMissed, MissedOurFault = MissedOurFault,
             BagsLost = Flights.Sum(f => f.BagsLost), Food = FoodIncome, MoodAverage = MoodCount == 0 ? 0 : MoodSum / MoodCount,
         };
-        r.Fees = r.Boarded * Tuning.FeePerPassenger;
-        r.Parking = arrivals.Count(a => a.time <= Time) * Tuning.ParkingPerPassenger;
+        r.Fees = Flights.Sum(f => f.Boarded * f.Plan.Fee);
+        r.Landing = Flights.Where(f => f.LandedAt >= 0).Sum(f => f.Plan.Type.LandingFee);
+        r.Fuel = Flights.Where(f => f.Fueled).Sum(f => f.Plan.Type.FuelProfit);
+        r.Drivers = (int)(arrivals.Count(a => a.time <= Time) * Tuning.DriversShare); r.Spaces = Layout.CarParks * Tuning.CarParkSpaces;
+        r.Parking = Math.Min(r.Drivers, r.Spaces) * Tuning.ParkingFee;
         r.Wages = Layout.WagesPerHour() * (float)(Time / 300);
         r.DelayCosts = (float)Flights.Sum(f => Math.Max(0, f.MinutesLate - Tuning.OnTimeGraceMinutes)) * Tuning.DelayCostPerMinute;
         r.MissedCosts = MissedOurFault * Tuning.MissedFlightCost;
@@ -315,6 +332,12 @@ public sealed partial class Simulation
             r.Lines.Add(new($"{S(g.Count(), "passenger")} missed a flight: {MissName(g.Key)}" + (fault == 0 ? ". Not the airport's fault" : ""),
                 fault * Tuning.MissedFlightCost, Layout.Find(station)?.Center, g.First().flight));
         }
+        if (Emergency is { Stage: not FireStage.Coming } fire)
+        {
+            r.EmergencyCosts = fire.Cost;
+            r.Lines.Add(new(FireReport(), fire.Cost, fire.At, fire.Flight));
+        }
+        if (r.Drivers > r.Spaces) r.Lines.Add(new($"The car park was full: {S(r.Drivers - r.Spaces, "driver")} parked elsewhere", (r.Drivers - r.Spaces) * Tuning.ParkingFee, new Vector2(Layout.W / 2f, 90)));
         if (r.BagsLost > 0) r.Lines.Add(new($"{S(r.BagsLost, "bag")} left behind", r.BagCosts, Layout.Objects.Find(o => o.Kind == Kind.SortRoom)?.Center));
         r.Lines = [.. r.Lines.OrderByDescending(l => l.Cost)];
         return r;

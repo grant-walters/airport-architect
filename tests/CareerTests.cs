@@ -1,0 +1,234 @@
+using AirportSim;
+using Xunit;
+
+static class Careers
+{
+    public static Career New(int seed = 1, int stage = 1, GameMode mode = GameMode.Campaign, Rules? rules = null) => Career.New("Test Field", "tst", mode, rules, stage, seed);
+}
+
+public class CampaignTests
+{
+    /// <summary>A sensible beginner must be able to reach the regional stage without going broke.</summary>
+    [Theory, InlineData(1), InlineData(7)]
+    public void The_automatic_player_reaches_the_regional_stage(int seed)
+    {
+        var c = Careers.New(seed);
+        while (c.Stage == 1 && c.Day <= 14) AutoPlayer.PlayDay(c);
+        Assert.Equal(2, c.Stage);
+        Assert.False(c.Rescued);
+        var (sim, report) = AutoPlayer.PlayDay(c);
+        Assert.Contains(sim.Flights, f => !f.Plan.Private);
+        Assert.True(report.Result.Passengers > 0);
+    }
+}
+
+public class PrivateFieldTests
+{
+    [Fact]
+    public void Private_passengers_need_no_security_and_everyone_leaves()
+    {
+        var c = Careers.New(3);
+        foreach (var o in c.Offers.ToList()) c.Accept(o);
+        Assert.DoesNotContain(new SiteMap(c.Layout).Check(c.Plan()), i => i.Blocks);
+        var sim = c.StartDay();
+        while (!sim.Finished && sim.Minute < 26 * 60) sim.Step();
+        Assert.True(sim.Finished); Assert.False(sim.Secured);
+        Assert.Equal(0, sim.PeopleInside);
+        Assert.All(sim.Flights, f => Assert.Equal(f.Expected, f.Boarded + f.Missed));
+    }
+
+    [Fact]
+    public void Building_a_terminal_does_not_lock_private_pilots_out()
+    {
+        var c = Careers.New(3);
+        foreach (var o in c.Offers.ToList()) c.Accept(o);
+        Presets.UseBuilding(c.Layout, Presets.SmallTerminal());
+        Assert.DoesNotContain(new SiteMap(c.Layout).Check(c.Plan()), i => i.Blocks);
+        var sim = c.StartDay();
+        while (!sim.Finished && sim.Minute < 26 * 60) sim.Step();
+        Assert.True(sim.Finished); Assert.Equal(0, sim.TotalMissed);
+    }
+
+    [Theory, InlineData(1), InlineData(2), InlineData(3)]
+    public void Busy_mixed_days_end_without_collisions(int seed)
+    {
+        // Big and small planes packed onto four stands, all day.
+        var rng = new Random(seed); var plan = new List<FlightPlan>(); string[] types = [.. AircraftType.All.Keys];
+        for (int s = 0; s < 4; s++)
+            for (int t = 7 * 60 + s * 7; t < 15 * 60;)
+            {
+                var type = AircraftType.Get(types[rng.Next(types.Length)]); t += type.Turnaround + 6;
+                plan.Add(new(100 + plan.Count, type.Private ? "local-pilots" : "buddy-air", "Dry Creek", type.Id, t, s));
+            }
+        var sim = new Simulation(Presets.Thoughtful(), plan, seed);
+        while (!sim.Finished && sim.Minute < 26 * 60)
+        {
+            sim.Step();
+            for (int i = 0; i < sim.Planes.Count; i++)
+                for (int j = i + 1; j < sim.Planes.Count; j++)
+                {
+                    var (a, b) = (sim.Planes[i], sim.Planes[j]);
+                    float size = (a.Flight.Plan.Private ? 9 : 18) + (b.Flight.Plan.Private ? 9 : 18);
+                    if (a.Height < 5 && b.Height < 5) Assert.True(System.Numerics.Vector2.Distance(a.Pos, b.Pos) > size, $"{a.Flight.Plan.Aircraft} {a.Flight.Phase} {a.Pos} and {b.Flight.Plan.Aircraft} {b.Flight.Phase} {b.Pos} at {Planner.Clock(sim.Minute)}");
+                }
+        }
+        Assert.True(sim.Finished);
+    }
+}
+
+public class OfferTests
+{
+    [Fact]
+    public void Offers_that_do_not_fit_say_why()
+    {
+        var c = Careers.New();
+        var o = c.Offers[0] with { Id = 900, Aircraft = "tylero-939" };
+        Assert.Contains("longer runway", c.CantAccept(o));
+        c.Layout.LongRunway = true;
+        Assert.Contains("fire station", c.CantAccept(o));
+        c.Layout.FireStation = new(-62, -40); c.Layout.FireTrucks = 2;
+        c.Contracts.Clear();
+        Assert.Null(c.CantAccept(o));
+    }
+
+    [Fact]
+    public void Contracts_never_overlap_on_a_stand()
+    {
+        var c = Careers.New(5);
+        for (int d = 0; d < 6; d++)
+        {
+            foreach (var o in c.Offers.ToList()) c.Accept(o);
+            foreach (var x in c.Contracts.ToList()) { c.Move(x, 15); c.UseStand(x, 1 - x.Stand); }
+            c.Day++; Invoke(c);
+        }
+        Assert.DoesNotContain(Planner.Clashes(c.Plan()), s => s.Contains("before"));
+        static void Invoke(Career c) => typeof(Career).GetMethod("NewOffers", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(c, null);
+    }
+
+    [Fact]
+    public void An_offer_can_be_countered_once()
+    {
+        var c = Careers.New();
+        var o = c.Offers[0];
+        c.CounterOffer(o, Counter.MoreMoney);
+        Assert.Contains("already answered", c.CounterOffer(c.Offers[0], Counter.Later).answer);
+    }
+}
+
+public class MoneyTests
+{
+    [Fact]
+    public void Building_costs_money_and_undoing_gives_it_back()
+    {
+        var c = Careers.New(); float before = c.Money; var old = c.Layout.Copy();
+        c.Layout.LongRunway = true;
+        Assert.Equal(before - Catalog.LongRunwayCost, c.Money);
+        c.Layout = old; Assert.Equal(before, c.Money);
+    }
+
+    [Fact]
+    public void Dropping_a_grant_returns_its_advance()
+    {
+        var c = Careers.New(); float before = c.Money; var g = c.OpenGrants.First(g => g.Advance > 0);
+        c.TakeGrant(g); Assert.Equal(before + g.Advance, c.Money);
+        c.DropGrant(g); Assert.Equal(before, c.Money);
+    }
+
+    [Fact]
+    public void Debt_leads_to_one_rescue_and_then_bankruptcy()
+    {
+        var c = Careers.New(); c.Contracts.Clear();
+        foreach (var o in c.Offers.Take(1).ToList()) c.Accept(o);
+        for (int d = 0; d < 3; d++) { c.Funds -= 60_000; Day(c); }
+        Assert.True(c.Rescued); Assert.False(c.Bankrupt); Assert.True(c.Money >= 0);
+        for (int d = 0; d < 3; d++) { c.Funds -= 60_000; Day(c); }
+        Assert.True(c.Bankrupt);
+        static void Day(Career c) { var s = c.StartDay(); while (!s.Finished) s.Step(); c.FinishDay(s); }
+    }
+
+    [Fact]
+    public void Names_and_codes_are_checked()
+    {
+        Assert.Null(Career.CheckName("Port Merrow Regional", "pmr"));
+        Assert.NotNull(Career.CheckName("", "PMR")); Assert.NotNull(Career.CheckName("Fine", "P1R")); Assert.NotNull(Career.CheckName("Fine", "PMRX"));
+    }
+}
+
+public class CareerSaveTests
+{
+    [Fact]
+    public void A_career_loads_unchanged()
+    {
+        var c = Careers.New(4); AutoPlayer.PlayDay(c);
+        string json = SaveFile.Write(c);
+        var (back, sim, _, lost) = SaveFile.LoadCareer(json);
+        Assert.Null(sim); Assert.False(lost);
+        Assert.Equal(json, SaveFile.Write(back));
+        Assert.Equal(c.Money, back.Money); Assert.Equal("TST", back.Code);
+    }
+
+    /// <summary>Saving in the middle of a rush must give back exactly the same rush.</summary>
+    [Fact]
+    public void A_day_in_progress_carries_on_as_if_nothing_happened()
+    {
+        var c = Careers.New(2, 2, GameMode.Sandbox, new Rules(FreeMoney: true, KeenAirlines: true));
+        foreach (var o in c.Offers.ToList()) c.Accept(o);
+        Assert.NotEmpty(c.Contracts);
+        var start = c.Layout.Copy(); var sim = c.StartDay();
+        while (sim.Ticks < 9000) sim.Step();
+        c.Layout.Place(Kind.Security, 41, 15, 0, out _); sim.ApplyLayout(c.Layout);
+        while (sim.Ticks < 14000) sim.Step();
+        var (back, again, _, lost) = SaveFile.LoadCareer(SaveFile.Write(c, sim, start));
+        Assert.False(lost); Assert.NotNull(again);
+        Assert.Equal(sim.Ticks, again.Ticks);
+        while (!sim.Finished) sim.Step(); while (!again.Finished) again.Step();
+        Assert.Equal(sim.MakeReview().Result, again.MakeReview().Result);
+        Assert.Equal(c.FinishDay(sim).Trust, back.FinishDay(again).Trust);
+        Assert.Equal(c.Money, back.Money);
+    }
+
+    [Fact]
+    public void Other_save_versions_are_refused_clearly() =>
+        Assert.Contains("different version", Assert.Throws<InvalidDataException>(() => SaveFile.LoadCareer("{\"Version\":1}")).Message);
+}
+
+public class EmergencyTests
+{
+    static Simulation Run(Layout l, FireKind kind, int flight = 1)
+    {
+        var sim = new Simulation(l, Planner.StandardDay(), 1); sim.PlanFire(kind, flight);
+        while (!sim.Finished && sim.Time < 9000)
+        {
+            sim.Step();
+            if (sim.Ticks % 50 == 0) { sim.Alerts(); foreach (var f in sim.Flights) Assert.NotEmpty(sim.Why(f)); }
+        }
+        return sim;
+    }
+
+    [Theory, InlineData(FireKind.EngineFire), InlineData(FireKind.FuelSpill)]
+    public void Fire_trucks_put_it_out_and_the_day_goes_on(FireKind kind)
+    {
+        var sim = Run(Presets.Thoughtful(), kind);
+        Assert.True(sim.Finished); Assert.Equal(FireStage.Done, sim.Emergency!.Stage);
+        Assert.True(sim.Emergency.FirstTruckAt > 0); Assert.False(sim.Emergency.Hurt);
+        Assert.All(sim.FireTrucks, t => Assert.Equal(TruckState.Ready, t.State));
+        Assert.Contains(sim.MakeReview().Lines, l => l.Text.Contains("first truck there"));
+    }
+
+    [Fact]
+    public void Without_a_station_it_ends_worse()
+    {
+        var l = Presets.Thoughtful(); float with = Run(l, FireKind.EngineFire).Emergency!.Cost;
+        l.FireStation = null;
+        var sim = Run(l, FireKind.EngineFire);
+        Assert.True(sim.Finished); Assert.True(sim.Emergency!.Hurt); Assert.True(sim.Emergency.Cost > with * 3);
+    }
+
+    [Fact]
+    public void Where_the_station_stands_matters()
+    {
+        Assert.True(FireRoute.ResponseMinutes(new(-62, -40), true) <= Tuning.FireResponseMinutes);
+        Assert.True(FireRoute.ResponseMinutes(new(-160, 50), true) > Tuning.FireResponseMinutes);
+        Assert.NotNull(new Layout().CanPlaceFireStation(new(80, -40)));
+    }
+}
