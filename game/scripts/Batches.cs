@@ -13,7 +13,7 @@ public partial class BoxBatch : MultiMeshInstance3D
     int count, capacity;
     bool uploaded;
 
-    public static BoxBatch Make(Node parent, bool glow = false, bool glass = false, bool shadows = true)
+    public static BoxBatch Make(Node parent, bool glow = false, bool glass = false, bool shadows = true, string? shader = null)
     {
         var mat = new StandardMaterial3D { VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true, Roughness = 0.75f };
         if (glow) { mat.ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded; mat.Transparency = BaseMaterial3D.TransparencyEnum.Alpha; }
@@ -24,7 +24,7 @@ public partial class BoxBatch : MultiMeshInstance3D
         }
         var b = new BoxBatch
         {
-            Multimesh = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, Mesh = new BoxMesh { Material = mat } },
+            Multimesh = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, Mesh = new BoxMesh { Material = shader is null ? mat : new ShaderMaterial { Shader = GD.Load<Shader>($"res://shaders/{shader}.gdshader") } } },
             CastShadow = shadows && !glow && !glass ? ShadowCastingSetting.On : ShadowCastingSetting.Off,
             CustomAabb = new Aabb(new(-2000, -10, -1500), new(5000, 500, 3000)),
         };

@@ -21,17 +21,23 @@ public partial class Showroom : Node3D
         var cam = new Camera3D { Fov = 40, Near = 0.2f, Far = 4000, Current = true }; AddChild(cam);
         AddChild(new MeshInstance3D { Mesh = new PlaneMesh { Size = new(4000, 4000) }, Position = new(0, -0.05f, 0), MaterialOverride = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/ground.gdshader") } });
         AddChild(new MeshInstance3D { Mesh = new PlaneMesh { Size = new(420, 260) }, MaterialOverride = new StandardMaterial3D { AlbedoColor = new("85877f"), Roughness = 0.9f } });
-        var lamps = LightPoints.Make(this); var masts = new ApronLights(); AddChild(masts); masts.Place([new(-24, 26), new(24, 26)]);
+        var lamps = LightPoints.Make(this); var things = ThingBatch.Make(this); var masts = new ApronLights(); AddChild(masts); masts.Place([new(-24, 26), new(24, 26)]);
         float F(string s) => float.Parse(s, CultureInfo.InvariantCulture);
         foreach (var shot in Main.Args["shots"].Split('|'))
         {
-            var p = shot.Trim().Split(';'); var here = new List<PlaneView>();
+            var p = shot.Trim().Split(';'); var here = new List<PlaneView>(); things.Begin();
             foreach (var item in p[1].Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
             {
                 var q = item.Split('@');
+                if (ThingBatch.Has(q[0]))
+                {   // vehicles and furniture take a paint color in place of an airline
+                    float turn = Mathf.DegToRad(F(q[4])); things.Add(q[0], new(F(q[2]), 0, F(q[3])), new(-MathF.Sin(turn), -MathF.Cos(turn)), q[1] == "" ? null : new Color(q[1]));
+                    continue;
+                }
                 var v = new PlaneView(q[0], q[1]) { Position = new(F(q[2]), 0, F(q[3])), RotationDegrees = new(0, F(q[4]), 0), Running = p.Length > 4 };
                 AddChild(v); here.Add(v);
             }
+            things.End();
             day.SetTime(TimeSpan.Parse(p[2], CultureInfo.InvariantCulture).TotalMinutes); masts.SetNight(day.Night);
             var c = p[3].Split(',').Select(F).ToArray();
             cam.LookAtFromPosition(new(c[0], c[1], c[2]), new(c[3], c[4], c[5]), Vector3.Up);

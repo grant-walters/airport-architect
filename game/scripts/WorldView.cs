@@ -12,9 +12,10 @@ public enum Overlay { None, Zones, Crowding, Cleanliness, Signs }
 public partial class WorldView : Node3D
 {
     const int W = Layout.W, H = Layout.H;
-    BoxBatch solid = null!, glow = null!, glass = null!, moving = null!, movingGlow = null!, ghost = null!, field = null!, fieldGlow = null!;
+    BoxBatch floors = null!, solid = null!, glow = null!, glass = null!, moving = null!, movingGlow = null!, ghost = null!, field = null!, fieldGlow = null!;
     readonly Dictionary<Plane, PlaneView> planes = [];
     Daylight day = null!; ApronLights apron = null!; LightPoints lamps = null!;
+    ThingBatch parked = null!, furniture = null!, traffic = null!;
     readonly Dictionary<Kind, BoxModel> models = [];
     MeshInstance3D overlay = null!;
     readonly Image overlayImage = Image.CreateEmpty(W, H, false, Image.Format.Rgba8);
@@ -28,8 +29,9 @@ public partial class WorldView : Node3D
     {
         foreach (var k in Enum.GetValues<Kind>()) models[k] = Models.For(k);
         field = BoxBatch.Make(this, shadows: false); fieldGlow = BoxBatch.Make(this, glow: true);
-        solid = BoxBatch.Make(this); glow = BoxBatch.Make(this, glow: true); glass = BoxBatch.Make(this, glass: true);
+        solid = BoxBatch.Make(this); glow = BoxBatch.Make(this, glow: true); glass = BoxBatch.Make(this, glass: true, shader: "glass"); floors = BoxBatch.Make(this, shadows: false, shader: "floor");
         moving = BoxBatch.Make(this); movingGlow = BoxBatch.Make(this, glow: true); ghost = BoxBatch.Make(this, glow: true);
+        parked = ThingBatch.Make(this); furniture = ThingBatch.Make(this); traffic = ThingBatch.Make(this);
         BuildGround(); BuildLight();
         overlayTexture = ImageTexture.CreateFromImage(overlayImage);
         overlay = new MeshInstance3D
@@ -45,7 +47,7 @@ public partial class WorldView : Node3D
         AddChild(new MeshInstance3D { Mesh = new PlaneMesh { Size = new(5000, 4000) }, Position = new(100, -0.06f, 0), MaterialOverride = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/ground.gdshader") } });
         Color asphalt = new("34373b"), concrete = new("85877f"), white = new("e8e8e0"), yellow = new("d9b02e"), taxi = new("3f4347");
         void Strip(float x0, float z0, float x1, float z1, Color c, float y) => field.Add(new((x0 + x1) / 2, y, (z0 + z1) / 2), new(MathF.Abs(x1 - x0), 0.04f, MathF.Abs(z1 - z0)), c);
-        field.Begin(); fieldGlow.Begin();
+        field.Begin(); fieldGlow.Begin(); parked.Begin();
         float ry = Airfield.RunwayY, rw = Airfield.RunwayWest - 30, re = Airfield.RunwayEast + 40;
         Strip(rw - 8, ry - 27, re + 8, ry + 27, new("4c4f4c"), -0.03f);
         Strip(rw, ry - 22, re, ry + 22, asphalt, 0);
@@ -82,7 +84,7 @@ public partial class WorldView : Node3D
             {
                 float x = 6 + i * 2.9f, z = 81 + row * 11.5f;
                 Strip(x - 1.45f, z - 2.6f, x - 1.35f, z + 2.6f, white, 0.03f);
-                if (rng.NextDouble() < 0.6) Models.Car.Stamp(field, field, new(x, 0, z), new(0, row % 2 == 0 ? 1 : -1), CarColors[rng.Next(CarColors.Length)]);
+                if (rng.NextDouble() < 0.6) parked.Add(ThingBatch.Car(rng.Next(1000)), new(x, 0.02f, z), new(0, row % 2 == 0 ? 1 : -1), CarColors[rng.Next(CarColors.Length)], 1, true, false);
             }
         // Trees
         for (int i = 0; i < 260; i++)
@@ -104,7 +106,7 @@ public partial class WorldView : Node3D
         // Tower
         field.Add(new(-52, 13, 24), new(7, 26, 7), new("cfd3cf")); field.Add(new(-52, 28, 24), new(11, 4, 11), new("27414f")); field.Add(new(-52, 30.6f, 24), new(12, 1, 12), new("dfe2de"));
         fieldGlow.Add(new(-52, 32.5f, 24), new(0.6f, 0.6f, 0.6f), new("ff4030"));
-        field.End(); fieldGlow.End();
+        field.End(); fieldGlow.End(); parked.End();
     }
     static readonly Color[] CarColors = [new("d8dadb"), new("22262a"), new("8b1e24"), new("35506b"), new("6c7378"), new("f0efe9")];
 
@@ -135,19 +137,19 @@ public partial class WorldView : Node3D
 
     public void Rebuild(Layout l)
     {
-        solid.Begin(); glow.Begin(); glass.Begin();
+        floors.Begin(); solid.Begin(); glow.Begin(); glass.Begin(); furniture.Begin();
         float wallH = LowWalls ? 0.9f : 3.4f;
         bool Built(int x, int y) => Layout.InLot(x, y) && l[x, y] is Tile.Floor or Tile.Wall or Tile.Door && y < Layout.PavementY;
         bool Joins(int x, int y) => Layout.InLot(x, y) && (l[x, y] is Tile.Wall or Tile.Door || l.ObjectAt(x, y) is { Kind: Kind.Security or Kind.ExitLane or Kind.Gate or Kind.SortRoom or Kind.Claim });
-        Color floorA = new("d6cfbf"), floorB = new("ccc4b2"), carpet = new("8f9a9c"), wall = new("dcdcd4"), frame = new("59656d");
+        Color stone = new("b3ab9c"), carpet = new("868a86", 0.6f), wall = new("d9d8d0"), wood = new("8f6840"), frame = new("59656d");
         for (int y = 0; y < H; y++)
             for (int x = 0; x < W; x++)
             {
                 var t = l[x, y];
                 var c = new Vector3(x + 0.5f, 0, y + 0.5f);
-                if (t == Tile.Pavement) { solid.Add(c, new(1, 0.1f, 1), ((x / 2 + y / 2) & 1) == 0 ? new("a7a69d") : new("9e9d94")); continue; }
+                if (t == Tile.Pavement) { floors.Add(c, new(1, 0.1f, 1), new("a3a299", 0.3f)); continue; }
                 if (t == Tile.Ground) continue;
-                solid.Add(c with { Y = 0 }, new(1, 0.1f, 1), y < 14 ? carpet : ((x / 3 + y / 3) & 1) == 0 ? floorA : floorB);
+                floors.Add(c with { Y = 0 }, new(1, 0.1f, 1), y < 14 ? carpet : stone);
                 var belt = l.Floors[0].Belts[Layout.At(x, y)];
                 if (belt != BeltDir.None)
                 {
@@ -174,14 +176,23 @@ public partial class WorldView : Node3D
                         glass.Add(at with { Y = 1.95f }, new(MathF.Max(0.06f, size.X * (size.X > 0.3f ? 1 : 0.3f)), 2.5f, MathF.Max(0.06f, size.Z * (size.Z > 0.3f ? 1 : 0.3f))), new Color(0.55f, 0.72f, 0.78f, 0.22f));
                         solid.Add(at with { Y = 3.3f }, size with { Y = 0.3f }, frame);
                     }
-                    else solid.Add(at with { Y = h0 + (wallH - h0) / 2 }, size with { Y = wallH - h0 }, wall);
+                    else
+                    {   // inside walls: wood below, paint above, a dark cap on top
+                        solid.Add(at with { Y = h0 + (wallH - h0) / 2 }, size with { Y = wallH - h0 }, wall);
+                        if (h0 == 0) solid.Add(at with { Y = 0.5f }, new(size.X < 0.5f ? size.X + 0.05f : size.X, 0.9f, size.Z < 0.5f ? size.Z + 0.05f : size.Z), wood);
+                        solid.Add(at with { Y = wallH + 0.03f }, new(size.X < 0.5f ? size.X + 0.05f : size.X, 0.07f, size.Z < 0.5f ? size.Z + 0.05f : size.Z), frame);
+                    }
                 }
                 if (h || !v) Piece(c, new(1, 0, 0.24f));
                 if (v) Piece(c, new(0.24f, 0, 1));
                 if (outer && !LowWalls && (x + y) % 4 == 0) solid.Add(c with { Y = 1.7f }, new(0.26f, 3.4f, 0.26f), frame);
             }
-        foreach (var o in l.Objects) StampObject(o, solid, glow, null);
-        solid.End(); glow.End(); glass.End();
+        foreach (var o in l.Objects)
+        {
+            var corner = o.ToWorld(0, 0); var north = o.ToWorld(1, 0) - o.ToWorld(1, 1);
+            furniture.Add(ThingBatch.For(o.Kind), new(corner.X, 0.05f, corner.Y), new(north.X, north.Y), null, 1, o.Open || o.Def.WagePerHour == 0);
+        }
+        floors.End(); solid.End(); glow.End(); glass.End(); furniture.End();
     }
 
     void StampObject(PlacedObject o, BoxBatch s, BoxBatch g, Color? tint)
@@ -200,10 +211,10 @@ public partial class WorldView : Node3D
 
     public void Draw(Simulation? sim, float alpha, float dt)
     {
-        moving.Begin(); movingGlow.Begin();
+        moving.Begin(); movingGlow.Begin(); traffic.Begin();
         if (sim is not null) { DrawCars(sim); DrawVehicles(sim); DrawBags(sim); DrawPlanes(sim, dt); }
         else { foreach (var n in planes.Values) n.QueueFree(); planes.Clear(); }
-        moving.End(); movingGlow.End();
+        moving.End(); movingGlow.End(); traffic.End();
         lamps.Begin();
         foreach (var (at, c, size) in fieldLamps) lamps.Add(at, c, size, 1.5f);
         if (Night > 0.05f) apron.AddLamps(lamps);
@@ -218,7 +229,7 @@ public partial class WorldView : Node3D
         {
             float slot = Simulation.CurbSlotX(c.Slot), near = Mathf.Clamp(1 - MathF.Abs(c.X - slot) / 14, 0, 1);
             float z = Mathf.Lerp(67.6f, 62.5f, near * near * (3 - 2 * near));
-            Models.Car.Stamp(moving, movingGlow, new(c.X, 0.03f, z), new(1, c.Stage == 0 ? -near * (1 - near) * 1.2f : near * (1 - near) * 1.2f), CarColors[c.Style]);
+            traffic.Add(ThingBatch.Car(c.Style), new(c.X, 0.03f, z), new(1, c.Stage == 0 ? -near * (1 - near) * 1.2f : near * (1 - near) * 1.2f), CarColors[c.Style]);
         }
     }
 
@@ -226,14 +237,14 @@ public partial class WorldView : Node3D
     {
         foreach (var v in sim.Vehicles)
         {
-            var m = v.Kind switch { VehicleKind.FuelTruck => Models.FuelTruck, VehicleKind.BagCart => Models.BagCart, _ => Models.Tug };
+            var m = v.Kind switch { VehicleKind.FuelTruck => "fuel_truck", VehicleKind.BagCart => "bag_cart", _ => "tug" };
             var pos = v.Pos; var face = v.Face;
             if (v.Job == Job.Push && v.Flight is { Phase: FlightPhase.Pushback } f && sim.Planes.Find(p => p.Flight == f) is { } pushed)
             {   // the tug stays on the nose while it pushes
                 var ahead = new System.Numerics.Vector2(MathF.Cos(pushed.Heading), MathF.Sin(pushed.Heading));
-                pos = pushed.Pos + ahead * (PlaneView.NoseAhead(pushed) + 1.2f); face = -ahead; v.Pos = pos; v.Face = face;
+                pos = pushed.Pos + ahead * (PlaneView.NoseAhead(pushed) + 1.6f); face = -ahead; v.Pos = pos; v.Face = face;
             }
-            m.Stamp(moving, movingGlow, new(pos.X, 0.03f, pos.Y), new(face.X, face.Y));
+            traffic.Add(m, new(pos.X, 0.03f, pos.Y), new(face.X, face.Y));
             for (int i = 0; i < Math.Min(8, (v.Bags + 5) / 6); i++)
             {   // a few cases on the trailer show how full it is
                 var side = new Vector2(-face.Y, face.X); var at = new Vector2(pos.X, pos.Y) - new Vector2(face.X, face.Y) * (0.4f + (i % 4 - 1.5f) * 0.6f) + side * (i / 4 * 0.7f - 0.35f);
@@ -244,7 +255,7 @@ public partial class WorldView : Node3D
             if (f.Phase == FlightPhase.AtStand && !f.DoorsClosed)
             {   // stairs reach the door sill; small planes carry their own step
                 var d = Airfield.PlaneDoor(f.Plan.Stand); var door = PlaneFacts.Of(f.Plan.Type.Shape).Door; float k = door.Y / 3.2f;
-                if (k > 0.35f) Models.Stairs.Stamp(moving, movingGlow, new(Layout.StandX(f.Plan.Stand) - door.X + 1.25f * k, 0, d.Y), new(-1, 0), null, k);
+                if (k > 0.35f) traffic.Add("stairs", new(Layout.StandX(f.Plan.Stand) - door.X + 1.25f * k, 0, d.Y), new(-1, 0), null, k);
             }
     }
 
