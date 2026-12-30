@@ -8,7 +8,7 @@ namespace AirportGame;
 /// <summary>
 /// Entry point and title menu. For testing without hands, start with arguments after "--":
 /// --play [campaign|sandbox|starter|thoughtful|openbox|empty|saved], --days 5 (automatic player first), --load slot, --menu new|load|practice,
-/// --fire engine|spill, --until 06:15, --shot file.png, --view x,z,yaw,pitch,dist,
+/// --menu new --name Tylero fills in the name and --titles opens the title list, --fire engine|spill, --until 06:15, --shot file.png, --view x,z,yaw,pitch,dist,
 /// --overlay crowding, --why SP210, --panel flights|offers|airlines|grants|money|airport|review, --crowdtest [seconds per step].
 /// </summary>
 public partial class Main : Node
@@ -24,7 +24,7 @@ public partial class Main : Node
         if (Args.ContainsKey("crowdtest")) Show(new CrowdTest(this));
         else if (Args.TryGetValue("play", out var preset) && preset is "campaign" or "sandbox")
         {
-            var c = preset == "campaign" ? AirportSim.Career.New("Port Merrow Regional", "PMR", AirportSim.GameMode.Campaign) : AirportSim.Career.New("Port Merrow Regional", "PMR", AirportSim.GameMode.Sandbox, new(true, true, true), 2);
+            var c = preset == "campaign" ? AirportSim.Career.New("Port Merrow", "PMR", AirportSim.GameMode.Campaign) : AirportSim.Career.New("Port Merrow", "PMR", AirportSim.GameMode.Sandbox, new(true, true, true), 2);
             Show(new GameScreen(this, c, "test-" + preset));
         }
         else if (Args.TryGetValue("load", out var slot)) Load(slot);
@@ -122,9 +122,12 @@ public partial class Main : Node
             col.AddChild(Ui.Text(label, 15, Ui.Soft));
             var e = new LineEdit { PlaceholderText = hint, MaxLength = max, CustomMinimumSize = new(560, 42) }; col.AddChild(e); return e;
         }
-        var name = Field("Name", "For example, Port Merrow Regional", 40); var code = Field("Code", "Three letters", 3);
+        var name = Field("Name", "For example, Port Merrow", 40);
+        col.AddChild(Ui.Text("Title after the name (you can change it later)", 15, Ui.Soft)); var titles = new HBoxContainer(); col.AddChild(titles);
+        var full = Ui.Text("", 19, Ui.Gold, true); full.CustomMinimumSize = new(560, 0); col.AddChild(full);
+        string title = "", usual = "municipal"; bool own = false;
+        var code = Field("Code", "Three letters", 3);
         bool typed = false; code.TextChanged += t => { typed = t.Length > 0; int at = code.CaretColumn; code.Text = t.ToUpperInvariant(); code.CaretColumn = at; };
-        name.TextChanged += t => { if (!typed) code.Text = AirportSim.Career.SuggestCode(t); };
         col.AddChild(Ui.Text("Mode", 15, Ui.Soft));
         var modes = new HBoxContainer(); col.AddChild(modes);
         var options = new VBoxContainer(); var campaign = Ui.Button("Campaign", () => { }, true); var sandbox = Ui.Button("Sandbox", () => { }, true);
@@ -132,10 +135,26 @@ public partial class Main : Node
         var about = Ui.Text("", 15, Ui.Soft, true); about.CustomMinimumSize = new(560, 0); col.AddChild(about); col.AddChild(options);
         CheckBox Tick(string text, bool on) { var c = new CheckBox { Text = text, ButtonPressed = on, FocusMode = Control.FocusModeEnum.None }; options.AddChild(c); return c; }
         var free = Tick("Unlimited money", true); var regional = Tick("Start as a regional airport, with a small airline terminal", true); var keen = Tick("Every airline already trusts you", true); var fires = Tick("Fires and fuel spills can happen", true);
+        int Stage() => sandbox.ButtonPressed && regional.ButtonPressed ? 2 : 1;
+        // Follows the usual title for the start chosen, until the player picks one. A title typed in the name wins over the usual one.
+        void ShowTitle()
+        {
+            usual = AirportSim.AirportTitle.Starting(Stage());
+            if (own && title.Length > 0 && !AirportSim.Career.Unlocked(AirportSim.AirportTitle.All.First(t => t.Id == title), Stage())) own = false;
+            if (!own) title = AirportSim.AirportTitle.IsTyped(name.Text) ? "" : usual;
+            foreach (var old in titles.GetChildren()) { titles.RemoveChild(old); old.QueueFree(); }
+            var list = TitlePicker.Make(title, t => AirportSim.Career.Unlocked(t, Stage()), id => { own = true; title = id; ShowTitle(); });
+            list.CustomMinimumSize = new(560, 40); titles.AddChild(list);
+            bool empty = name.Text.Trim().Length == 0;
+            full.Text = AirportSim.AirportTitle.Full(empty ? "Your Name" : name.Text, title); full.Modulate = new(1, 1, 1, empty ? 0.5f : 1);
+        }
+        name.TextChanged += t => { if (!typed) code.Text = AirportSim.Career.SuggestCode(t); ShowTitle(); };
+        regional.Pressed += ShowTitle;
         void Pick(bool sand)
         {
             campaign.SetPressedNoSignal(!sand); sandbox.SetPressedNoSignal(sand); options.Visible = sand;
             about.Text = sand ? "Build what you like. Choose what to switch on." : "Start with two parking stands and a small office. Win over the local pilots, then open to airlines.";
+            ShowTitle();
         }
         campaign.Pressed += () => Pick(false); sandbox.Pressed += () => Pick(true); Pick(false);
         var problem = Ui.Text("", 15, Ui.Bad); col.AddChild(problem);
@@ -144,11 +163,28 @@ public partial class Main : Node
             if (AirportSim.Career.CheckName(name.Text, code.Text) is { } why) { problem.Text = why; return; }
             bool sand = sandbox.ButtonPressed;
             var c = AirportSim.Career.New(name.Text, code.Text, sand ? AirportSim.GameMode.Sandbox : AirportSim.GameMode.Campaign,
-                sand ? new(free.ButtonPressed, fires.ButtonPressed, keen.ButtonPressed) : null, sand && regional.ButtonPressed ? 2 : 1, 1 + (int)(GD.Randi() % 100000));
+                sand ? new(free.ButtonPressed, fires.ButtonPressed, keen.ButtonPressed) : null, Stage(), 1 + (int)(GD.Randi() % 100000), title);
             var g = new GameScreen(this, c, Saves.NewSlot(c.Code)); Show(g); g.Save();
         });
         Item(col, "Back", "", ShowMenu);
+        if (Args.TryGetValue("name", out var given)) { name.Text = given; code.Text = AirportSim.Career.SuggestCode(given); ShowTitle(); }
+        if (Args.ContainsKey("titles")) titles.GetChild<OptionButton>(0).CallDeferred(OptionButton.MethodName.ShowPopup);
         name.GrabFocus();
+    }
+}
+
+/// <summary>The list of airport titles. Locked ones are grey and say what unlocks them.</summary>
+public static class TitlePicker
+{
+    public static OptionButton Make(string chosen, Func<AirportSim.AirportTitle, bool> unlocked, Action<string> pick)
+    {
+        var b = new OptionButton { FocusMode = Control.FocusModeEnum.None, CustomMinimumSize = new(390, 0) }; var ids = new List<string>();
+        void Add(string id, string text, bool off = false) { b.AddItem(text); b.SetItemDisabled(ids.Count, off); ids.Add(id); }
+        if (chosen.Length == 0) Add("", "As typed");
+        foreach (var t in AirportSim.AirportTitle.All) { bool open = unlocked(t); Add(t.Id, open ? t.Text : $"{t.Text} (unlocks {t.Hint})", !open); }
+        b.Select(Math.Max(0, ids.IndexOf(chosen)));
+        b.ItemSelected += i => Callable.From(() => pick(ids[(int)i])).CallDeferred();
+        return b;
     }
 }
 
@@ -190,7 +226,7 @@ public static class Saves
             try
             {
                 using var d = System.Text.Json.JsonDocument.Parse(Get($"{Folder}/{file}")); var c = d.RootElement.GetProperty("Career");
-                list.Add(new(file[..^5], c.GetProperty("Name").GetString()!, c.GetProperty("Code").GetString()!, c.GetProperty("Day").GetInt32(),
+                list.Add(new(file[..^5], AirportSim.AirportTitle.Full(c.GetProperty("Name").GetString()!, c.TryGetProperty("Title", out var title) ? title.GetString()! : ""), c.GetProperty("Code").GetString()!, c.GetProperty("Day").GetInt32(),
                     c.GetProperty("Mode").GetString()!.ToLowerInvariant(), FileAccess.GetModifiedTime($"{Folder}/{file}")));
             }
             catch (Exception e) { GD.PrintErr($"{file}: {e.Message}"); }
@@ -234,7 +270,7 @@ public static class Ui
         t.SetStylebox("normal", "LineEdit", Box("0e171f", 1, 10)); t.SetStylebox("focus", "LineEdit", Box("1c2f3f", 1, 10)); t.SetFontSize("font_size", "LineEdit", 18);
         foreach (var st in new[] { "normal", "hover", "pressed", "disabled" }) t.SetStylebox(st, "OptionButton", t.GetStylebox(st == "pressed" ? "hover" : st, "Button"));
         t.SetStylebox("focus", "OptionButton", new StyleBoxEmpty()); t.SetStylebox("panel", "PopupMenu", Box("16222d", 0.98f)); t.SetStylebox("hover", "PopupMenu", Box("34506a", 1, 4, 4));
-        t.SetColor("font_color", "Button", White); t.SetColor("font_color", "Label", White); t.SetColor("font_disabled_color", "Button", new("5c6b76"));
+        t.SetColor("font_color", "Button", White); t.SetColor("font_color", "Label", White); t.SetColor("font_disabled_color", "Button", new("5c6b76")); t.SetColor("font_disabled_color", "PopupMenu", new("8d9ba6"));
         t.SetStylebox("panel", "TooltipPanel", Box("0b1218", 0.97f)); t.SetColor("font_color", "TooltipLabel", White);
         t.SetStylebox("background", "ProgressBar", Box("0e171f", 1, 2, 4)); t.SetStylebox("fill", "ProgressBar", Box("4f9d7a", 1, 2, 4));
         return t;

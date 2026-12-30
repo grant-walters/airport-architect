@@ -68,6 +68,10 @@ public sealed class Career
 {
     public string Name { get; init; } = "New airport";
     public string Code { get; init; } = "NEW";
+    /// <summary>Id of the chosen <see cref="AirportTitle"/>. Empty keeps the name as typed, as in older saves.</summary>
+    public string Title { get; set; } = "";
+    [System.Text.Json.Serialization.JsonIgnore] public string FullName => AirportTitle.Full(Name, Title);
+    public bool JetLanded { get; set; }
     public GameMode Mode { get; init; }
     public Rules Rules { get; init; } = new();
     public int Seed { get; init; } = 1;
@@ -96,9 +100,9 @@ public sealed class Career
 
     // ---- Starting ----
 
-    public static Career New(string name, string code, GameMode mode, Rules? rules = null, int stage = 1, int seed = 1)
+    public static Career New(string name, string code, GameMode mode, Rules? rules = null, int stage = 1, int seed = 1, string? title = null)
     {
-        var c = new Career { Name = name.Trim(), Code = code.Trim().ToUpperInvariant(), Mode = mode, Rules = rules ?? new(), Seed = seed, Stage = stage };
+        var c = new Career { Name = name.Trim(), Code = code.Trim().ToUpperInvariant(), Title = title ?? (AirportTitle.IsTyped(name) ? "" : AirportTitle.Starting(stage)), Mode = mode, Rules = rules ?? new(), Seed = seed, Stage = stage };
         c.Layout = stage == 1 ? Presets.Office() : Presets.SmallTerminal();
         c.Funds = c.Layout.TotalCost() + (stage == 1 ? CareerTuning.StartingMoney : CareerTuning.StartingMoneyRegional);
         foreach (var a in Airline.All.Values) c.Trust[a.Id] = c.Rules.KeenAirlines ? MathF.Max(70, a.Trust) : a.Trust;
@@ -106,6 +110,13 @@ public sealed class Career
         c.NewOffers();
         return c;
     }
+
+    public bool Unlocked(AirportTitle t) => Unlocked(t, Stage, JetLanded);
+    /// <summary>Customs doesn't exist yet, so nothing unlocks what needs it.</summary>
+    public static bool Unlocked(AirportTitle t, int stage, bool jetLanded = false) => t.Unlock switch
+    {
+        TitleUnlock.Always => true, TitleUnlock.PrivateJet => jetLanded, TitleUnlock.Airlines => stage >= 2, _ => false,
+    };
 
     /// <summary>Null if fine, or what is wrong with it.</summary>
     public static string? CheckName(string name, string code)
@@ -429,6 +440,12 @@ public sealed class Career
             var why = new List<string>();
             if (late > 0) why.Add($"{late} late"); if (missed > 0) why.Add($"{missed} passenger{(missed == 1 ? "" : "s")} left behind"); if (bags > 0) why.Add($"{bags} bag{(bags == 1 ? "" : "s")} lost");
             report.Trust.Add(new(a.Id, before, Trust[a.Id], why.Count == 0 ? "everything left on time" : string.Join(", ", why)));
+        }
+
+        if (!JetLanded && sim.Flights.Any(f => f.Plan.Type.Jet && f.Phase > FlightPhase.Landing))
+        {
+            JetLanded = true;
+            foreach (var t in AirportTitle.All.Where(t => t.Unlock == TitleUnlock.PrivateJet)) report.News.Add($"Your first private jet landed. You can now call the airport {AirportTitle.Full(Name, t.Id)}. Change the title in Airport.");
         }
 
         var ended = new List<(string Name, string City)>();

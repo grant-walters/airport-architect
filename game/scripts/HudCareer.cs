@@ -39,7 +39,7 @@ public partial class Hud
 
     void Welcome()
     {
-        Title($"Welcome to {C.Name}");
+        Title($"Welcome to {C.FullName}");
         string[] lines = C.Stage == 1
             ? ["You have two parking stands, a short runway and an office with two gates. The first customers are local pilots with small planes.",
                "1. Open Offers and accept some flights. Each one flies every day until its contract ends.",
@@ -189,7 +189,9 @@ public partial class Hud
 
     void AirportPage()
     {
-        Title($"{C.Name} ({C.Code})", $"{C.StageName}, day {C.Day}. {C.FlightsHandled:N0} flights handled.");
+        Title($"{C.FullName} ({C.Code})", $"{C.StageName}, day {C.Day}. {C.FlightsHandled:N0} flights handled.");
+        var titled = new HBoxContainer(); window.AddChild(titled); titled.AddChild(Cell("Title after the name", 190));
+        titled.AddChild(TitlePicker.Make(C.Title, C.Unlocked, id => { g.Retitle(id); Again(Window.Airport); }));
         var need = C.NextStage();
         if (need.Count > 0)
         {
@@ -199,7 +201,7 @@ public partial class Hud
                 var row = new HBoxContainer(); window.AddChild(row);
                 row.AddChild(Cell(r.Done ? "Done" : "To do", 58, r.Done ? Ui.Good : Ui.Gold)); row.AddChild(Cell(r.Text, 400)); var d = Ui.Text(r.Detail, 15, Ui.Soft, true); d.CustomMinimumSize = new(330, 0); row.AddChild(d);
             }
-            window.AddChild(Small("Ask for the inspection and open to airlines", () => Do(() => { var why = C.Advance(); if (why is null) { g.ForgetUndo(); g.Say("You passed. Welcome to regional flying. Airlines are calling."); } return why; }), "", need.Exists(r => !r.Done) || g.Running));
+            window.AddChild(Small("Ask for the inspection and open to airlines", () => Do(() => { var why = C.Advance(); if (why is null) { g.ForgetUndo(); g.Say("You passed. Welcome to regional flying. Airlines are calling. You can now use the title Regional Airport."); } return why; }), "", need.Exists(r => !r.Done) || g.Running));
         }
         foreach (var r in C.Ambitions())
         {

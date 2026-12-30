@@ -21,6 +21,7 @@ Time moves in steps of 0.1 seconds. At 4× speed the game runs more steps, not l
 | `Emergencies.cs` | Engine fires, fuel spills, fire trucks and response times |
 | `Career.cs` | Everything between days: money, loans, offers, contracts, trust, grants, stages |
 | `data/grants.json` | The grants and what each one asks for |
+| `AirportTitle.cs`, `data/titles.json` | What can follow the airport's name, and what unlocks each title |
 | `AutoPlayer.cs` | Plays the campaign by itself, for tests and balancing |
 | `SaveFile.cs` | Saves and loads |
 | `Comfort.cs` | Noise, dirt, mood and cleaners |
