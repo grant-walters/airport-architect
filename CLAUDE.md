@@ -20,6 +20,8 @@ dotnet test tests -c Release
 dotnet run --project tools/SimRunner -c Release -- starter 1 -v     # also: thoughtful, openbox
 dotnet build game
 dotnet run --project tools/SimRunner -c Release -- campaign 1 14      # seed, days; an automatic beginner plays
+dotnet run --project tools/SimRunner -c Release -- fingerprint        # for speed work: every line must match before and after
+dotnet run --project tools/SimRunner -c Release -- bench              # where the time goes
 godot --path game -- --play starter --until 06:50 --shot out.png
 ```
 Run the tests after changing `sim/`. Look at a screenshot after changing `game/`.

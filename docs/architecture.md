@@ -33,6 +33,8 @@ Each destination has one shared route map, which stores the distance and the nex
 
 The crowd reads positions from one set of arrays and writes to another. That lets every core work at once without locks and without changing the result.
 
+Speed must never change a result. `docs/performance.md` lists the shortcuts, what they save and how to check them.
+
 ### A career
 
 `Career` owns the airport between days. Each morning it turns its contracts into a flight plan, a `Simulation` runs the day, and `FinishDay` pays the results, moves trust and brings new offers. Money is what the airport has earned minus what the current layout cost, so building, undo and refunds need no bookkeeping.
