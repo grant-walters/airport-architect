@@ -76,9 +76,11 @@ The first two campaign stages, built after the prototype. Every number here is a
 | Becoming regional | Trust from the pilots, 20 flights handled, a long runway, fire trucks that reach the runway in time, a secure terminal and an inspection fee |
 | Offers | Each names a plane, city, time, fee, length and on-time target. The player may ask for one change: more money, another time or a longer contract. Asking for money can end the talks |
 | Contracts | Fly every day at the same time and renew themselves if enough flights left on time |
+| Time | The clock always runs, with a pause and speeds up to 10×. Two faster ones, 30× and 100×, are offered only while nobody is there, and drop back when something happens. No hours are skipped |
+| Building | Everything can be planned while paused, shown in blue, and gets built once the clock runs |
 | Trust | Each airline has its own. Late planes, lost bags and passengers left behind cost it. Reputation is the average, and the biggest airline waits for a good one |
-| Money | Fees per passenger, landing, fuel, parking and food, against staff, upkeep, delays and loan interest. Buildings sell for their full price |
-| Grants | Paid goals. The reward comes at the end of the day, and selling what a grant paid for means paying it back |
+| Money | Fees per passenger, landing, fuel, parking and food, paid as each flight leaves, against staff, upkeep, delays and loan interest. Buildings sell for their full price |
+| Grants | Paid goals. The reward comes as soon as the goal is met, and selling what a grant paid for means paying it back |
 | Airport title | The player picks what follows the name from a list and can change it at any time. Municipal and Field are there from the start. Executive unlocks when the first private jet lands, Regional when the airport opens to airlines, and International once customs exists, which it does not yet. A title is only a name and changes nothing else |
 | Going broke | After three days in debt the city steps in once, for a share of later income. The second time, the airport closes |
 | Emergencies | At most one a day, only once airlines fly: an engine fire on the runway or a fuel spill at a stand. The runway or stand stays shut until trucks deal with it |

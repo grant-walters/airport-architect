@@ -88,8 +88,8 @@ public partial class Hud
         foreach (var c in C.Contracts.OrderBy(c => c.Departs).ToList())
         {
             var f = c.Plan; var row = new HBoxContainer(); box.AddChild(row);
-            row.AddChild(Cell(f.Code, 62, Paint(f.Owner))); row.AddChild(Cell(f.City, 110)); row.AddChild(Cell($"{f.Type.Name}, {f.Seats}", 160, Ui.Soft));
-            row.AddChild(Small("−", () => Do(() => C.Move(c, -5) ?? Replanned(c)), "5 minutes earlier", fixedNow)); row.AddChild(Cell($"lands {Planner.Clock(f.Arrives)}, leaves {Planner.Clock(c.Departs)}", 165)); row.AddChild(Small("+", () => Do(() => C.Move(c, 5) ?? Replanned(c)), "5 minutes later", fixedNow));
+            row.AddChild(Cell(f.Code, 62, Paint(f.Owner))); row.AddChild(Cell(f.City, 105)); row.AddChild(Cell($"{f.Type.Name}, {f.Seats}", 140, Ui.Soft));
+            row.AddChild(Small("−", () => Do(() => C.Move(c, -5) ?? Replanned(c)), "5 minutes earlier", fixedNow)); row.AddChild(Cell($"lands {Planner.Clock(f.Arrives)}, leaves {Planner.Clock(c.Departs)}", 192)); row.AddChild(Small("+", () => Do(() => C.Move(c, 5) ?? Replanned(c)), "5 minutes later", fixedNow));
             row.AddChild(Small($"Stand {c.Stand + 1}", () => Do(() =>
             {
                 string? why = null;
@@ -120,8 +120,8 @@ public partial class Hud
         {
             var card = new VBoxContainer(); box.AddChild(card);
             var row = new HBoxContainer(); card.AddChild(row);
-            row.AddChild(Cell(o.Owner.Name, 140, Paint(o.Owner))); row.AddChild(Cell($"to {o.City}", 140)); row.AddChild(Cell($"{o.Type.Name}, {o.Type.Seats} seats", 200, Ui.Soft));
-            row.AddChild(Cell($"lands {Planner.Clock(o.Arrives)}, leaves {Planner.Clock(o.Departs)}", 165));
+            row.AddChild(Cell(o.Owner.Name, 140, Paint(o.Owner))); row.AddChild(Cell($"to {o.City}", 140)); row.AddChild(Cell($"{o.Type.Name}, {o.Type.Seats} seats", 180, Ui.Soft));
+            row.AddChild(Cell($"lands {Planner.Clock(o.Arrives)}, leaves {Planner.Clock(o.Departs)}", 192));
             row.AddChild(Cell($"${o.Fee * o.Type.Seats + o.Type.LandingFee + o.Type.FuelProfit:N0} when full", 130, Ui.Good)); row.AddChild(Cell($"{o.Days} days", 65, Ui.Soft)); row.AddChild(Cell($"wants {o.OnTimeTarget:P0} on time", 145, Ui.Soft));
             var act = new HBoxContainer(); card.AddChild(act);
             string? no = C.CantAccept(o);
@@ -205,7 +205,7 @@ public partial class Hud
         void Line(VBoxContainer v, string name, string sum, Color? c = null) { var h = new HBoxContainer(); v.AddChild(h); h.AddChild(Cell(name, 230, c ?? Ui.Soft)); h.AddChild(Cell(sum, 95, c)); }
         var l = g.Layout; var a = Column($"Upkeep, {Ui.Money(l.TotalCost() * CareerTuning.UpkeepShare)} a day");
         foreach (var (name, cost) in l.Costs().Where(x => x.Cost > 0).OrderByDescending(x => x.Cost)) Line(a, name, Ui.Money(cost * CareerTuning.UpkeepShare));
-        var note = Ui.Text($"Repairs, power and cleaning supplies: {CareerTuning.UpkeepShare:P1} a day of what each thing cost.", 14, Ui.Soft, true); note.CustomMinimumSize = new(330, 0); a.AddChild(note);
+        var note = Ui.Text($"Repairs, power and cleaning supplies: {CareerTuning.UpkeepShare * 100:F1}% a day of what each thing cost.", 14, Ui.Soft, true); note.CustomMinimumSize = new(330, 0); a.AddChild(note);
         var b = Column($"Staff, {Ui.Money(l.WagesPerHour())} an hour");
         foreach (var (name, count, sum) in l.Wages().Where(x => x.PerHour > 0).OrderByDescending(x => x.PerHour)) Line(b, $"{name}, {count}", Ui.Money(sum));
         if (g.Sim is { } s) Line(b, "Paid so far today", Ui.Money(s.Totals().Wages), Ui.White);
@@ -252,8 +252,8 @@ public partial class Hud
             foreach (var l in y.Lines.Take(5)) { var line = l; window.AddChild(Ui.LinkText($"{Ui.Money(l.Cost)}   {l.Text}", Ui.White, l.At is null ? null : () => { CloseWindows(); Fly(line.At)?.Invoke(); }, 700)); }
             CareerResults(d);
         }
-        if (C.History.Count > 0) { Heading(window, "Earlier days"); window.AddChild(Ui.Text(string.Join("\n", C.History.TakeLast(6).Reverse().Select(h => $"Day {h.Day}: grade {h.Grade}, {Ui.Money(h.Result)}, {h.OnTime} of {h.Flights} flights on time, {h.Missed} missed a flight")), 15, Ui.Soft)); }
-        else window.AddChild(Ui.Text("The first full report comes at midnight.", 15, Ui.Soft));
+        if (C.History.Count > 1) { Heading(window, "Earlier days"); window.AddChild(Ui.Text(string.Join("\n", C.History.SkipLast(1).TakeLast(3).Reverse().Select(h => $"Day {h.Day}: grade {h.Grade}, {Ui.Money(h.Result)}, {h.OnTime} of {h.Flights} flights on time, {h.Missed} missed a flight")), 15, Ui.Soft)); }
+        if (C.History.Count == 0) window.AddChild(Ui.Text("The first full report comes at midnight.", 15, Ui.Soft));
     }
 
     void CareerResults(DayReport d)

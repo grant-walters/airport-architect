@@ -94,10 +94,10 @@ public partial class Hud : CanvasLayer
 
     // ---- The build menu ----
 
-    void OpenCategory(string name)
+    public void OpenCategory(string name)
     {
         category = name; Ui.Clear(items); tools.RemoveRange(always, tools.Count - always); counts.Clear();
-        items.Visible = name.Length > 0; bottom.ResetSize(); if (name.Length == 0) return;
+        items.Visible = name.Length > 0; Callable.From(() => { bottom.OffsetTop = bottom.OffsetBottom = -8; bottom.OffsetLeft = 8; bottom.OffsetRight = -8; }).CallDeferred(); if (name.Length == 0) return;
         void Pick(string label, string price, string tip, Tool t, Kind k = default) { var b = Ui.Button($"{label}  {price}", () => g.PickTool(t, k), true); b.TooltipText = tip; items.AddChild(b); tools.Add((b, t, k)); }
         void Things(params Kind[] kinds)
         {
@@ -188,7 +188,7 @@ public partial class Hud : CanvasLayer
         foreach (var (b, t, k) in tools) b.SetPressedNoSignal(g.Tool == t && (t != Tool.Object || g.Kind == k));
         if (view.Selected != (int)g.World.Mode) view.Selected = (int)g.World.Mode;
         undo.Disabled = !g.CanUndo; redo.Disabled = !g.CanRedo;
-        message.Text = Time.GetTicksMsec() / 1000.0 < g.MessageUntil ? g.Message : "";
+        message.Text = Time.GetTicksMsec() / 1000.0 < g.MessageUntil ? g.Message : g.Work.WaitingForRunway ? "Building waits until no plane is moving" : g.Work.Any ? "Planned. It gets built when you unpause" : "";
         pay.Text = Time.GetTicksMsec() / 1000.0 < g.PayUntil ? g.Pay : "";
         hintBox.Visible = g.Hint.Length > 0 && open == Window.None;
         if (hintBox.Visible)
@@ -201,8 +201,7 @@ public partial class Hud : CanvasLayer
         string money = g.Career is { Rules.FreeMoney: true } ? "Unlimited money" : g.Career is not null ? Ui.Money(g.Budget) : $"{Ui.Money(g.Budget)} " + (sim is null ? "left to build" : "left");
         if (g.Career is { } cr) money = $"{cr.Code}   ·   {money}" + (sim is null ? $"   ·   reputation {cr.Reputation:F0}" : "");
         stats.Text = sim is null ? $"{money}   ·   {g.Plan.Count} flights planned"
-            : $"{money}   ·   {sim.PeopleInside:N0} people   ·   {sim.Flights.Count(f => f.PushedAt >= 0)} of {sim.Flights.Count(f => !f.Dropped)} departed, {sim.Flights.Count(f => f.OnTime)} on time   ·   {sim.TotalMissed} missed"
-                + (g.Work.WaitingForRunway ? "   ·   runway work waits for a gap" : g.Work.Any ? "   ·   PLANNED, builds when you unpause" : "");
+            : $"{money}   ·   {sim.PeopleInside:N0} people   ·   {sim.Flights.Count(f => f.PushedAt >= 0)} of {sim.Flights.Count(f => !f.Dropped)} departed, {sim.Flights.Count(f => f.OnTime)} on time   ·   {sim.TotalMissed} missed";
         if (open is Window.Flights or Window.Offers && sim is not null) nowLine?.Invoke(sim.Minute);
         timer -= delta;
         if (timer <= 0) { timer = 0.4; Refresh(false); }
@@ -277,7 +276,7 @@ public partial class Hud : CanvasLayer
             bool bad = f.PushedAt < 0 ? late > 1 : !f.OnTime;
             string times = f.Phase == FlightPhase.Expected ? $"lands {Planner.Clock(f.Plan.Arrives)}, leaves {Planner.Clock(f.Plan.Departs)}" : f.PushedAt < 0 ? $"leaves {Planner.Clock(f.Plan.Departs)}" : "gone";
             string state = f.PushedAt < 0 && late > 1 && f.Blocker is { } b ? $"{Math.Round(late)} min late: {Simulation.CauseName(b)}" : sim.Status(f);
-            rows.Add(new($"{f.Plan.Code}  stand {f.Plan.Stand + 1}  {times}" + (f.Phase == FlightPhase.Expected ? "" : $"\n{state}"), bad ? Ui.Bad : f.Phase == FlightPhase.Expected ? Ui.Soft : Ui.White, Fly(Airfield.Stand(f.Plan.Stand), f.Index)));
+            rows.Add(new($"{f.Plan.Code}  stand {f.Plan.Stand + 1}  " + (f.Phase == FlightPhase.Expected ? $"\n{times}" : $"{times}\n{state}"), bad ? Ui.Bad : f.Phase == FlightPhase.Expected ? Ui.Soft : Ui.White, Fly(Airfield.Stand(f.Plan.Stand), f.Index)));
         }
         return rows;
     }
@@ -337,7 +336,7 @@ public partial class Hud : CanvasLayer
                 rows.Add(new(gr.Name + (gr.Target > 1 ? $"  {MathF.Min(p, gr.Target):F0} of {gr.Target:F0}" : ""), Ui.White, null, 15, Mathf.Clamp(p / gr.Target, 0, 1)));
                 rows.Add(new($"{gr.Text} Pays ${gr.Reward:N0}.", Ui.Soft));
             }
-            if (c.ActiveGrants.Count == 0) rows.Add(new("No grants taken. Each one is a goal that pays.", Ui.Soft, () => ShowPanel("grants")));
+            if (c.ActiveGrants.Count == 0 && c.OpenGrants.Any()) rows.Add(new("No grants taken. Each one is a goal that pays.", Ui.Soft, () => ShowPanel("grants")));
             var need = c.NextStage();
             if (need.Count > 0) rows.Add(new($"To become a regional airport: {need.Count(x => x.Done)} of {need.Count} done", Ui.White, () => ShowPanel("airport")));
             foreach (var x in need.Where(x => !x.Done).Take(3)) rows.Add(new("•  " + x.Text, Ui.Soft));

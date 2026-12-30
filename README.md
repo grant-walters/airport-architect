@@ -2,13 +2,13 @@
 
 **This is an AI-created game.** The code, design documents, research and artwork choices were made by Claude, an AI made by Anthropic. A person sets the direction, makes the decisions and playtests.
 
-Airport Architect is a game about designing and running an airport. You draw the terminal, plan the flights and try to get every plane out on time. It takes inspiration from Prison Architect, Mini Metro, Captain of Industry and Planet Coaster.
+Airport Architect is a game about designing and running an airport. You draw the terminal, plan the flights and try to get every plane out on time. It takes inspiration from Prison Architect, Mini Metro, Captain of Industry, Planet Coaster and the Two Point series.
 
-![A small regional airport on its tenth day](docs/images/terminal.png)
+![A small regional airport on its fourteenth day](docs/images/terminal.png)
 
 ## Where it stands
 
-This is the **third playtest build**, the start of a campaign. It is early: expect plain shapes, rough edges and numbers that still need balancing. The name is a working title.
+This is the **fourth playtest build**, the start of a campaign. It is early: expect plain shapes, rough edges and numbers that still need balancing. The name is a working title.
 
 What you can do now:
 
@@ -16,6 +16,8 @@ What you can do now:
 - Accept, haggle over and schedule flight offers. Each contract flies every day, and airlines remember how you treated them
 - Earn fees, take grants, borrow from the bank and face the city if you run out of money
 - Draw a one-floor terminal: rooms, walls, doors, check-in, security, toilets, food, gates, baggage claim
+- Pause to plan and watch it get built when the clock runs again. Time never stops by itself, and every flight pays as it leaves
+- Move anything you have built, and put gates in any outside wall
 - Lengthen the runway, add stands and car parks, and place a fire station that has to reach the runway in time
 - Handle an engine fire or a fuel spill when one happens
 - Click any late plane and read why it is late, one cause at a time
@@ -24,7 +26,7 @@ What you can do now:
 
 What comes next is in the [roadmap](docs/roadmap.md). The full plan is in the [game design](docs/design.md).
 
-![A late plane explaining itself](docs/images/why-late.png)
+![A plane explaining what it is waiting for](docs/images/why-late.png)
 
 ![Fire trucks at an engine fire on the runway](docs/images/engine-fire.png)
 
@@ -52,7 +54,8 @@ Open `game/project.godot` in Godot and press F5. The game targets Windows and Li
 | WASD or right-drag | Move the camera |
 | Mouse wheel | Zoom, down to eye level |
 | Middle-drag, Q, E | Turn and tilt |
-| Space, 1, 2, 3, 4 | Pause, normal, 2×, 4×, 10× |
+| Space, 1 to 6 | Pause, then 1×, 2×, 4×, 10×, and 30× and 100× in quiet hours |
+| M | Move something you have built |
 | R | Turn an object before placing it |
 | X | Remove tool |
 | V | Low walls |

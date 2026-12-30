@@ -19,7 +19,9 @@ Time moves in steps of 0.1 seconds. At 4× speed the game runs more steps, not l
 | `Baggage.cs` | Belts, sorting and ground vehicles |
 | `Planes.cs` | Runway, taxiway, stands and the turnaround |
 | `Emergencies.cs` | Engine fires, fuel spills, fire trucks and response times |
-| `Career.cs` | Everything between days: money, loans, offers, contracts, trust, grants, stages |
+| `Outdoors.cs` | The walk between a gate and its plane, round the building |
+| `Construction.cs` | What the player has ordered but nobody has built yet |
+| `Career.cs` | Everything that lasts longer than a day: money, loans, offers, contracts, trust, grants, stages |
 | `data/grants.json` | The grants and what each one asks for |
 | `AirportTitle.cs`, `data/titles.json` | What can follow the airport's name, and what unlocks each title |
 | `AutoPlayer.cs` | Plays the campaign by itself, for tests and balancing |
@@ -37,11 +39,15 @@ Speed must never change a result. `docs/performance.md` lists the shortcuts, wha
 
 ### A career
 
-`Career` owns the airport between days. Each morning it turns its contracts into a flight plan, a `Simulation` runs the day, and `FinishDay` pays the results, moves trust and brings new offers. Money is what the airport has earned minus what the current layout cost, so building, undo and refunds need no bookkeeping.
+`Career` owns the airport. The clock never stops: a `Simulation` runs from midnight to midnight, and the next one starts at once. A day that is still busy at midnight runs on until its last flight has gone. `Settle` puts earnings in the bank as each flight leaves and pays grants as soon as they are met. `FinishDay` charges upkeep at midnight, moves trust and brings new offers.
 
-A save made in the middle of a day holds the layout from the morning and every edit since, with its time. Loading replays the day to the same moment. If a newer version of the game would play it differently, the day starts again from the morning instead.
+Flights can join or leave the running day until 20 minutes before they land. The practice mode and the tests use a shorter day that ends when the building is empty.
 
-Security, check-in and bag checks apply only when an airline flies that day or the building has a security lane. A private airfield lets people walk from the curb to the gate.
+There are two layouts: `Career.Layout` is what the player has ordered and pays for, and `Career.Built` is what stands. `Construction` turns one into the other when the clock runs. Money is what the airport has earned minus what the current layout cost, so building, undo and refunds need no bookkeeping.
+
+A save made in the middle of a day holds the layout and plan it started with, every change since with its time, and what is planned but not built. Loading replays the day to the same moment. If a newer version of the game would play it differently, the day starts again from the morning instead.
+
+Security is judged gate by gate. A gate behind a security lane can take airlines. A gate that people can reach from the curb can take only private planes. Check-in and bag checks apply only when an airline flies.
 
 ### Rules for changes
 

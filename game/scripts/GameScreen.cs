@@ -506,7 +506,7 @@ public partial class GameScreen : Node3D
         var a = Main.Args;
         if (a.TryGetValue("days", out var days) && Career is not null)
         {   // let the automatic player run the airport for a while first
-            for (int i = 0; i < int.Parse(days); i++) AutoPlayer.PlayDay(Career);
+            Career.Built = null; for (int i = 0; i < int.Parse(days); i++) AutoPlayer.PlayDay(Career);
             AutoPlayer.Prepare(Career); Plan = Career.Plan(); Layout = Career.Layout; Map = new SiteMap(Layout); Career.Built = null; BeginDay(0); Recheck(); World.Rebuild(Layout); hud.CloseWindows();
         }
         if (a.ContainsKey("tryui")) { await TryUi(); return; }
@@ -525,6 +525,15 @@ public partial class GameScreen : Node3D
         if (a.TryGetValue("why", out var code) && Sim is not null) SelectedFlight = Sim.Flights.First(f => f.Plan.Code == code).Index;
         if (a.TryGetValue("view", out var view)) { var v = view.Split(',').Select(float.Parse).ToArray(); Camera.Set(new(v[0], 0, v[1]), v[2], v[3], v[4]); }
         if (a.TryGetValue("select", out var kind)) SelectedObject = Layout.Objects.First(o => o.Kind == Enum.Parse<Kind>(kind, true)).Id;
+        if (a.TryGetValue("tool", out var use))
+        {   // for example --tool Gate,60,5 holds a gate over that tile, and --plan first plans a room and a fire station
+            if (a.ContainsKey("plan")) { Paused = true; Edit(l => { l.Room(68, 2, 84, 11); l.Place(Kind.Seats, 72, 6, 0, out _); l.FireStation = new(100, -121); l.FireTrucks = 1; return null; }, false); }
+            var at = use.Split(','); if (Enum.TryParse<Tool>(at[0], out var t)) PickTool(t); else PickTool(Tool.Object, Enum.Parse<Kind>(at[0]));
+            for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            var spot = Camera.Cam.UnprojectPosition(new(float.Parse(at[1]), 0, float.Parse(at[2]))) * GetViewport().GetScreenTransform().Scale;
+            Input.WarpMouse(spot); Input.ParseInputEvent(new InputEventMouseMotion { Position = spot, GlobalPosition = spot });
+        }
+        if (a.TryGetValue("category", out var cat)) hud.OpenCategory(cat);
         if (a.ContainsKey("nohud")) hud.Visible = false;
         if (a.TryGetValue("panel", out var panel)) { if (Sim is { Finished: true } && !Reviewed) for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); hud.ShowPanel(panel); }
         hud.Refresh(true);
@@ -543,6 +552,7 @@ public partial class GameScreen : Node3D
         Vector2 Button(string text) => hud.FindChildren("*", "Button", true, false).OfType<Button>().First(q => q.Text == text && q.IsVisibleInTree()).GetGlobalRect().GetCenter() * GetViewport().GetScreenTransform().Scale;
         async System.Threading.Tasks.Task Click(Vector2 p) => await Drag(p, p);
         RenderingServer.RenderLoopEnabled = false;  // nothing is saved here, and drawing is slow without a graphics card
+        GetViewport().Disable3D = true;
         int fails = 0;
         void Expect(bool ok, string what) { GD.Print((ok ? "ok    " : "FAIL  ") + what); if (!ok) fails++; }
         await Frames(5);
@@ -575,7 +585,7 @@ public partial class GameScreen : Node3D
             Expect(Report is not null && c.Day == 2 && Sim.Minute < 60 && !Paused, "midnight passes and day 2 begins by itself");
             await Click(Button("Results")); Expect(Named("Close").IsVisibleInTree(), "read the report"); await Click(Button("Close"));
             await Click(Button("Pause")); c.Funds += 200_000; Recheck();
-            await Click(Button("Airfield")); await Click(Starts("Fire station")); Camera.Set(new(100, 0, -121), 0, 50, 90); await Frames(3);
+            await Click(Starts("Fire station")); Camera.Set(new(100, 0, -121), 0, 50, 90); await Frames(3);
             await Click(OnScreen(100, -121)); Expect(Layout.FireStation is not null, "place a fire station between the runway and the taxiway");
             await Click(Button("Ready-made")); await Click(Starts("Small airline terminal")); Expect(Layout.Objects.Any(o => o.Kind == Kind.Security), "put up a ready-made terminal");
             var lane = Layout.Objects.First(o => o.Kind == Kind.Security); Camera.Set(new(lane.Center.X, 0, lane.Center.Y), 0, 60, 60); await Frames(3);
