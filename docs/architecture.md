@@ -65,7 +65,7 @@ Security, check-in and bag checks apply only when an airline flies that day or t
 | `Main.cs` | Title pages, starting and loading airports, save files |
 | `CrowdTest.cs` | The performance test on the title screen |
 
-People are one mesh with two levels of detail, animated on the graphics card.
+People are one mesh with two levels of detail. They are sent to the graphics card once a simulation step, and it animates them and fills in the frames between. `docs/performance.md` explains how.
 
 ### Measured performance
 

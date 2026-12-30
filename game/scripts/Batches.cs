@@ -80,15 +80,30 @@ public sealed class BoxModel
     }
 }
 
-/// <summary>Draws the crowd: a detailed figure close to the camera and a simple one far away.</summary>
+/// <summary>
+/// Draws the crowd: a detailed figure close to the camera and a simple one far away.
+///
+/// People are sent to the graphics card once a simulation step, ten times a second, each with where they
+/// were, where they are and how fast they walk. The card works out everything in between, so a frame with
+/// no new step costs almost nothing. People near the line between the two figures are sent as both, and the
+/// card shows the right one, so the camera can move a little without a new send too.
+/// </summary>
 public partial class PeopleView : Node3D
 {
+    /// <summary>Floats for each person: 12 for the transform, 4 for the color and 4 more for the shader.</summary>
+    const int Size = 20, Block = 512;
     MultiMeshInstance3D near = null!, far = null!;
+    ShaderMaterial nearLook = null!, farLook = null!;
     float[] nearData = [], farData = [];
-    readonly float[] phase;
+    /// <summary>Where each person's stride was when last sent, and how fast it goes on from there.</summary>
+    readonly float[] phase, stride;
     readonly int capacity;
+    Crowd? sent; long sentVersion; Vector3 sentCamera; float since;
+    /// <summary>How far, in meters, the camera can move before people have to be sent again.</summary>
+    const float Slack = 4;
     public int NearCount, FarCount;
     public float DetailDistance = 70;
+    /// <summary>How someone looks. May only change when the version given to Draw does.</summary>
     public Func<int, (Color shirt, bool sit, bool bag)> Look = i => (Palette[i % Palette.Length], false, i % 3 == 0);
 
     public static readonly Color[] Palette =
@@ -98,22 +113,23 @@ public partial class PeopleView : Node3D
     ];
 
     public PeopleView() : this(6000) { }
-    public PeopleView(int cap) { capacity = cap; phase = new float[cap]; }
+    public PeopleView(int cap) { capacity = cap; phase = new float[cap]; stride = new float[cap]; }
 
     public override void _Ready()
     {
-        var mat = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/person.gdshader") };
-        near = Make(Figure(false), mat); far = Make(Figure(true), mat);
-        nearData = new float[capacity * 20]; farData = new float[capacity * 20];
+        nearLook = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/person.gdshader") }; farLook = (ShaderMaterial)nearLook.Duplicate();
+        nearLook.SetShaderParameter("detailed", true); farLook.SetShaderParameter("detailed", false);
+        near = Make(Figure(false), nearLook); far = Make(Figure(true), farLook);
+        nearData = new float[capacity * Size]; farData = new float[capacity * Size];
         for (int i = 0; i < capacity; i++) phase[i] = i * 1.7f % 6.28f;
     }
 
-    MultiMeshInstance3D Make(Mesh mesh, Material mat)
+    MultiMeshInstance3D Make(Mesh mesh, Material look)
     {
-        mesh.SurfaceSetMaterial(0, mat);
+        mesh.SurfaceSetMaterial(0, look);
         var m = new MultiMeshInstance3D
         {
-            Multimesh = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, UseCustomData = true, Mesh = mesh, InstanceCount = capacity, VisibleInstanceCount = 0 },
+            Multimesh = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, UseCustomData = true, Mesh = mesh, InstanceCount = 0 },
             CustomAabb = new Aabb(new(-600, -5, -600), new(1500, 60, 1500)),
         };
         AddChild(m);
@@ -170,64 +186,88 @@ public partial class PeopleView : Node3D
 
     /// <param name="alpha">How far between the last two simulation steps to draw.</param>
     /// <param name="dt">Simulated seconds since the last frame, so legs keep pace with speed settings.</param>
-    public void Draw(Crowd c, float alpha, Vector3 camera, float dt)
+    /// <param name="version">Any number that changes with every step and every edit.</param>
+    public void Draw(Crowd c, float alpha, Vector3 camera, float dt, long version)
     {
-        int n = c.High, chunks = (n + 511) / 512;
+        bool news = c != sent || version != sentVersion;
+        if (news || camera.DistanceTo(sentCamera) > Slack)
+        {
+            // Legs carry on from where the last frame showed them, at the new pace.
+            float before = c == sent ? since : 0;
+            since = news ? 0 : dt; sent = c; sentVersion = version; sentCamera = camera;
+            Send(c, before, news ? dt : 0);
+        }
+        else since += dt;
+        foreach (var look in new[] { nearLook, farLook })
+        {
+            look.SetShaderParameter("back", 1 - alpha); look.SetShaderParameter("since", since);
+            look.SetShaderParameter("eye", camera); look.SetShaderParameter("detail_distance", DetailDistance);
+        }
+    }
+    int[] chunkNear = [], chunkFar = [];
+
+    void Send(Crowd c, float before, float dt)
+    {
+        int n = c.High, chunks = (capacity + Block - 1) / Block;
         if (chunkNear.Length < chunks) { chunkNear = new int[chunks]; chunkFar = new int[chunks]; }
-        float limit = DetailDistance * DetailDistance;
-        // First count each block so every core knows where to write.
+        float inner = MathF.Max(0, DetailDistance - Slack), outer = DetailDistance + Slack;
+        inner *= inner; outer *= outer;
+        float Away(int i) { float dx = c.X[i] - sentCamera.X, dz = c.Y[i] - sentCamera.Z; return dx * dx + dz * dz + sentCamera.Y * sentCamera.Y; }
+        // First count each block, so every core knows where to write.
         Parallel.For(0, chunks, k =>
         {
             int a = 0, b = 0;
-            for (int i = k * 512; i < Math.Min(n, k * 512 + 512); i++)
+            for (int i = k * Block; i < Math.Min(capacity, k * Block + Block); i++)
             {
-                if (c.Mode[i] == Move.None || c.Hidden[i]) continue;
-                if (Near(c, i, camera, limit)) a++; else b++;
+                phase[i] = (phase[i] + stride[i] * before) % Mathf.Tau;
+                if (i >= n || c.Mode[i] == Move.None || c.Hidden[i]) { stride[i] = 0; continue; }
+                stride[i] = c.Pace[i] * 4.2f;
+                phase[i] = (phase[i] + stride[i] * dt) % Mathf.Tau;
+                float away = Away(i);
+                if (away < outer) a++;
+                if (away >= inner) b++;
             }
             chunkNear[k] = a; chunkFar[k] = b;
         });
         int sa = 0, sb = 0;
         for (int k = 0; k < chunks; k++) { (chunkNear[k], sa) = (sa, sa + chunkNear[k]); (chunkFar[k], sb) = (sb, sb + chunkFar[k]); }
         NearCount = sa; FarCount = sb;
-        Parallel.For(0, chunks, k =>
+        Parallel.For(0, (n + Block - 1) / Block, k =>
         {
-            int a = chunkNear[k] * 20, b = chunkFar[k] * 20;
-            for (int i = k * 512; i < Math.Min(n, k * 512 + 512); i++)
+            int a = chunkNear[k] * Size, b = chunkFar[k] * Size;
+            for (int i = k * Block; i < Math.Min(n, k * Block + Block); i++)
             {
                 if (c.Mode[i] == Move.None || c.Hidden[i]) continue;
-                if (Near(c, i, camera, limit)) { Write(nearData, a, c, i, alpha, dt); a += 20; } else { Write(farData, b, c, i, alpha, dt); b += 20; }
+                float away = Away(i);
+                if (away < outer) { Write(nearData, a, c, i); a += Size; }
+                if (away >= inner) { Write(farData, b, c, i); b += Size; }
             }
         });
-        Send(near, nearData, sa); Send(far, farData, sb);
-    }
-    int[] chunkNear = [], chunkFar = [];
-
-    static bool Near(Crowd c, int i, Vector3 cam, float limit)
-    {
-        float dx = c.X[i] - cam.X, dz = c.Y[i] - cam.Z;
-        return dx * dx + dz * dz + cam.Y * cam.Y < limit;
+        Upload(near.Multimesh, nearData, sa); Upload(far.Multimesh, farData, sb);
     }
 
-    static void Send(MultiMeshInstance3D m, float[] data, int count)
+    /// <summary>The whole buffer has to be sent each time, so it is kept near the size of the crowd in it.</summary>
+    void Upload(MultiMesh m, float[] data, int count)
     {
-        m.Multimesh.VisibleInstanceCount = count;
-        if (count > 0) RenderingServer.MultimeshSetBuffer(m.Multimesh.GetRid(), data);
+        int room = m.InstanceCount;
+        if (count > room || room > 256 && count < room / 4) m.InstanceCount = room = Math.Min(capacity, Math.Max(256, count * 3 / 2));
+        m.VisibleInstanceCount = count;
+        if (count > 0) RenderingServer.MultimeshSetBuffer(m.GetRid(), data.AsSpan(0, room * Size));
     }
 
-    void Write(float[] d, int o, Crowd c, int i, float alpha, float dt)
+    void Write(float[] d, int o, Crowd c, int i)
     {
-        float x = c.PrevX[i] + (c.X[i] - c.PrevX[i]) * alpha, z = c.PrevY[i] + (c.Y[i] - c.PrevY[i]) * alpha;
         float fx = c.FaceX[i], fz = c.FaceY[i], l = MathF.Sqrt(fx * fx + fz * fz);
         if (l < 1e-3f) { fx = 0; fz = -1; l = 1; }
         float cos = -fz / l, sin = -fx / l;
         var (shirt, sit, bag) = Look(i);
-        float r = (i * 2654435761u % 1000) / 1000f, size = 0.92f + r * 0.14f;
-        phase[i] = (phase[i] + c.Pace[i] * dt * 4.2f) % Mathf.Tau;
-        d[o] = cos * size; d[o + 1] = 0; d[o + 2] = sin * size; d[o + 3] = x;
+        long variation = i * 2654435761u % 1000;
+        float size = 0.92f + variation / 1000f * 0.14f;
+        d[o] = cos * size; d[o + 1] = 0; d[o + 2] = sin * size; d[o + 3] = c.X[i];
         d[o + 4] = 0; d[o + 5] = size; d[o + 6] = 0; d[o + 7] = 0.03f;
-        d[o + 8] = -sin * size; d[o + 9] = 0; d[o + 10] = cos * size; d[o + 11] = z;
+        d[o + 8] = -sin * size; d[o + 9] = 0; d[o + 10] = cos * size; d[o + 11] = c.Y[i];
         shirt = shirt.SrgbToLinear();
-        d[o + 12] = shirt.R; d[o + 13] = shirt.G; d[o + 14] = shirt.B; d[o + 15] = 1;
-        d[o + 16] = phase[i]; d[o + 17] = MathF.Min(1, c.Pace[i] / 1.4f); d[o + 18] = r; d[o + 19] = (sit ? 1 : 0) + (bag ? 2 : 0);
+        d[o + 12] = shirt.R; d[o + 13] = shirt.G; d[o + 14] = shirt.B; d[o + 15] = variation + (sit ? 1000 : 0) + (bag ? 2000 : 0);
+        d[o + 16] = phase[i]; d[o + 17] = c.Pace[i]; d[o + 18] = c.PrevX[i] - c.X[i]; d[o + 19] = c.PrevY[i] - c.Y[i];
     }
 }

@@ -1,15 +1,23 @@
 shader_type spatial;
 // One mesh for every person. UV.x says which body part a vertex belongs to, UV.y how far it swings.
-// INSTANCE_CUSTOM: x = step phase, y = walking amount, z = personal variation, w = 0 standing, 1 sitting, +2 with a suitcase.
+// The game sends each person once a simulation step, and this fills in the frames between.
+// COLOR.rgb = shirt. COLOR.a = personal variation in thousandths, +1000 when sitting, +2000 with a suitcase.
+// INSTANCE_CUSTOM: x = step phase when sent, y = walking speed, zw = how far back they were a step ago.
+uniform float back = 0.0;    // 1 = show where they were a step ago, 0 = where they are now
+uniform float since = 0.0;   // simulated seconds since they were sent
+uniform bool detailed = false;           // which of the two figures this is
+uniform vec3 eye = vec3(0.0);
+uniform float detail_distance = 70.0;
 varying vec3 tint;
 
 vec3 skin(float r) { return mix(vec3(0.24, 0.13, 0.08), vec3(0.86, 0.62, 0.48), smoothstep(0.0, 1.0, r)); }
 
 void vertex() {
 	int part = int(UV.x + 0.5);
-	float phase = INSTANCE_CUSTOM.x, walk = INSTANCE_CUSTOM.y, r = INSTANCE_CUSTOM.z;
-	bool bag = INSTANCE_CUSTOM.w > 1.5;
-	bool sit = mod(INSTANCE_CUSTOM.w, 2.0) > 0.5;
+	int packed = int(COLOR.a + 0.5);
+	float phase = INSTANCE_CUSTOM.x + INSTANCE_CUSTOM.y * 4.2 * since, walk = min(1.0, INSTANCE_CUSTOM.y / 1.4), r = float(packed % 1000) / 1000.0;
+	bool bag = packed >= 2000;
+	bool sit = packed / 1000 % 2 == 1;
 	float r2 = fract(r * 7.13), r3 = fract(r * 17.7);
 	if (part == 2) {          // legs swing from the hip
 		float a = sin(phase) * UV.y * 0.55 * walk;
@@ -24,6 +32,12 @@ void vertex() {
 	}
 	if (sit && part != 5) VERTEX.y -= 0.38;
 	else VERTEX.y += abs(cos(phase)) * 0.035 * walk;
+	// The step back is in world space, so turn and scale it into the person's own.
+	mat3 own = mat3(MODEL_MATRIX);
+	VERTEX += vec3(INSTANCE_CUSTOM.z, 0.0, INSTANCE_CUSTOM.w) * own * back / dot(own[0], own[0]);
+	// People near the line between the two figures are sent as both. Fold away the one that isn't wanted.
+	vec3 off = vec3(MODEL_MATRIX[3].x - eye.x, eye.y, MODEL_MATRIX[3].z - eye.z);
+	if ((dot(off, off) < detail_distance * detail_distance) != detailed) VERTEX = vec3(0.0);
 	if (part == 0 || part == 3) tint = COLOR.rgb;
 	else if (part == 1) tint = skin(r2);
 	else if (part == 2) tint = mix(vec3(0.05, 0.06, 0.09), vec3(0.33, 0.29, 0.24), r3 * r3);

@@ -52,8 +52,23 @@ At 60 frames a second there are 16.7 ms for each frame, so the first row used to
 | Planes | About 4 µs | Not tested | They check each other too, but even a hub has few enough |
 | Bigger maps, more floors | 160 × 64 tiles | 240 × 240 in the crowd test | Route maps are the main cost. Give each floor its own maps, joined at stairs and lifts, so building on one floor leaves the others alone |
 
-## Drawing: ideas, not built or measured
+## Drawing the crowd
 
-1. **Send positions once a step, not once a frame.** The game now works out where everyone is between two steps for every frame and sends it all to the graphics card. Sending the last two positions ten times a second and letting the card blend them would look the same. Godot has built-in blending for this, but it [works on the processor and still sends everything each frame](https://github.com/godotengine/godot/pull/91818), so ours would go in the person shader.
-2. **Send only what is used.** Room for the largest possible crowd is sent each time, even when few people are inside.
-3. **Skip people who are off screen.** This helps most at eye level. Anyone whose shadow can still be seen must stay.
+The game used to work out where everyone is for every frame and send all of it to the graphics card. Now it sends each person once a simulation step, ten times a second at normal speed, with where they were, where they are and how fast they walk. The person shader fills in the frames between. Godot has built-in blending for this, but it [works on the processor and still sends everything each frame](https://github.com/godotengine/godot/pull/91818).
+
+Close people get a detailed figure and distant ones a simple one. When the camera moves, people keep crossing the line between the two, which would mean sending everyone again. So anyone within 4 meters of the line is sent as both, and the shader hides the wrong one. Until the camera has moved 4 meters, nothing needs sending.
+
+Processor time to send the crowd, average per frame in the crowd test at a pretended 300 frames a second, on the same 4-thread cloud machine without a graphics card. One run each:
+
+| People | View | Before | After |
+| --- | --- | --- | --- |
+| 5,000 | Whole hall | 1.6 ms | 0.08 ms |
+| 5,000 | Eye level | 2.7 ms | 0.07 ms |
+| 15,000 | Whole hall | 2.3 ms | 0.12 ms |
+| 15,000 | Eye level | 4.4 ms | 0.14 ms |
+
+- The saving is in the frames between steps. A frame with a new step still sends everyone, so the slowest frames gain little. The fewer frames there are between steps, as at 10× speed, the smaller the saving.
+- Frame rates on a real graphics card have not been compared yet. The crowd test now reports the sending time too.
+- Pictures from both versions were compared at the same 12 moments, with the camera still and moving. At most 12 of 230,400 pixels differed, nearly all by one or two shades out of 255, which is rounding.
+
+**Not done:** skipping people who are off screen. It would help most at eye level, but anyone whose shadow can still be seen must stay, and turning the camera would mean sending again.

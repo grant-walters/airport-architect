@@ -152,7 +152,7 @@ public partial class GameScreen : Node3D
         float alpha = (float)Math.Clamp(carry / Tuning.Tick, 0, 1);
         World.SetTime(Sim is null ? 7 * 60 + 40 : Minute);
         World.Draw(Sim, alpha, sdt);
-        if (Sim is not null) people.Draw(Sim.Crowd, alpha, Camera.Cam.GlobalPosition, sdt);
+        if (Sim is not null) people.Draw(Sim.Crowd, alpha, Camera.Cam.GlobalPosition, sdt, Sim.Ticks + ((long)Sim.Edits.Count << 32));
         people.Visible = Sim is not null;
         overlayTimer -= delta;
         if (overlayTimer <= 0) { overlayTimer = 0.3; World.UpdateOverlay(Sim?.Map ?? Map, Sim); }
