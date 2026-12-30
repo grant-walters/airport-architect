@@ -262,7 +262,7 @@ public sealed partial class Simulation
             case Kind.Gate:
                 p.State = PState.WalkingToPlane;
                 int stand = s.Obj.Stand;
-                var door = Airfield.PlaneDoor(stand);
+                var door = Airfield.PlaneDoor(Flights[p.Flight].Plan);
                 Crowd.Speed[i] = MathF.Max(Crowd.Speed[i], 2.1f);
                 Crowd.Script(i, new(s.Obj.X + 1.5f + k, -1.5f), door + new Vector2(4.5f, 0));
                 break;
@@ -646,7 +646,7 @@ public sealed partial class Simulation
     void Deplane(Flight f)
     {
         var gate = GateFor(f.Plan.Stand);
-        var door = Airfield.PlaneDoor(f.Plan.Stand);
+        var door = Airfield.PlaneDoor(f.Plan);
         int i = Crowd.Add(door + new Vector2(4.5f, 0), MathF.Max(1.5f, Tuning.WalkSpeed + Range(-1, 1) * Tuning.WalkSpeedSpread));
         if (i < 0) return;
         f.ArrivalsAboard--;

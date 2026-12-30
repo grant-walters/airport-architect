@@ -323,7 +323,7 @@ public sealed class SiteMap
         Zone GoalZone(PlacedObject o) => Goals[o.Id] is { Length: > 0 } g ? Zones[g[0]] : Zone.None;
 
         int leak = Array.IndexOf(Zones, Zone.Leak);
-        if (leak >= 0)
+        if (leak >= 0 && Any(Kind.Security))
         {
             int door = Enumerable.Range(0, Zones.Length).FirstOrDefault(i => Zones[i] == Zone.Leak && Layout.Floors[0].Tiles[i] == Tile.Door, leak);
             Err("People can reach the gates without going through security. Close the gap with a wall.", Nav.Center(door));

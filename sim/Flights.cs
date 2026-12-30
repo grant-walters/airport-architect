@@ -115,7 +115,7 @@ public static class Airfield
     public static float EastLink(bool longRunway) => longRunway ? 345 : 222;
     public static Vector2 Stand(int s) => new(Layout.StandX(s), StandY);
     /// <summary>The front door, where stairs stand. Planes park nose toward the terminal.</summary>
-    public static Vector2 PlaneDoor(int s) => new(Layout.StandX(s) + 3.2f, StandY + 13);
+    public static Vector2 PlaneDoor(FlightPlan f) => f.Private ? new(Layout.StandX(f.Stand) - 2, StandY + 2) : new(Layout.StandX(f.Stand) + 3.2f, StandY + 13);
     public static float NorthRoadY => -4;
 
     /// <summary>Rounds the corners of a route so planes turn smoothly.</summary>

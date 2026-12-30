@@ -6,7 +6,7 @@ using Godot;
 
 namespace AirportGame;
 
-public enum Tool { Select, Room, Floor, Wall, Door, Belt, Object, Cleaners, Bulldoze }
+public enum Tool { Select, Room, Floor, Path, Wall, Door, Belt, Object, Cleaners, Bulldoze, FireStation }
 
 /// <summary>Runs the day and turns mouse and keyboard into building. The HUD shows what it holds.</summary>
 public partial class GameScreen : Node3D
@@ -14,6 +14,11 @@ public partial class GameScreen : Node3D
     public readonly Main Main;
     public Layout Layout;
     public List<FlightPlan> Plan;
+    /// <summary>The airport being run over many days, or null on a practice morning.</summary>
+    public Career? Career;
+    public DayReport? Report;           // set when a career day has just ended
+    readonly string slot = "";
+    Layout? morning;                    // what the running day started with
     public SiteMap Map;
     public Simulation? Sim;             // null while planning
     public bool Reviewed;
@@ -30,7 +35,7 @@ public partial class GameScreen : Node3D
     readonly List<Layout> undo = [], redo = [];
     double carry, overlayTimer, idleMinute = Tuning.DayStartMinute;
     Vector2I? dragFrom;
-    public int Budget => Tuning.StartingBudget - Layout.TotalCost();
+    public float Budget => Career?.Money ?? Tuning.StartingBudget - Layout.TotalCost();
     int seed = 1;
 
     public GameScreen() : this(null!, "starter") { }
@@ -53,17 +58,28 @@ public partial class GameScreen : Node3D
         Map = new SiteMap(Layout);
     }
 
+    /// <summary>Opens a career, in the middle of a day if it was saved there.</summary>
+    public GameScreen(Main main, Career career, string slot, Simulation? sim = null, Layout? morning = null)
+    {
+        Main = main; Career = career; this.slot = slot; this.morning = morning;
+        Layout = career.Layout; Plan = career.Plan(); Map = new SiteMap(Layout);
+        Sim = sim; Paused = sim is not null;
+    }
+
     public override void _Ready()
     {
-        World = new WorldView(); AddChild(World);
+        World = new WorldView { AirportName = Career?.Name ?? "", AirportCode = Career?.Code ?? "" }; AddChild(World);
         people = new PeopleView(6000) { Look = LookOf }; AddChild(people);
         Camera = new CameraRig(); AddChild(Camera);
         hud = new Hud(this); AddChild(hud);
         World.Rebuild(Layout);
         Recheck();
+        if (Career is { Stage: 1 }) Camera.Set(new(40, 0, 6), 0, 50, 72);
+        if (Career is { Day: 1 } && Sim is null) hud.ShowWelcome();
         if (Main.Args.Count > 1) Automate();
     }
 
+    public string Slot => slot;
     public void Say(string s) { Message = s; MessageUntil = Time.GetTicksMsec() / 1000.0 + 5; }
     public double Minute => Sim?.Minute ?? idleMinute;
 
@@ -83,12 +99,23 @@ public partial class GameScreen : Node3D
         if (Budget < 0) { Say($"You are {Ui.Money(-Budget)} over budget."); return; }
         if (Plan.Count == 0) { Say("Accept at least one flight."); return; }
         Save();
-        Sim = new Simulation(Layout, Plan, seed);
+        morning = Layout.Copy();
+        Sim = Career?.StartDay() ?? new Simulation(Layout, Plan, seed);
+        Report = null;
+        Skip();
         Paused = false; Reviewed = false; carry = 0;
         hud.CloseWindows();
     }
 
-    public void EndDay() { Sim = null; Reviewed = false; SelectedFlight = -1; Recheck(); hud.CloseWindows(); }
+    /// <summary>Jumps over stretches when nobody is here and nothing is due.</summary>
+    public void Skip()
+    {
+        if (Sim is null) return;
+        double minutes = Sim.SkipQuiet();
+        if (minutes >= 2) Say($"Skipped {Math.Round(minutes)} quiet minutes.");
+    }
+
+    public void EndDay() { Sim = null; Report = null; Plan = Career?.Plan() ?? Plan; Reviewed = false; SelectedFlight = -1; Recheck(); hud.CloseWindows(); }
 
     public override void _Process(double delta)
     {
@@ -97,11 +124,27 @@ public partial class GameScreen : Node3D
         {
             carry += Math.Min(delta, 0.1) * Speed;
             sdt = (float)(Math.Min(delta, 0.1) * Speed);
-            while (carry >= Tuning.Tick) { Sim.Step(); carry -= Tuning.Tick; }
+            while (carry >= Tuning.Tick && !Sim.Finished)
+            {
+                bool calm = Sim.Emergency is null or { Stage: FireStage.Coming }; Sim.Step(); carry -= Tuning.Tick;
+                if (calm && Sim.Emergency is { Stage: FireStage.Burning } fire)
+                {   // an emergency is easy to miss at high speed
+                    Speed = 1; carry = 0; hud.Refresh(true);
+                    Say((fire.Kind == FireKind.EngineFire ? "An engine is on fire on the runway." : "Fuel has spilled at a stand.") + " Slowed to 1×. Click it under Needs attention to look.");
+                }
+            }
         }
         if (Sim is { Finished: true } && !Reviewed)
         {
-            Reviewed = true; Saves.AddResult(Sim.MakeReview().Result); hud.ShowReview();
+            Reviewed = true;
+            if (Career is null) Saves.AddResult(Sim.MakeReview().Result);
+            else
+            {
+                Saves.KeepPrevious(slot);
+                Report = Career.FinishDay(Sim); Career.Layout = Layout; Plan = Career.Plan();
+                Save();
+            }
+            hud.ShowReview();
         }
         float alpha = (float)Math.Clamp(carry / Tuning.Tick, 0, 1);
         World.SetTime(Sim is null ? 7 * 60 + 40 : Minute);
@@ -121,6 +164,7 @@ public partial class GameScreen : Node3D
         var next = Layout.Copy();
         if (change(next) is { } why) { if (why.Length > 0) Say(why); return; }
         int spend = next.TotalCost() - Layout.TotalCost();
+        if (Running && !next.SameAirfield(Layout)) { Say("The airfield can only change between days."); return; }
         if (costly && spend > 0 && spend > Budget) { Say($"That costs {Ui.Money(spend)}, and you have {Ui.Money(Math.Max(0, Budget))} left."); return; }
         undo.Add(Layout); redo.Clear();
         if (undo.Count > 100) undo.RemoveAt(0);
@@ -130,18 +174,34 @@ public partial class GameScreen : Node3D
     void Use(Layout l)
     {
         Layout = l;
+        if (Career is not null) { Career.Layout = l; PayGrants(); }
         Map = new SiteMap(l);
         World.Rebuild(l);
-        Sim?.ApplyLayout(l);
+        if (Running) Sim!.ApplyLayout(l);
         if (l.Find(SelectedObject) is null) SelectedObject = 0;
         Recheck();
     }
-    public bool CanUndo => undo.Count > 0; public bool CanRedo => redo.Count > 0;
+    /// <summary>A day is under way, so the airfield and the plan are fixed.</summary>
+    public bool Running => Sim is { Finished: false };
+    public bool CanUndo => undo.Count > 0 && (!Running || undo[^1].SameAirfield(Layout)); public bool CanRedo => redo.Count > 0 && (!Running || redo[^1].SameAirfield(Layout));
+
+    /// <summary>Pays grants that have just been met by building or signing something.</summary>
+    public void PayGrants()
+    {
+        if (Career is null) return;
+        foreach (var g in Career.CollectGrants()) Say($"Grant finished: {g.Name}. You received {Ui.Money(g.Reward)}.");
+    }
+    /// <summary>After anything about flights changes.</summary>
+    public void PlanChanged() { if (Career is null) return; PayGrants(); if (Sim is null || Sim.Finished) Plan = Career.Plan(); Recheck(); }
     public void Undo() { if (!CanUndo) return; redo.Add(Layout); var l = undo[^1]; undo.RemoveAt(undo.Count - 1); Use(l); }
     public void Redo() { if (!CanRedo) return; undo.Add(Layout); var l = redo[^1]; redo.RemoveAt(redo.Count - 1); Use(l); }
 
     public void Recheck() { Issues = Map.Check(Plan); hud?.Refresh(true); }
-    public void Save() { Saves.Write(SaveFile.Write(Layout, Plan)); }
+    public void Save()
+    {
+        if (Career is null) { Saves.Write(SaveFile.Write(Layout, Plan)); return; }
+        Saves.WriteAirport(slot, Running ? SaveFile.Write(Career, Sim, morning) : SaveFile.Write(Career));
+    }
     public void PickTool(Tool t, Kind k = default) { Tool = t; Kind = k; dragFrom = null; hud.Refresh(true); }
 
     Vector2I MouseTile() { var g = Camera.Ground(GetViewport().GetMousePosition()); return new(Mathf.FloorToInt(g.X), Mathf.FloorToInt(g.Y)); }
@@ -188,6 +248,12 @@ public partial class GameScreen : Node3D
                     World.GhostBox(o.X, o.Y, o.W, o.H, ok ? good : new(1, 0.3f, 0.25f, 0.4f), 0.02f);
                     if (o.Def.QueueWidth > 0) { var a = o.ToWorld((o.Def.W - o.Def.QueueWidth) / 2f, o.Def.H); var b = o.ToWorld((o.Def.W + o.Def.QueueWidth) / 2f, o.Def.H + 5); World.GhostBox(MathF.Min(a.X, b.X), MathF.Min(a.Y, b.Y), MathF.Abs(a.X - b.X), MathF.Abs(a.Y - b.Y), new(0.5f, 0.8f, 1, 0.25f), 0.02f); }
                     break;
+                case Tool.FireStation:
+                    var spot = Camera.Ground(GetViewport().GetMousePosition()); var why = Layout.CanPlaceFireStation(new(spot.X, spot.Y));
+                    World.GhostStation(spot, why is null);
+                    float minutes = FireRoute.ResponseMinutes(new(spot.X, spot.Y), Layout.LongRunway);
+                    Message = why ?? $"{minutes:F1} minutes to the middle of the runway. {(minutes <= Tuning.FireResponseMinutes ? "Close enough." : $"Too far: {Tuning.FireResponseMinutes:F0} is the most allowed.")}"; MessageUntil = Time.GetTicksMsec() / 1000.0 + 0.3;
+                    break;
                 case Tool.Wall or Tool.Belt or Tool.Door:
                     foreach (var t in Line(from, m)) World.GhostBox(t.X, t.Y, 1, 1, good, Tool == Tool.Wall ? 1.5f : 0.3f);
                     break;
@@ -216,6 +282,8 @@ public partial class GameScreen : Node3D
                 case Key.Key1: Speed = 1; Paused = false; break;
                 case Key.Key2: Speed = 2; Paused = false; break;
                 case Key.Key3: Speed = 4; Paused = false; break;
+                case Key.Key4: Speed = 10; Paused = false; break;
+                case Key.N: Skip(); break;
                 case Key.R: Rot = (Rot + 1) & 3; break;
                 case Key.Escape: if (Tool != Tool.Select) PickTool(Tool.Select); else if (!hud.CloseWindows()) hud.ToggleMenu(); break;
                 case Key.Z when k.CtrlPressed && k.ShiftPressed: Redo(); break;
@@ -248,6 +316,12 @@ public partial class GameScreen : Node3D
         string? Changed(Layout l, int n) => n > 0 ? null : "Nothing can go there.";
         switch (Tool)
         {
+            case Tool.FireStation:
+                var spot = Camera.Ground(GetViewport().GetMousePosition()); var at = new System.Numerics.Vector2(spot.X, spot.Y);
+                Edit(l => { if (l.CanPlaceFireStation(at) is { } no) return no; l.FireStation = at; if (l.FireTrucks == 0) l.FireTrucks = 1; return null; });
+                if (Layout.FireStation == at) PickTool(Tool.Select);
+                break;
+            case Tool.Path: Edit(l => { int n = 0; Each(x0, y0, x1, y1, (x, y) => { if (l[x, y] == Tile.Ground && l.SetTile(x, y, Tile.Pavement)) n++; }); return Changed(l, n); }); break;
             case Tool.Object:
                 var g = GhostAt(b);
                 Edit(l => l.Place(g.Kind, g.X, g.Y, g.Rot, out _));
@@ -255,7 +329,7 @@ public partial class GameScreen : Node3D
             case Tool.Room:
                 if (x1 - x0 < 2 || y1 - y0 < 2) { Say("Drag out a larger room."); break; }
                 Edit(l => { l.Room(x0, y0, x1, y1); return null; }); break;
-            case Tool.Floor: Edit(l => { int n = 0; Each(x0, y0, x1, y1, (x, y) => { if (l[x, y] == Tile.Ground && l.SetTile(x, y, Tile.Floor)) n++; }); return Changed(l, n); }); break;
+            case Tool.Floor: Edit(l => { int n = 0; Each(x0, y0, x1, y1, (x, y) => { if (l[x, y] is Tile.Ground or Tile.Pavement && l.SetTile(x, y, Tile.Floor)) n++; }); return Changed(l, n); }); break;
             case Tool.Wall: Edit(l => Changed(l, Line(a, b).Count(t => l.SetTile(t.X, t.Y, Tile.Wall)))); break;
             case Tool.Door: Edit(l => Line(a, b).Count(t => Layout.InLot(t.X, t.Y) && l[t.X, t.Y] == Tile.Wall && l.SetTile(t.X, t.Y, Tile.Door)) > 0 ? null : "Doors go in walls."); break;
             case Tool.Belt:
@@ -281,13 +355,20 @@ public partial class GameScreen : Node3D
     async void Automate()
     {
         var a = Main.Args;
+        if (a.TryGetValue("days", out var days) && Career is not null)
+        {   // let the automatic player run the airport for a while first
+            for (int i = 0; i < int.Parse(days); i++) AutoPlayer.PlayDay(Career);
+            AutoPlayer.Prepare(Career); Plan = Career.Plan(); Use(Career.Layout); hud.CloseWindows();
+        }
         if (a.ContainsKey("tryui")) { await TryUi(); return; }
         if (a.TryGetValue("until", out var until))
         {
             StartDay();
             if (Sim is null) { foreach (var i in Issues) GD.PrintErr(i.Text); GetTree().Quit(1); return; }
-            int min = until.Split(':') is [var h, var mm] ? int.Parse(h) * 60 + int.Parse(mm) : 24 * 60;
-            while (Sim.Minute < min && !Sim.Finished) Sim.Step();
+            int min = until == "fire" ? 0 : until.Split(':') is [var h, var mm] ? int.Parse(h) * 60 + int.Parse(mm) : 24 * 60;
+            if (a.TryGetValue("fire", out var burning)) Sim.PlanFire(burning == "spill" ? FireKind.FuelSpill : FireKind.EngineFire, Sim.Flights.First(f => !f.Plan.Private).Index);
+            if (until == "fire") { while (!Sim.Finished && Sim.Emergency is not { Stage: not FireStage.Coming }) Sim.Step(); double from = Sim.Minute; while (!Sim.Finished && Sim.Minute < from + 3) Sim.Step(); if (Sim.Emergency is { } e) Camera.Set(new(e.At.X, 0, e.At.Y), 30, 30, 60); }
+            else while (Sim.Minute < min && !Sim.Finished) Sim.Step();
             Paused = true;
         }
         if (a.TryGetValue("overlay", out var ov)) World.Mode = Enum.Parse<Overlay>(ov, true);
@@ -295,8 +376,9 @@ public partial class GameScreen : Node3D
         if (a.TryGetValue("view", out var view)) { var v = view.Split(',').Select(float.Parse).ToArray(); Camera.Set(new(v[0], 0, v[1]), v[2], v[3], v[4]); }
         if (a.TryGetValue("select", out var kind)) SelectedObject = Layout.Objects.First(o => o.Kind == Enum.Parse<Kind>(kind, true)).Id;
         if (a.ContainsKey("nohud")) hud.Visible = false;
-        if (a.TryGetValue("panel", out var panel)) { if (panel == "flights") hud.ShowFlights(); else hud.ShowReview(); }
+        if (a.TryGetValue("panel", out var panel)) { if (Sim is { Finished: true } && !Reviewed) for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); hud.ShowPanel(panel); }
         hud.Refresh(true);
+        if (a.ContainsKey("save")) Save();
         if (a.ContainsKey("shot")) await Main.Shoot(a.TryGetValue("frames", out var fr) ? int.Parse(fr) : 12);
     }
 
@@ -314,6 +396,29 @@ public partial class GameScreen : Node3D
         int fails = 0;
         void Expect(bool ok, string what) { GD.Print((ok ? "ok    " : "FAIL  ") + what); if (!ok) fails++; }
         await Frames(5);
+        if (Career is { } c)
+        {
+            await Click(Button("See the offers")); int offers = c.Offers.Count; Expect(offers > 0, "there are offers");
+            await Click(Button("Accept")); Expect(c.Contracts.Count == 1 && c.Offers.Count == offers - 1, "accept an offer");
+            if (c.Offers.Count > 0) { await Click(Button("Ask for 12% more")); Expect(c.Offers.Any(o => o.Countered) || c.Offers.Count < offers - 1, "ask for more money"); }
+            await Click(Button("Close")); await Click(Button("Grants")); double cash = c.Money;
+            await Click(Button("Take it")); Expect(c.Money > cash, "take a grant");
+            await Click(Button("Close")); await Click(Button("Airport")); int stands = Layout.Stands;
+            await Click(hud.FindChildren("*", "Button", true, false).OfType<Button>().First(q => q.Text.StartsWith("Build one") && q.IsVisibleInTree()).GetGlobalRect().GetCenter() * GetViewport().GetScreenTransform().Scale); Expect(Layout.Stands == stands + 1, "build a stand");
+            await Click(Button("Close")); await Click(Button("Undo")); Expect(Layout.Stands == stands, "undo the stand");
+            await Click(Button("Start the day")); Expect(Sim is not null, "start the day");
+            await Click(Button("10×")); Expect(Speed == 10, "set the speed");
+            while (Sim is { Finished: false }) Sim.Step();
+            await Frames(8); Expect(Report is not null, "the day report appears");
+            await Click(Button("Plan day 2")); Expect(Sim is null && c.Day == 2, "plan the next day");
+            hud.CloseWindows(); c.Funds += 200_000; Recheck();
+            Vector2 Starts(string text) => hud.FindChildren("*", "Button", true, false).OfType<Button>().First(q => q.Text.StartsWith(text) && q.IsVisibleInTree()).GetGlobalRect().GetCenter() * GetViewport().GetScreenTransform().Scale;
+            await Click(Button("Airport")); await Click(Starts("Choose a place")); Camera.Set(new(-90, 0, -20), 0, 50, 90); await Frames(3);
+            await Click(OnScreen(-90, -20)); Expect(Layout.FireStation is not null, "place a fire station");
+            await Click(Button("Airport")); await Click(Starts("Small airline terminal")); Expect(Layout.Objects.Any(o => o.Kind == Kind.Security), "put up a ready-made terminal");
+            Save(); Expect(Saves.Airports().Count > 0, "save");
+            GD.Print(fails == 0 ? "All controls work." : $"{fails} controls failed."); GetTree().Quit(fails); return;
+        }
         int objects = Layout.Objects.Count;
         await Click(Button("Seats")); Expect(Tool == Tool.Object && Kind == Kind.Seats, "pick a tool");
         await Click(OnScreen(80.5f, 40.5f)); Expect(Layout.Objects.Count == objects + 1, "place seats");

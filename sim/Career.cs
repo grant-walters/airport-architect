@@ -111,6 +111,16 @@ public sealed class Career
         return null;
     }
 
+    /// <summary>A code made from the name: initials of three words, else its first consonants.</summary>
+    public static string SuggestCode(string name)
+    {
+        var words = name.ToUpperInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(w => new string([.. w.Where(char.IsAsciiLetter)])).Where(w => w.Length > 0).ToList();
+        if (words.Count >= 3) return string.Concat(words.Take(3).Select(w => w[0]));
+        string all = string.Concat(words); if (all.Length < 3) return all;
+        string rest = new([.. all[1..].Where(c => !"AEIOU".Contains(c))]);
+        return (all[0] + rest + all[1..])[..3];
+    }
+
     // ---- Money ----
 
     public float Money => Rules.FreeMoney ? 9_999_999 : Funds - Layout.TotalCost();
@@ -371,17 +381,18 @@ public sealed class Career
             if (change > 0) change *= 1.3f - before / 100;
             ChangeTrust(a.Id, Math.Clamp(change, -12, 8));
             var why = new List<string>();
-            if (late > 0) why.Add($"{late} late"); if (missed > 0) why.Add($"{missed} passengers left behind"); if (bags > 0) why.Add($"{bags} bags lost");
+            if (late > 0) why.Add($"{late} late"); if (missed > 0) why.Add($"{missed} passenger{(missed == 1 ? "" : "s")} left behind"); if (bags > 0) why.Add($"{bags} bag{(bags == 1 ? "" : "s")} lost");
             report.Trust.Add(new(a.Id, before, Trust[a.Id], why.Count == 0 ? "everything left on time" : string.Join(", ", why)));
         }
 
+        var ended = new List<(string Name, string City)>();
         foreach (var c in Contracts.ToList())
         {
             if (--c.DaysLeft > 0) continue;
             string who = $"{c.Terms.Owner.Name} to {c.Terms.City}";
             float share = c.Flown == 0 ? 1 : c.OnTime / (float)c.Flown;
             if (share < c.Terms.OnTimeTarget) { report.News.Add($"{who} did not renew. {share:P0} of its flights left on time, and it wanted {c.Terms.OnTimeTarget:P0}."); Contracts.Remove(c); }
-            else if (!c.Renew) { report.News.Add($"{who} finished its contract."); Contracts.Remove(c); }
+            else if (!c.Renew) { ended.Add((c.Terms.Owner.Name, c.Terms.City)); Contracts.Remove(c); }
             else
             {
                 c.Terms = c.Terms with { Fee = Round(c.Terms.Fee * 1.03f) }; c.DaysLeft = c.Terms.Days; c.Flown = c.OnTime = 0;
@@ -390,6 +401,7 @@ public sealed class Career
             }
         }
 
+        foreach (var e in ended.GroupBy(e => e.Name)) report.News.Add($"{e.Key}: {(e.Count() == 1 ? "contract" : "contracts")} finished to {string.Join(", ", e.Select(x => x.City))}.");
         foreach (var g in CollectGrants(r, sim)) report.News.Add($"Grant finished: {g.Name}. You received ${g.Reward:N0}.");
         report.Upkeep = Layout.TotalCost() * CareerTuning.UpkeepShare; Funds -= report.Upkeep;
         if (Loan > 0) { report.Interest = Loan * CareerTuning.LoanInterest; Funds -= report.Interest; }

@@ -23,6 +23,17 @@ public static class Models
         .Box(0, 0.3f, -1.35f, 1.86f, 0.55f, 0.65f, "15171a").Box(0, 0.3f, 1.35f, 1.86f, 0.55f, 0.65f, "15171a")
         .Box(-0.65f, 0.72f, -2.16f, 0.35f, 0.16f, 0.05f, "fff3cf", true).Box(0.65f, 0.72f, -2.16f, 0.35f, 0.16f, 0.05f, "fff3cf", true)
         .Box(-0.65f, 0.78f, 2.16f, 0.35f, 0.14f, 0.05f, "d0301c", true).Box(0.65f, 0.78f, 2.16f, 0.35f, 0.14f, 0.05f, "d0301c", true);
+    public static readonly BoxModel FireTruck = new BoxModel()
+        .Box(0, 1.75f, -3.2f, 2.6f, 2.2f, 2.0f, "c9d63a").Box(0, 2.2f, -4.1f, 2.4f, 1.1f, 0.35f, "1c2830").Box(0, 1.8f, 1.0f, 2.6f, 2.0f, 6.2f, "c9d63a").Box(0, 1.5f, 1.0f, 2.66f, 0.35f, 6.26f, "f4f1e6")
+        .Box(0, 3.0f, 0.4f, 0.5f, 0.5f, 1.6f, "7d868c").Box(0, 3.15f, -1.2f, 0.25f, 0.25f, 2.4f, "7d868c").Box(0, 2.95f, -3.1f, 1.8f, 0.2f, 0.4f, "b3261e").Box(0, 0.75f, 0, 2.3f, 0.5f, 8.4f, "2a2d31")
+        .Box(-1.15f, 0.6f, -2.8f, 0.45f, 1.2f, 1.2f, "15171a").Box(1.15f, 0.6f, -2.8f, 0.45f, 1.2f, 1.2f, "15171a").Box(-1.15f, 0.6f, 1.6f, 0.45f, 1.2f, 1.2f, "15171a").Box(1.15f, 0.6f, 1.6f, 0.45f, 1.2f, 1.2f, "15171a")
+        .Box(-1.15f, 0.6f, 3.0f, 0.45f, 1.2f, 1.2f, "15171a").Box(1.15f, 0.6f, 3.0f, 0.45f, 1.2f, 1.2f, "15171a");
+    /// <summary>Three open bays facing north, a crew room and a hose tower.</summary>
+    public static readonly BoxModel FireStation = new BoxModel()
+        .Box(0, 2.6f, 5.6f, 17, 5.2f, 0.5f, "a8412f").Box(-8.2f, 2.6f, 0.5f, 0.6f, 5.2f, 10.6f, "a8412f").Box(8.2f, 2.6f, 0.5f, 0.6f, 5.2f, 10.6f, "a8412f")
+        .Box(-2.6f, 2.6f, -4.6f, 0.6f, 5.2f, 0.6f, "e8e3d6").Box(2.6f, 2.6f, -4.6f, 0.6f, 5.2f, 0.6f, "e8e3d6").Box(0, 4.7f, -4.6f, 17, 1.0f, 0.6f, "e8e3d6").Box(0, 5.3f, 0.5f, 17.4f, 0.3f, 11.2f, "5a6167")
+        .Box(0, 4.7f, -4.95f, 6, 0.5f, 0.05f, "ff6b4a", true).Box(-5.2f, 4.1f, 0, 0.3f, 0.1f, 6, "fff1d0", true).Box(0, 4.1f, 0, 0.3f, 0.1f, 6, "fff1d0", true).Box(5.2f, 4.1f, 0, 0.3f, 0.1f, 6, "fff1d0", true)
+        .Box(11.4f, 1.8f, 1.5f, 6, 3.6f, 8, "a8412f").Box(11.4f, 3.7f, 1.5f, 6.4f, 0.25f, 8.4f, "5a6167").Box(11.4f, 1.9f, -2.55f, 3.6f, 1.2f, 0.05f, "ffe3a8", true).Box(10, 5, 4, 2.8f, 10, 2.8f, "e8e3d6").Box(10, 10.1f, 4, 3.2f, 0.3f, 3.2f, "5a6167");
     public static readonly BoxModel Stairs = MakeStairs();
     static BoxModel MakeStairs()
     {

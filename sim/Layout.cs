@@ -251,7 +251,7 @@ public sealed class Layout
     {
         bool west = at.X is >= -165 and <= -50, east = at.X is >= W + 28 and <= W + 150;
         if (!west && !east || at.Y is < -64 or > 60) return "Fire stations go on open ground west or east of the aircraft stands.";
-        if (at.X is > -50 and < 0 && at.Y > -6) return "The vehicle depot is in the way.";
+        if (MathF.Abs(at.X + 52) < 19 && MathF.Abs(at.Y - 24) < 17) return "The control tower is in the way.";
         return null;
     }
 
