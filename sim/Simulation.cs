@@ -2,6 +2,8 @@ using System.Numerics;
 
 namespace AirportSim;
 
+public enum Stage : byte { Cars, Crowd, Stations, Passengers, Bags, Planes, Vehicles, Comfort }
+
 /// <summary>
 /// One day at the airport. Plain C# with no engine code, so a whole day can be tested in seconds.
 /// Split into parts: this file is the clock and edits; the others are passengers, bags, planes
@@ -34,6 +36,7 @@ public sealed partial class Simulation
         Crowd.SetSigns(Map.SeesSign);
         Map.Prebuild();
         BuildStations();
+        SetUpNoise();
         SetUpPassengers();
         SetUpVehicles();
         SyncCleaners();
@@ -47,19 +50,22 @@ public sealed partial class Simulation
         long start = System.Diagnostics.Stopwatch.GetTimestamp();
         Time += Tuning.Tick; Ticks++;
         wages += wagesPerHour * Tuning.Tick / 300;
-        StepArrivingCars();
-        Crowd.Step(Tuning.Tick);
-        StepStations();
-        StepPassengers();
-        StepBags();
-        StepPlanes();
-        StepFlights();
-        StepVehicles();
-        StepEmergencies();
-        if (Ticks % 10 == 0) StepComfort();
+        long mark = start;
+        StepArrivingCars(); Lap(Stage.Cars);
+        Crowd.Step(Tuning.Tick); Lap(Stage.Crowd);
+        StepStations(); Lap(Stage.Stations);
+        StepPassengers(); Lap(Stage.Passengers);
+        StepBags(); Lap(Stage.Bags);
+        StepPlanes(); StepFlights(); Lap(Stage.Planes);
+        StepVehicles(); StepEmergencies(); Lap(Stage.Vehicles);
+        if (Ticks % 10 == 0) { StepComfort(); Lap(Stage.Comfort); }
         CheckFinished();
         LastStepMs = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+        void Lap(Stage s) { long now = System.Diagnostics.Stopwatch.GetTimestamp(); StageMs[(int)s] += System.Diagnostics.Stopwatch.GetElapsedTime(mark, now).TotalMilliseconds; mark = now; }
     }
+
+    /// <summary>Total milliseconds spent on each part since the day began, for finding what is slow.</summary>
+    public readonly double[] StageMs = new double[Enum.GetValues<Stage>().Length];
 
     void CheckFinished()
     {
@@ -75,11 +81,12 @@ public sealed partial class Simulation
     {
         Layout = changed.Copy();
         Edits.Add((Ticks, Layout));
-        Map = new SiteMap(Layout);
+        Map = new SiteMap(Layout, Map);
         Array.Copy(Map.Nav.Walk, navWalk.Walk, navWalk.Walk.Length);
         Crowd.SetSigns(Map.SeesSign);
         Map.Prebuild();
         BuildStations();
+        SetUpNoise();
         RerouteEveryone();
         DropOrphanedBags();
         SyncVehicles();

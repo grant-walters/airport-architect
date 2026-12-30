@@ -14,6 +14,10 @@ public enum Move : byte
 /// <summary>
 /// Moves every person. Positions are read from one set of arrays and written to another, so the
 /// work can be split over all processor cores and still give the same result every time.
+///
+/// Two shortcuts keep big crowds cheap without changing where anyone ends up, to the last bit: walkers
+/// remember what the route map said until they leave the tile, and the positions of everyone nearby are
+/// copied next to each other, so looking at neighbours is one short read per row.
 /// </summary>
 public sealed class Crowd
 {
@@ -35,11 +39,19 @@ public sealed class Crowd
     readonly Stack<int> free = new();
 
     readonly NavGrid nav;
+    // The crowd sorted by tile. Tiles in a row follow each other, so three across are one stretch.
     readonly int[] cellStart, cellItems;
+    readonly float[] cellX, cellY;
     readonly int[] cellOf;
+    // What the route map said on the tile someone is on: the way, and whether it or its end is the goal.
+    readonly int[] knownTile;
+    readonly float[] knownX, knownY;
+    readonly bool[] knownGoal, knownLast;
     bool[]? signs;
+    byte[] open = [];
     const float Radius = 0.52f;
-    const int Chunk = 384;
+    const int Chunk = 256;
+    const int SortAlone = 3000;     // below this, one core sorts faster than several
     static readonly ParallelOptions Par = new() { MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount - 1) };
 
     public Crowd(NavGrid grid, int capacity)
@@ -52,6 +64,8 @@ public sealed class Crowd
         Mode = new Move[capacity]; Arrived = new bool[capacity]; Hidden = new bool[capacity]; Hurry = new bool[capacity];
         Field = new FlowField?[capacity]; Target = new Vector2[capacity]; Then = new Vector2[capacity]; HasThen = new bool[capacity];
         cellStart = new int[grid.W * grid.H + 1]; cellItems = new int[capacity]; cellOf = new int[capacity];
+        cellX = new float[capacity]; cellY = new float[capacity];
+        knownTile = new int[capacity]; knownX = new float[capacity]; knownY = new float[capacity]; knownGoal = new bool[capacity]; knownLast = new bool[capacity];
     }
 
     public void SetSigns(bool[]? s) => signs = s;
@@ -74,7 +88,7 @@ public sealed class Crowd
         Mode[i] = Move.None; Field[i] = null; Count--; free.Push(i);
     }
 
-    public void Follow(int i, FlowField f) { Mode[i] = Move.Follow; Field[i] = f; Arrived[i] = false; }
+    public void Follow(int i, FlowField f) { Mode[i] = Move.Follow; Field[i] = f; Arrived[i] = false; knownTile[i] = -1; }
     public void GoTo(int i, Vector2 p) { Mode[i] = Move.Point; Target[i] = p; Arrived[i] = false; }
     public void Script(int i, Vector2 a, Vector2? b = null)
     {
@@ -85,6 +99,7 @@ public sealed class Crowd
     public void Step(float dt)
     {
         BuildCells();
+        open = nav.Shape.Steps;
         int n = High;
         if (n <= Chunk) StepRange(0, n, dt);
         else Parallel.For(0, (n + Chunk - 1) / Chunk, Par, c => StepRange(c * Chunk, Math.Min(n, (c + 1) * Chunk), dt));
@@ -92,28 +107,53 @@ public sealed class Crowd
         (PrevY, Y, ny) = (Y, ny, PrevY);
     }
 
+    /// <summary>
+    /// Sorts the crowd by tile. With many people the map is cut into bands and each core sorts one band.
+    /// Everyone on a tile stays in index order, so the result does not depend on how many bands there are.
+    /// </summary>
     void BuildCells()
     {
-        Array.Clear(cellStart);
-        for (int i = 0; i < High; i++)
+        int n = High, cells = nav.W * nav.H, bands = n < SortAlone ? 1 : Par.MaxDegreeOfParallelism;
+        if (bands == 1)
         {
-            bool solid = Mode[i] is Move.Still or Move.Follow or Move.Point && !Hidden[i];
-            int c = solid ? nav.TileOf(X[i], Y[i]) : -1;
-            cellOf[i] = c;
-            if (c >= 0) cellStart[c + 1]++;
+            FindTiles(0, n);
+            cellStart[cells] = SortBand(0, cells, n, 0);
+            return;
         }
-        for (int c = 1; c < cellStart.Length; c++) cellStart[c] += cellStart[c - 1];
-        // Fill from the back so each cell's people stay in index order.
-        for (int i = High - 1; i >= 0; i--) if (cellOf[i] >= 0) cellItems[--cellStart[cellOf[i] + 1]] = i;
-        for (int c = 0; c < cellStart.Length - 1; c++) cellStart[c] = cellStart[c + 1];
-        cellStart[^1] = High == 0 ? 0 : CountSolid();
+        Parallel.For(0, (n + Chunk - 1) / Chunk, Par, c => FindTiles(c * Chunk, Math.Min(n, (c + 1) * Chunk)));
+        int rows = (nav.H + bands - 1) / bands, band = rows * nav.W;
+        var first = new int[bands + 1];
+        for (int i = 0; i < n; i++) if (cellOf[i] >= 0) first[cellOf[i] / band + 1]++;
+        for (int b = 1; b <= bands; b++) first[b] += first[b - 1];
+        Parallel.For(0, bands, Par, b => { if (b * band < cells) SortBand(b * band, Math.Min(cells, (b + 1) * band), n, first[b]); });
+        cellStart[cells] = first[bands];
     }
 
-    int CountSolid()
+    void FindTiles(int from, int to)
     {
-        int s = 0;
-        for (int i = 0; i < High; i++) if (cellOf[i] >= 0) s++;
-        return s;
+        for (int i = from; i < to; i++)
+        {
+            bool solid = Mode[i] is Move.Still or Move.Follow or Move.Point && !Hidden[i];
+            cellOf[i] = solid ? nav.TileOf(X[i], Y[i]) : -1;
+        }
+    }
+
+    /// <summary>Sorts the people on tiles from..to into places starting at first. Returns the place after the last.</summary>
+    int SortBand(int from, int to, int n, int first)
+    {
+        // Count, then make each entry the end of its tile, then fill from the back, which leaves each entry at its start.
+        var start = cellStart.AsSpan(from, to - from);
+        start.Clear();
+        for (int i = 0; i < n; i++) { int c = cellOf[i] - from; if ((uint)c < (uint)start.Length) start[c]++; }
+        for (int c = 0; c < start.Length; c++) start[c] = first += start[c];
+        for (int i = n - 1; i >= 0; i--)
+        {
+            int c = cellOf[i] - from;
+            if ((uint)c >= (uint)start.Length) continue;
+            int k = --start[c];
+            cellItems[k] = i; cellX[k] = X[i]; cellY[k] = Y[i];
+        }
+        return first;
     }
 
     void StepRange(int from, int to, float dt)
@@ -146,19 +186,26 @@ public sealed class Crowd
             float remaining = float.MaxValue;
             if (mode == Move.Follow)
             {
-                var f = Field[i]!;
-                int way = f.Way[tile];
-                if (way < 0)
-                {   // pushed or built into a spot with no route: step to any open tile beside us
-                    way = Escape(tile, f);
-                    if (way < 0) { nx[i] = x; ny[i] = y; Pace[i] = 0; continue; }
+                if (knownTile[i] != tile)
+                {
+                    var f = Field[i]!;
+                    int way = f.WayFrom(tile);
+                    if (way < 0)
+                    {   // pushed or built into a spot with no route: step to any open tile beside us
+                        way = Escape(tile, f);
+                        if (way < 0) { nx[i] = x; ny[i] = y; Pace[i] = 0; continue; }
+                        knownTile[i] = -1; knownGoal[i] = false;
+                    }
+                    else { knownTile[i] = tile; knownGoal[i] = f.DistFrom(tile) < 0.01f; }
+                    knownLast[i] = f.DistFrom(way) < 0.01f;
+                    // Each person aims slightly to one side so a crowd fills a corridor's width.
+                    float side = ((i * 7919) % 100 / 100f - 0.5f) * 0.6f;
+                    knownX[i] = way % nav.W + 0.5f + side; knownY[i] = way / nav.W + 0.5f + side;
                 }
-                else if (f.Dist[tile] < 0.01f) Arrived[i] = true;
-                bool knowsWay = f.Dist[way] < 0.01f || signs is null || signs[tile];
+                if (knownGoal[i]) Arrived[i] = true;
+                bool knowsWay = knownLast[i] || signs is null || signs[tile];
                 if (!knowsWay) speed *= Tuning.LostSpeedFactor;
-                // Each person aims slightly to one side so a crowd fills a corridor's width.
-                float side = ((i * 7919) % 100 / 100f - 0.5f) * 0.6f;
-                dx = way % nav.W + 0.5f + side - x; dy = way / nav.W + 0.5f + side - y;
+                dx = knownX[i] - x; dy = knownY[i] - y;
             }
             else
             {
@@ -175,24 +222,24 @@ public sealed class Crowd
             if (busy > 1 && mode == Move.Follow) speed /= 1f + 0.22f * (busy - 1);
 
             float px = 0, py = 0;
-            int cx = tile % nav.W, cy = tile / nav.W, looked = 0;
-            for (int gy = Math.Max(0, cy - 1); gy <= Math.Min(nav.H - 1, cy + 1); gy++)
-                for (int gx = Math.Max(0, cx - 1); gx <= Math.Min(nav.W - 1, cx + 1); gx++)
+            int cx = tile % nav.W, cy = tile / nav.W;
+            int x0 = tile - (cx > 0 ? 1 : 0), x1 = tile + (cx < nav.W - 1 ? 2 : 1);     // this row, from the tile before to past the one after
+            int a0 = 0, a1 = 0, b0 = cellStart[x0], b1 = cellStart[x1], c0 = 0, c1 = 0;
+            if (cy > 0) { a0 = cellStart[x0 - nav.W]; a1 = cellStart[x1 - nav.W]; }
+            if (cy < nav.H - 1) { c0 = cellStart[x0 + nav.W]; c1 = cellStart[x1 + nav.W]; }
+            int look = 24;      // in a crush, only the first two dozen count
+            for (int row = 0; row < 3; row++)
+                for (int k = row == 0 ? a0 : row == 1 ? b0 : c0, end = row == 0 ? a1 : row == 1 ? b1 : c1; k < end && look > 0; k++)
                 {
-                    int c = gy * nav.W + gx;
-                    for (int k = cellStart[c]; k < cellStart[c + 1] && looked < 24; k++)
-                    {
-                        int j = cellItems[k];
-                        if (j == i) continue;
-                        looked++;
-                        float ox = x - X[j], oy = y - Y[j], d2 = ox * ox + oy * oy;
-                        if (d2 >= Radius * Radius) continue;
-                        if (d2 < 1e-5f) { ox = (i & 1) == 0 ? 0.01f : -0.01f; oy = (i & 2) == 0 ? 0.01f : -0.01f; d2 = 2e-4f; }
-                        float d = MathF.Sqrt(d2), push = (Radius - d) / Radius / d;
-                        px += ox * push; py += oy * push;
-                        // Step round people coming the other way, always to the right.
-                        if (ox * dx + oy * dy < 0) { px -= dy * 0.25f * push * d; py += dx * 0.25f * push * d; }
-                    }
+                    float ox = x - cellX[k], oy = y - cellY[k], d2 = ox * ox + oy * oy;
+                    if (d2 >= Radius * Radius) { look--; continue; }
+                    if (cellItems[k] == i) continue;
+                    look--;
+                    if (d2 < 1e-5f) { ox = (i & 1) == 0 ? 0.01f : -0.01f; oy = (i & 2) == 0 ? 0.01f : -0.01f; d2 = 2e-4f; }
+                    float d = MathF.Sqrt(d2), push = (Radius - d) / Radius / d;
+                    px += ox * push; py += oy * push;
+                    // Step round people coming the other way, always to the right.
+                    if (ox * dx + oy * dy < 0) { px -= dy * 0.25f * push * d; py += dx * 0.25f * push * d; }
                 }
             float move = MathF.Min(speed * dt, remaining);
             float weight = mode == Move.Point ? 0.5f : 1.6f;
@@ -201,7 +248,8 @@ public sealed class Crowd
             if (ml > cap) { mx *= cap / ml; my *= cap / ml; ml = cap; }
 
             float tx = x + mx, ty = y + my;
-            if (nav.Walk[tile])
+            // In the open, with all eight tiles round this one free, no step can reach a wall.
+            if ((open[tile] != 255 || ml >= 1) && nav.Walk[tile])
             {
                 if (!Free(tx, y)) tx = x;
                 if (!Free(tx, ty)) ty = y;
@@ -224,7 +272,7 @@ public sealed class Crowd
         for (int r = 1; r <= 6 && best < 0; r++)
             for (int y = cy - r; y <= cy + r; y++)
                 for (int x = cx - r; x <= cx + r; x++)
-                    if (nav.CanWalk(x, y) && f.Dist[y * nav.W + x] < bd) { bd = f.Dist[y * nav.W + x]; best = y * nav.W + x; }
+                    if (nav.CanWalk(x, y) && f.DistFrom(y * nav.W + x) is var d && d < bd) { bd = d; best = y * nav.W + x; }
         return best;
     }
 }
