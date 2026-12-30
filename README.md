@@ -4,15 +4,26 @@
 
 Airport Architect is a game about designing and running an airport. You draw the terminal, plan the flights and try to get every plane out on time. It takes inspiration from Prison Architect, Mini Metro, Captain of Industry, Planet Coaster and the Two Point series.
 
-![A small regional airport on its fourteenth day](docs/images/terminal.png)
+![A dirt strip with four hangars and a fuel pump on its seventh day](docs/images/airfield.png)
 
 ## Where it stands
 
-This is the **fourth playtest build**, the start of a campaign. It is early: expect plain shapes, rough edges and numbers that still need balancing. The name is a working title.
+This is the **fifth playtest build**. It is early: expect plain shapes, rough edges and numbers that still need balancing. The name is a working title.
 
-What you can do now:
+The campaign is being rebuilt from the start. Its first stage is a recreational airfield, and that is as far as it goes for now:
 
-- Name your airport, choose its three-letter code, and grow it from a private airfield to a regional airport with airlines
+- Name your airport, choose its three-letter code, and start with a dirt strip, a shed, a fuel pump and two local pilots
+- Answer pilots who ask to land or fly during the day: approve, offer another time or decline
+- Lease hangars and tie-downs, sell fuel and host visitors who stay the night
+- Draw runways, taxiways and roads in tiles. Without a taxiway, planes roll back along the runway and block it
+- Send builder trucks to each job. More builders finish sooner, and paving can wait for the night so the runway stays open
+- Hire someone for the front desk who answers the simple requests
+
+![A pilot asks for a time that is too close to a landing](docs/images/airfield-request.png)
+
+The airline stages from the build before are still on the title screen. They will be reworked to follow on from the airfield:
+
+- Grow a small private airport into a regional one with airlines
 - Accept, haggle over and schedule flight offers. Each contract flies every day, and airlines remember how you treated them
 - Earn fees, take grants, borrow from the bank and face the city if you run out of money
 - Draw a one-floor terminal: rooms, walls, doors, check-in, security, toilets, food, gates, baggage claim
@@ -23,6 +34,8 @@ What you can do now:
 - Click any late plane and read why it is late, one cause at a time
 - Play a sandbox with unlimited money, or practice one busy morning of 12 flights again and again
 - Save and load, even in the middle of a day
+
+![A small regional airport on its fourteenth day](docs/images/terminal.png)
 
 What comes next is in the [roadmap](docs/roadmap.md). The full plan is in the [game design](docs/design.md).
 
@@ -56,11 +69,11 @@ Open `game/project.godot` in Godot and press F5. The game targets Windows and Li
 | Middle-drag, Q, E | Turn and tilt |
 | Space, 1 to 6 | Pause, then 1×, 2×, 4×, 10×, and 30× and 100× in quiet hours |
 | M | Move something you have built |
-| R | Turn an object before placing it |
+| R | Turn an object before placing it, or bend a taxiway the other way |
 | X | Remove tool |
 | V | Low walls |
 | H | Hide the panels |
-| Ctrl+Z, Ctrl+Y | Undo, redo |
+| Ctrl+Z, Ctrl+Y | Undo, redo. At the airfield, Ctrl+Z calls off the last order nobody has started |
 
 ## How it is built
 
@@ -81,6 +94,7 @@ The airport runs as plain C# with no engine code in it, and Godot only draws it 
 dotnet test tests -c Release
 dotnet run --project tools/SimRunner -c Release -- starter -v
 dotnet run --project tools/SimRunner -c Release -- campaign 1 14     # an automatic beginner plays 14 days
+dotnet run --project tools/SimRunner -c Release -- field 1 14        # the same for the recreational airfield
 ```
 
 ## Credits and licences

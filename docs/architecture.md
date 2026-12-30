@@ -55,10 +55,32 @@ Security is judged gate by gate. A gate behind a security lane can take airlines
 - A new kind of delay needs a sentence in `Explain.cs`.
 - A new object needs an entry in `Catalog`, a model in `art/things.py` named in `ThingBatch.For`, a simple box shape in `game/scripts/Models.cs` for the building preview and, if it can stop the airport opening, a check in `SiteMap.Check`.
 
+### The recreational airfield
+
+The first campaign stage is its own simulation, in `sim/Field/`. It runs without a break from day to day, and changes go in while planes are moving. The airline stages still run one day at a time on the files above, and will move over to this one.
+
+| File | Job |
+| --- | --- |
+| `FieldTuning.cs` | Every number of this stage |
+| `Grounds.cs` | The land in 9 metre tiles: surfaces, buildings and runways |
+| `Aerodrome.cs` | The whole state, the clock, midnight, leases, money, saving |
+| `Requests.cs` | Who asks for what, what clashes, the nearest free time |
+| `Traffic.cs` | Planes in the air and on the ground. A plane reserves its whole route before it moves, so two never meet head on |
+| `People.cs` | Pilots, friends and their cars |
+| `Works.cs` | Orders, builder trucks and runway closures |
+| `Words.cs` | Turns it into sentences |
+| `FieldPlayer.cs` | Plays it by itself, for tests and balancing |
+| `data/field-planes.json`, `data/field-things.json`, `data/pilots.json` | Planes, buildings and pilots |
+
+`Aerodrome.Save` writes the entire state, including the random numbers still to come, so a loaded airfield carries on exactly as it would have. A new field on any of its classes is saved without extra work.
+
 ## The game
 
 | File | Job |
 | --- | --- |
+| `FieldScreen.cs` | The recreational airfield: clock, tools and the control test |
+| `FieldHud.cs` | Its panels |
+| `FieldView.cs`, `FieldModels.cs` | Draw it, and make its hangars, shed, pump and trucks |
 | `GameScreen.cs` | Runs the day, building tools, undo |
 | `WorldView.cs` | Ground, building, vehicles, bags |
 | `PlaneView.cs` | Plane models, airline paint, and every small lamp |
@@ -101,6 +123,8 @@ godot --path game -- --play starter --until 06:50 --why MA118 --shot out.png
 ```
 
 `--play campaign` and `--play sandbox` start an airport. `--days 9` lets the automatic player run it for nine days first, `--fire engine --until fire` stages an emergency, `--save` and `--load test-campaign` try a save, and `--menu new` opens a title page.
+
+`--play field` starts the recreational airfield, and takes the same `--days`, `--until`, `--view`, `--panel` and `--tryui`. `--alone` leaves the automatic player out, `--wait landing` runs until a plane is doing that, and `--tool DirtTaxiway,10,-105,199,-132` holds a drag.
 
 `--tryui` clicks through the building tools, or through a first campaign day, and says which work. `--view x,z,turn,tilt,distance` places the camera, `--overlay crowding` colors the floor, `--panel review` opens a window and `--crowdtest 12` runs the performance test with 12 seconds a step.
 

@@ -25,6 +25,11 @@ public sealed partial class Aerodrome
         foreach (var s in Ground.Strips.Where(s => s.ClosedAt(Now))) list.Add(new(s.Closed == Closure.Nights ? $"{s.Name} is closed for the night." : $"{s.Name} is closed.", s.Section(s.Length / 2), 0, false));
         foreach (var s in Ground.Strips.Where(s => s.Closed != Closure.Open && !Jobs.Exists(j => j.Strip == s.Id))) list.Add(new($"{s.Name} is still set to close, and no work is planned on it.", s.Section(s.Length / 2)));
         foreach (var j in Jobs.Where(j => j.Why == "The truck can't get there")) list.Add(new($"{JobTitle(j)}: the truck can't get there.", SiteOf(j)));
+        foreach (bool hangar in new[] { true, false })
+        {
+            int n = Waiting.Count(p => p.WantsHangar == hangar); if (n == 0) continue; string what = hangar ? "hangar" : "tie-down"; bool free = FreeHomes.Any(h => h.Kind == (hangar ? ThingKind.Hangar : ThingKind.TieDown));
+            list.Add(new($"{n} {(n == 1 ? "pilot wants" : "pilots want")} to lease a {what}{(free ? ", and one is free. See Pilots." : hangar ? ". Build one and lease it in Pilots." : ", and none is free.")}", null, 0, false));
+        }
         if (Money < 0) list.Add(new($"You owe ${-Money:N0}. Nothing can be built until that's paid.", null));
         return list;
     }

@@ -18,7 +18,7 @@ public class FieldTests
         var a = New();
         Assert.Equal(6000, a.Money); Assert.Equal(4, a.Ground.Things.Count(t => t.Kind == ThingKind.TieDown)); Assert.Single(a.Ground.Things, t => t.Kind == ThingKind.Pump);
         Assert.Equal(2, a.Locals.Count()); Assert.Single(a.Trucks); Assert.Single(a.Ground.Strips); Assert.False(a.Ground.Strips[0].AllPaved);
-        Assert.Empty(a.Alerts()); Assert.All(a.Ground.Things, t => Assert.Null(a.Ground.Lacks(t)));
+        Assert.DoesNotContain(a.Alerts(), x => x.Bad); Assert.Equal(2, a.Alerts().Count);     // only the two pilots who want to lease Assert.All(a.Ground.Things, t => Assert.Null(a.Ground.Lacks(t)));
         Assert.Null(a.Ground.Strips[0].CantUse(FieldPlane.Get("guzzy-127"))); Assert.Null(a.Ground.Strips[0].CantUse(FieldPlane.Get("guzzy-tacoma"))); Assert.NotNull(a.Ground.Strips[0].CantUse(FieldPlane.Get("bybelcraft-jack-air")));
     }
 

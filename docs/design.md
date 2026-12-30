@@ -4,7 +4,7 @@ You build and run one American airport, from a private airfield to an internatio
 
 The terminal, the baggage system and the airfield each play differently and have their own depth. A ready-made version of each means nobody has to master all three.
 
-Only the parts listed under [First prototype](#first-prototype) and [Small airport](#small-airport) exist so far. Numbers are starting values, to be changed by playtesting.
+Only the parts listed under [Recreational airfield](#recreational-airfield), [First prototype](#first-prototype) and [Small airport](#small-airport) exist so far. Numbers are starting values, to be changed by playtesting.
 
 ## The loop
 
@@ -48,7 +48,7 @@ Decoration gives only a small comfort edge. Deep decoration tools come late in d
 
 ## Modes
 
-- **Campaign:** one airport grows through five stages: private airfield, regional, national, international, hub.
+- **Campaign:** one airport grows through six stages: recreational airfield, executive, regional, national, international, hub. Only the first has been rebuilt so far.
 - **Sandbox:** the same simulation with switches for money, unlocks, weather and threats.
 - **Possible later:** city challenges, directing planes by hand, linking several airports.
 
@@ -66,9 +66,26 @@ One small regional airport: one runway, a fixed taxiway, four stands and a termi
 | Does the time scale feel right? | Walking and turnarounds look natural at normal speed |
 | Does it run well? | 10,000 people with full lighting hold 60 frames a second on a good gaming PC. Passed in the crowd test, see [measured performance](architecture.md#measured-performance) |
 
+## Recreational airfield
+
+The first campaign stage: people who fly for fun, by themselves or with friends. Every number is a guess until people have played it, and all of them are in `sim/Field/FieldTuning.cs` or the data files.
+
+| Part | How it works now |
+| --- | --- |
+| Start | A 360 metre dirt strip, four grass tie-downs, a shed, a fuel pump, two based pilots, one builder truck and $6,000 |
+| Requests | Locals ask to fly and come back, visitors ask to land and leave, sometimes for several days or nights. Approve, offer the nearest free time or decline. Declining in time is free. Not answering costs goodwill |
+| Runway | One plane at a time. Without a taxiway a plane rolls back along the runway and blocks it. A taxiway further along frees it sooner |
+| Money | Landing fees, fuel and nights of visitor parking pay at once. Rent, wages and upkeep settle at midnight. There is no takeoff fee |
+| Leases | Ten days, renewed by itself if the pilot is happy. A waiting list forms as goodwill grows. Every leased spot is one fewer for visitors |
+| Goodwill | One number for the whole airfield. Flights without long waits raise it. Waits, broken promises and ignored requests lower it |
+| Building | Paid when ordered, half back when removed. Moving is free but takes time. Trucks drive to the job, two builders each, with a limit per job. For work in the shed the truck parks outside and the crew walks in |
+| Runway work | Lengthen or pave the whole runway. Pave at night and keep flying, or close it and finish sooner. The game lists every booked flight a closure would hit, before it closes |
+| Front desk | Built in the shed. The person there approves requests that clash with nothing, for locals, visitors or both |
+| Finishing the stage | Goodwill 65, 130 landings and takeoffs, four leased hangars, someone at the desk and 450 paved metres |
+
 ## Small airport
 
-The first two campaign stages, built after the prototype. Every number here is a guess until people have played it.
+The first two campaign stages of the version before the recreational airfield, built after the prototype. Every number here is a guess until people have played it.
 
 | Part | How it works now |
 | --- | --- |

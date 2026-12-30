@@ -2,6 +2,8 @@ shader_type spatial;
 // Grass, and everything paved on it. "edges" holds how many metres each point is inside the runway, taxiway, apron and road
 // (negative outside), so shoulders and edge lines follow any shape that Paving.cs is given.
 uniform sampler2D edges : filter_linear, repeat_disable;
+uniform sampler2D soil : filter_linear, repeat_disable;   // the same for bare earth and gravel, on airfields that have any
+uniform bool earthy = false;
 uniform vec4 area = vec4(0.0, 0.0, 1.0, 1.0);
 varying vec2 at;
 float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -19,6 +21,15 @@ void fragment() {
 	float rough = 1.0;
 	vec2 uv = (at - area.xy) / area.zw;
 	vec4 d = texture(edges, uv);
+	if (earthy && uv.x > 0.0 && uv.y > 0.0 && uv.x < 1.0 && uv.y < 1.0) {
+		// Packed earth: ragged edges, pale where wheels have gone, damp patches
+		vec2 s = texture(soil, uv).rg; float rag = (n(at * 0.55) - 0.5) * 2.2 + (small - 0.5) * 0.9, soft = max(px, 0.5);
+		float patch_ = n(at * 0.07) * 0.6 + n(at * 0.31) * 0.4, pebble = mix(0.5, n(at * 6.0) * 0.5 + n(at * 17.0) * 0.5, near);
+		vec3 dirt = mix(vec3(0.225, 0.150, 0.088), vec3(0.330, 0.240, 0.150), patch_) * (0.88 + pebble * 0.24);
+		vec3 stones = mix(vec3(0.200, 0.186, 0.165), vec3(0.290, 0.272, 0.240), patch_) * (0.78 + pebble * 0.44);
+		c = mix(c, vec3(0.19, 0.17, 0.075) * (0.85 + small * 0.3), smoothstep(-3.0, 0.5, max(s.x, s.y) + rag) * 0.75);     // thin grass at the side
+		c = mix(c, stones, smoothstep(-soft, soft, s.y + rag * 0.45)); c = mix(c, dirt, smoothstep(-soft, soft, s.x + rag * 0.7));
+	}
 	if (uv.x > 0.0 && uv.y > 0.0 && uv.x < 1.0 && uv.y < 1.0 && max(max(d.x + 7.0, d.y), max(d.z, d.w)) > -4.0) {
 		vec4 on = clamp(d / max(px, 0.02) + 0.5, 0.0, 1.0);
 		float shoulder = clamp((d.x + 6.0) / max(px, 0.02) + 0.5, 0.0, 1.0);
