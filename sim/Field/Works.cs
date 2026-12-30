@@ -1,0 +1,367 @@
+using System.Numerics;
+using System.Text.Json.Serialization;
+
+namespace AirportSim;
+
+public enum JobKind { Build, Move, Remove, Surface, Clear, NewStrip, Extend, Pave, Desk }
+
+/// <summary>Something builders have been asked to do. It is paid for when ordered.</summary>
+public sealed class Work
+{
+    public int Id; public JobKind Kind;
+    public float Hours, HoursLeft; public int Cost, Crew = 2;
+    /// <summary>For buildings: what goes up, or where it moves to.</summary>
+    public Thing? Thing;
+    /// <summary>For paving: tiles in the order they get done, and what they become. Each opens as soon as it's finished.</summary>
+    public List<int> Tiles = []; public Cover To; public int Done;
+    /// <summary>For runways: the runway worked on, what it becomes, and which sections, in order.</summary>
+    public int Strip; public Strip? After; public List<int> Sections = [];
+    /// <summary>Why nobody is working on it, or empty.</summary>
+    public string Why = "";
+    [JsonIgnore] public bool Started => HoursLeft < Hours;
+    [JsonIgnore] public float Progress => Hours <= 0 ? 1 : 1 - HoursLeft / Hours;
+    [JsonIgnore] public bool NeedsClosedRunway => Kind == JobKind.Pave;
+}
+
+public enum BuilderState { Idle, Driving, Working }
+
+/// <summary>A builder truck and the two builders who come with it.</summary>
+public sealed class Truck
+{
+    public int Id, Job, Strip; public BuilderState State; public Vector2 Pos; public float Heading; public Vector2[] Path = []; public int Leg;
+    public Vector2 Site; public float WalkLeft;
+}
+
+public sealed partial class Aerodrome
+{
+    public List<Work> Jobs = [];
+    public List<Truck> Trucks = [];
+
+    Vector2 TruckHome(int n) => Shed.Center + new Vector2(Grounds.Cell * 1.4f + n % 3 * 4, -2 + n / 3 * 8);
+
+    // ---- What may go where ----
+
+    /// <summary>Tiles that ordered work has claimed already.</summary>
+    bool Claimed(int x, int y) => Jobs.Exists(j => j.Kind is JobKind.Build or JobKind.Move && j.Thing!.Covers(x, y) || j.Kind == JobKind.Surface && j.Tiles.Contains(Grounds.At(x, y)) || j.After is { } s && s.Near(x, y));
+
+    public string? CantPlace(Thing t, int ignore = 0)
+    {
+        foreach (int c in t.Cells())
+        {
+            int x = c % Grounds.W, y = c / Grounds.W;
+            if (t.X < 0 || t.Y < 0 || t.X + t.W > Grounds.W || t.Y + t.H > Grounds.H) return "That's outside your land.";
+            if (y >= Grounds.PublicRoad) return "That land isn't yours.";
+            if (Ground.ThingAt(x, y) is { } o && o.Id != ignore) return $"There is already a {o.Def.Name.ToLowerInvariant()} here.";
+            if (Ground.Strips.Exists(s => s.Near(x, y))) return "Keep one tile clear beside the runway.";
+            if (Ground[c] != Cover.Grass) return "Paving is in the way.";
+            if (Claimed(x, y)) return "Builders are about to work here.";
+        }
+        return null;
+    }
+
+    /// <summary>The tiles of a drag that can become this surface.</summary>
+    public (List<int> tiles, int cost, string? why) PlanSurface(IEnumerable<int> cells, Cover to)
+    {
+        var list = new List<int>(); string? why = null;
+        foreach (int c in cells.Distinct())
+        {
+            int x = c % Grounds.W, y = c / Grounds.W;
+            if (Ground[c] == to || to == Cover.DirtTaxiway && Ground[c] == Cover.Taxiway) continue;
+            if (y >= Grounds.PublicRoad) why ??= "That land isn't yours.";
+            else if (Ground.ThingAt(x, y) is not null) why ??= "A building is in the way.";
+            else if (Ground.StripAt(x, y) is not null) continue;       // taxiways may be dragged right onto the runway
+            else if (Claimed(x, y)) why ??= "Builders are about to work here.";
+            else if (Ground[c] == Cover.Road || to == Cover.Road && Ground.Taxiable(c)) why ??= "Roads and taxiways can't cross yet.";
+            else list.Add(c);
+        }
+        if (list.Count == 0) why ??= "It's already there.";
+        return (list, list.Sum(c => SurfaceCost(c, to)), why);
+    }
+    int SurfaceCost(int c, Cover to) => to switch { Cover.DirtTaxiway => FieldTuning.DirtTaxiCost, Cover.Taxiway => FieldTuning.PavedTaxiCost, _ => FieldTuning.RoadCost };
+
+    public string? CantStrip(Strip s, int ignore = 0)
+    {
+        if (s.X < 1 || s.Y < 1 || s.X + s.W > Grounds.W - 1 || s.Y + s.H > Grounds.PublicRoad - 1) return "That's outside your land.";
+        if (ignore == 0 && Ground.Strips.Count + Jobs.Count(j => j.Kind == JobKind.NewStrip) >= 3) return "Three runways are plenty for an airfield like this.";
+        int least = FieldPlane.All.Where(p => !p.Paved).Min(p => p.NeedsSections(false));
+        if (s.Length < least) return $"A runway needs at least {least * Grounds.Cell:F0} metres.";
+        for (int y = s.Y - 1; y <= s.Y + s.H; y++) for (int x = s.X - 1; x <= s.X + s.W; x++)
+        {
+            if (!Grounds.In(x, y)) continue; bool on = s.Covers(x, y);
+            if (Ground.ThingAt(x, y) is { } t) return $"The {t.Def.Name.ToLowerInvariant()} is too close.";
+            if (Ground.Strips.Exists(o => o.Id != ignore && o.Near(x, y))) return "Runways can't touch or cross yet.";
+            if (on && Ground[Grounds.At(x, y)] != Cover.Grass) return "Paving is in the way.";
+            if (Jobs.Exists(j => j.Kind is JobKind.Build or JobKind.Move && j.Thing!.Covers(x, y) || on && j.Kind == JobKind.Surface && j.Tiles.Contains(Grounds.At(x, y)) || j.After is { } a && a.Id != ignore && a.Near(x, y))) return "Builders are about to work here.";
+        }
+        return null;
+    }
+    public static int StripCost(Strip s) => s.Length * s.Wide * FieldTuning.DirtRunwayCost;
+
+    // ---- Ordering ----
+
+    string? Order(Work j)
+    {
+        if (j.Cost > Money) return $"That costs ${j.Cost:N0} and you have ${MathF.Max(0, Money):N0}.";
+        j.Id = NextId++; j.HoursLeft = j.Hours; Earn(MoneyKind.Building, -j.Cost); Jobs.Add(j); GroundVersion++;
+        return null;
+    }
+
+    public string? OrderThing(ThingKind kind, int x, int y, int rot)
+    {
+        var t = new Thing { Id = NextId++, Kind = kind, X = x, Y = y, Rot = rot };
+        return CantPlace(t) ?? Order(new Work { Kind = JobKind.Build, Thing = t, Cost = t.Def.Cost, Hours = t.Def.Hours, Crew = t.Def.Crew });
+    }
+
+    /// <summary>Moving something costs builders half the time of building it, and no money.</summary>
+    public string? OrderMove(int id, int x, int y, int rot)
+    {
+        if (Ground.Find(id) is not { } o) return "It's gone.";
+        if (Jobs.Exists(j => j.Thing?.Id == id)) return "Builders are already on it.";
+        var t = o.Copy(); t.X = x; t.Y = y; t.Rot = rot;
+        return CantPlace(t, id) ?? Order(new Work { Kind = JobKind.Move, Thing = t, Hours = MathF.Max(0.5f, t.Def.Hours / 2), Crew = t.Def.Crew });
+    }
+
+    public string? CantRemove(Thing t)
+    {
+        if (t.Kind == ThingKind.Shed) return "You need the shed.";
+        if (Jobs.Exists(j => j.Thing?.Id == t.Id)) return "Builders are already on it.";
+        if (t.Pilot != 0) return $"{Pilots.Find(p => p.Id == t.Pilot)?.Name} leases it. End the lease first.";
+        if (Trips.Exists(b => b.State == TripState.Booked && b.Spot == t.Id) || Crafts.Exists(c => c.At == t.Id || c.Dest == t.Id)) return "A plane is using it.";
+        return null;
+    }
+    public string? OrderRemove(Thing t) => CantRemove(t) ?? Order(new Work { Kind = JobKind.Remove, Thing = t.Copy(), Hours = MathF.Max(0.3f, t.Def.Hours / 4), Crew = t.Def.Crew });
+
+    public string? OrderSurface(IEnumerable<int> cells, Cover to)
+    {
+        var (tiles, cost, why) = PlanSurface(cells, to); if (tiles.Count == 0) return why;
+        return Order(new Work { Kind = JobKind.Surface, Tiles = tiles, To = to, Cost = cost, Crew = Math.Min(8, 2 + tiles.Count / 6), Hours = tiles.Count * (to switch { Cover.DirtTaxiway => FieldTuning.DirtTaxiHours, Cover.Taxiway => FieldTuning.PavedTaxiHours, _ => FieldTuning.RoadHours }) });
+    }
+    public string? OrderClear(IEnumerable<int> cells)
+    {
+        var list = cells.Distinct().Where(c => Ground[c] != Cover.Grass && c / Grounds.W < Grounds.PublicRoad && !Jobs.Exists(j => j.Tiles.Contains(c))).ToList();
+        if (list.Count == 0) return "Nothing to remove here.";
+        return Order(new Work { Kind = JobKind.Clear, Tiles = list, Crew = Math.Min(8, 2 + list.Count / 6), Hours = list.Count * FieldTuning.ClearHours });
+    }
+    public string? OrderStrip(Strip s)
+    {
+        s.Paved = new byte[s.Length];
+        return CantStrip(s) ?? Order(new Work { Kind = JobKind.NewStrip, After = s, Strip = s.Id = NextId++, Cost = StripCost(s), Crew = 8, Hours = s.Length * s.Wide * FieldTuning.DirtRunwayHours });
+    }
+
+    /// <summary>The runway made longer at one end. New ground is dirt; planes can use it once all of it is ready.</summary>
+    public static Strip Longer(Strip s, int sections, bool atStart)
+    {
+        var a = s.Copy(); a.Length += sections; a.Paved = atStart ? [.. new byte[sections], .. s.Paved] : [.. s.Paved, .. new byte[sections]];
+        if (atStart) { if (s.Upright) a.Y -= sections; else a.X -= sections; }
+        return a;
+    }
+    public string? CantLengthen(Strip s, int sections, bool atStart) => sections < 1 ? "Drag away from the runway to make it longer." : Jobs.Exists(j => j.Strip == s.Id) ? "Builders are already busy with this runway." : CantStrip(Longer(s, sections, atStart), s.Id);
+    public string? OrderLonger(Strip s, int sections, bool atStart)
+    {
+        if (CantLengthen(s, sections, atStart) is { } no) return no;
+        return Order(new Work { Kind = JobKind.Extend, Strip = s.Id, After = Longer(s, sections, atStart), Cost = sections * s.Wide * FieldTuning.DirtRunwayCost, Crew = 8, Hours = sections * s.Wide * FieldTuning.DirtRunwayHours });
+    }
+
+    public (int cost, float hours) PavePrice(Strip s) { int n = s.Paved.Count(p => p == 0) * s.Wide; return (n * FieldTuning.PavedRunwayCost, n * FieldTuning.PavedRunwayHours); }
+    /// <summary>Paves what is still dirt. Builders only go on the runway while it is closed.</summary>
+    public string? OrderPaving(Strip s, Closure how, double from = 0)
+    {
+        if (Jobs.Exists(j => j.Strip == s.Id)) return "Builders are already busy with this runway.";
+        if (s.AllPaved) return "It's already paved.";
+        var (cost, hours) = PavePrice(s); var list = Enumerable.Range(0, s.Length).Where(i => s.Paved[i] == 0).ToList();
+        if (Order(new Work { Kind = JobKind.Pave, Strip = s.Id, Sections = list, Cost = cost, Hours = hours, Crew = 8 }) is { } no) return no;
+        Close(s, how, from); return null;
+    }
+
+    /// <summary>Hours of work a day a job gets with this closure and today's builders, for estimates.</summary>
+    public double DoneAt(float hoursLeft, int crew, Closure how, double from)
+    {
+        double perHour = Math.Min(crew, Trucks.Count * FieldTuning.BuildersPerTruck), need = hoursLeft / Math.Max(1, perHour) * 60, at = Math.Max(Now, from);
+        if (how != Closure.Nights) return at + need;
+        double night = FieldTuning.NightWorkTo + 1440 - FieldTuning.NightWorkFrom;
+        double start = Minute < FieldTuning.NightWorkTo ? Now : Math.Floor(Now / 1440) * 1440 + Math.Max(Minute, FieldTuning.NightWorkFrom);
+        while (true) { double end = Math.Floor((start - FieldTuning.NightWorkTo) / 1440 + 1) * 1440 + FieldTuning.NightWorkTo; if (need <= end - start) return start + need; need -= end - start; start = end + 1440 - night; }
+    }
+
+    public void Close(Strip s, Closure how, double from = 0) { s.Closed = how; s.ClosedFrom = Math.Max(from, Now); GroundVersion++; }
+
+    public string? OrderDesk() => Shed.Desk || Jobs.Exists(j => j.Kind == JobKind.Desk) ? "The front desk is taken care of." : Order(new Work { Kind = JobKind.Desk, Cost = 600, Hours = 3, Crew = 2 });
+
+    public string? BuyTruck()
+    {
+        if (Trucks.Count >= FieldTuning.MaxTrucks) return $"{FieldTuning.MaxTrucks} trucks is all there's room for.";
+        if (FieldTuning.TruckCost > Money) return $"A truck costs ${FieldTuning.TruckCost:N0}.";
+        Earn(MoneyKind.Building, -FieldTuning.TruckCost);
+        Trucks.Add(new Truck { Id = NextId++, Pos = TruckHome(Trucks.Count) }); return null;
+    }
+    public string? SellTruck()
+    {
+        if (Trucks.Count <= 1) return "Keep at least one.";
+        var t = Trucks.FindLast(t => t.State == BuilderState.Idle); if (t is null) return "They are all out working.";
+        Trucks.Remove(t); Earn(MoneyKind.Returned, FieldTuning.TruckCost * FieldTuning.SellShare); return null;
+    }
+
+    /// <summary>Calls a job off. What hasn't been built yet is paid back.</summary>
+    public void Withdraw(Work j)
+    {
+        Jobs.Remove(j); Earn(MoneyKind.Returned, MathF.Round(j.Cost * (1 - j.Progress)));
+        if (j.Kind == JobKind.Pave && Ground.Strips.Find(s => s.Id == j.Strip) is { } s) s.Closed = Closure.Open;
+        foreach (var t in Trucks.Where(t => t.Job == j.Id)) { t.Job = 0; t.State = BuilderState.Idle; }
+        GroundVersion++;
+    }
+    public void First(Work j) { Jobs.Remove(j); Jobs.Insert(0, j); }
+
+    public string JobTitle(Work j) => j.Kind switch
+    {
+        JobKind.Build => $"Build a {j.Thing!.Def.Name.ToLowerInvariant()}", JobKind.Move => $"Move the {j.Thing!.Def.Name.ToLowerInvariant()}", JobKind.Remove => $"Take away a {j.Thing!.Def.Name.ToLowerInvariant()}",
+        JobKind.Surface => $"{(j.To == Cover.Road ? "Road" : j.To == Cover.Taxiway ? "Paved taxiway" : "Dirt taxiway")}, {j.Tiles.Count} tiles", JobKind.Clear => $"Clear {j.Tiles.Count} tiles",
+        JobKind.NewStrip => $"New runway, {j.After!.Length * Grounds.Cell:F0} metres", JobKind.Extend => $"Lengthen the runway to {j.After!.Length * Grounds.Cell:F0} metres", JobKind.Pave => $"Pave the runway, {j.Sections.Count * Grounds.Cell:F0} metres", _ => "Front desk in the shed",
+    };
+
+    public int BuildersOn(Work j) => Trucks.Count(t => t.Job == j.Id && t.State == BuilderState.Working && t.WalkLeft <= 0) * FieldTuning.BuildersPerTruck;
+
+    /// <summary>Where the work is going on right now.</summary>
+    public Vector2 SiteOf(Work j) => j.Kind switch
+    {
+        JobKind.Build or JobKind.Move or JobKind.Remove => j.Thing!.Center, JobKind.Desk => Shed.Center,
+        JobKind.Surface or JobKind.Clear => Grounds.Mid(j.Tiles[Math.Min(j.Done, j.Tiles.Count - 1)]),
+        JobKind.Pave => Ground.Strips.Find(s => s.Id == j.Strip)!.Section(j.Sections[Math.Min(j.Done, j.Sections.Count - 1)]),
+        JobKind.Extend => Ground.Strips.Find(s => s.Id == j.Strip) is { } s && j.After is { } a ? a.Section((a.X, a.Y) != (s.X, s.Y) ? (int)((a.Length - s.Length) * (1 - j.Progress)) : s.Length + (int)((a.Length - s.Length - 1) * j.Progress)) : default,
+        _ => j.After!.Section((int)((j.After.Length - 1) * j.Progress)),
+    };
+
+    // ---- Working ----
+
+    /// <summary>Why builders can't do anything on this job just now, or null.</summary>
+    string? Blocked(Work j)
+    {
+        switch (j.Kind)
+        {
+            case JobKind.Pave:
+                var s = Ground.Strips.Find(s => s.Id == j.Strip)!;
+                if (!s.ClosedAt(Now)) return s.Closed == Closure.Nights ? "Waiting for the runway to close tonight" : s.Closed == Closure.From ? $"Waiting for the runway to close {When(s.ClosedFrom)}" : "Waiting for you to close the runway";
+                return Crafts.Exists(c => c.Strip == s.Id) ? "Waiting for the last plane to leave the runway" : null;
+            case JobKind.Surface or JobKind.Clear when Ground.Taxiable(j.Tiles[Math.Min(j.Done, j.Tiles.Count - 1)]):
+                int tile = j.Tiles[Math.Min(j.Done, j.Tiles.Count - 1)];
+                return Crafts.Exists(c => c.Moves && c.Route.Skip(c.Along).Contains(tile)) ? "Waiting for a plane to pass" : null;
+            case JobKind.Move or JobKind.Remove:
+                return Crafts.Exists(c => c.Dest == j.Thing!.Id) ? "Waiting for a plane to park" : null;
+            default: return null;
+        }
+    }
+
+    void StepWorks()
+    {
+        if (Ticks % 5 == 0) GiveOrders();
+        foreach (var t in Trucks) StepTruck(t);
+        busyTiles.Clear(); busyThings.Clear();
+        for (int i = Jobs.Count - 1; i >= 0; i--)
+        {
+            var j = Jobs[i]; int n = Math.Min(j.Crew, BuildersOn(j)); if (n == 0) continue;
+            if (j.Kind is JobKind.Surface or JobKind.Clear) busyTiles.Add(j.Tiles[Math.Min(j.Done, j.Tiles.Count - 1)]);
+            if (j.Kind is JobKind.Move or JobKind.Remove) busyThings.Add(j.Thing!.Id);
+            j.HoursLeft -= n * Tuning.Tick / Tuning.SecondsPerGameMinute / 60;
+            Advance(j);
+            if (j.HoursLeft <= 0) Finish(j);
+        }
+    }
+
+    /// <summary>Opens the tiles and runway sections that are finished.</summary>
+    void Advance(Work j)
+    {
+        int all = j.Kind == JobKind.Pave ? j.Sections.Count : j.Tiles.Count; if (all == 0) return;
+        int now = Math.Min(all, (int)(all * j.Progress + 1e-4f)); if (j.HoursLeft <= 0) now = all;
+        for (; j.Done < now; j.Done++)
+        {
+            if (j.Kind == JobKind.Pave) Ground.Strips.Find(s => s.Id == j.Strip)!.Paved[j.Sections[j.Done]] = 1;
+            else Ground[j.Tiles[j.Done]] = j.Kind == JobKind.Clear ? Cover.Grass : j.To;
+            GroundVersion++;
+        }
+    }
+
+    void Finish(Work j)
+    {
+        Jobs.Remove(j); GroundVersion++;
+        foreach (var t in Trucks.Where(t => t.Job == j.Id)) { t.Job = 0; t.State = BuilderState.Idle; }
+        switch (j.Kind)
+        {
+            case JobKind.Build: Ground.Things.Add(j.Thing!); break;
+            case JobKind.Move:
+                var o = Ground.Find(j.Thing!.Id)!; (o.X, o.Y, o.Rot) = (j.Thing.X, j.Thing.Y, j.Thing.Rot);
+                foreach (var c in Crafts.Where(c => c.At == o.Id)) { c.Pos = o.Center; c.Heading = Angle(-o.Front); }
+                break;
+            case JobKind.Remove: Ground.Things.RemoveAll(t => t.Id == j.Thing!.Id); Earn(MoneyKind.Returned, MathF.Round(j.Thing!.Def.Cost * FieldTuning.SellShare)); break;
+            case JobKind.NewStrip: Ground.Strips.Add(j.After!); break;
+            case JobKind.Extend: var was = Ground.Strips.Find(s => s.Id == j.Strip)!; was.X = j.After!.X; was.Y = j.After.Y; was.Length = j.After.Length; was.Paved = j.After.Paved; break;
+            case JobKind.Pave: Ground.Strips.Find(s => s.Id == j.Strip)!.Closed = Closure.Open; break;
+            case JobKind.Desk: Shed.Desk = true; break;
+        }
+        foreach (var t in Trips.Where(t => t.State != TripState.Over)) Measure(t);
+        string lacks = j.Kind == JobKind.Build && Ground.Lacks(j.Thing!) is { } l ? " " + l : "";
+        Tell($"Finished: {JobTitle(j)}.{lacks}", lacks.Length > 0 ? -1 : 1, j.Kind == JobKind.Desk ? Shed.Center : SiteOfDone(j));
+    }
+    Vector2 SiteOfDone(Work j) => j.Thing?.Center ?? j.After?.Section(j.After.Length / 2) ?? (j.Tiles.Count > 0 ? Grounds.Mid(j.Tiles[^1]) : Ground.Strips.Find(s => s.Id == j.Strip)?.Section(0) ?? default);
+
+    /// <summary>Trucks take the first job on the list that has room for them. Extra trucks go to the next.</summary>
+    void GiveOrders()
+    {
+        foreach (var j in Jobs) j.Why = Blocked(j) ?? "";
+        foreach (var t in Trucks.Where(t => t.Job != 0)) if (Jobs.Find(j => j.Id == t.Job) is not { } j || j.Why.Length > 0) { t.Job = 0; t.State = BuilderState.Idle; }
+        foreach (var t in Trucks)
+        {
+            if (t.Strip != 0 && t.State == BuilderState.Driving) continue;
+            int at = t.Job == 0 ? int.MaxValue : Jobs.FindIndex(j => j.Id == t.Job);
+            for (int i = 0; i < Jobs.Count && i < at; i++)
+            {
+                var j = Jobs[i];
+                if (j.Why.Length > 0 || (Trucks.Count(o => o != t && o.Job == j.Id) + 1) * FieldTuning.BuildersPerTruck > Math.Max(j.Crew, FieldTuning.BuildersPerTruck)) continue;
+                if (SendTruck(t, SiteOf(j), j)) { t.Job = j.Id; break; }
+                j.Why = "The truck can't get there";
+            }
+            if (t.Job == 0 && t.State == BuilderState.Idle && Vector2.Distance(t.Pos, TruckHome(Trucks.IndexOf(t))) > 3) SendTruck(t, TruckHome(Trucks.IndexOf(t)), null);
+            // Long jobs move along, and the truck with them.
+            if (t.State == BuilderState.Working && Jobs.Find(j => j.Id == t.Job) is { } mine && Vector2.Distance(t.Site, SiteOf(mine)) > 30) SendTruck(t, SiteOf(mine), mine);
+        }
+    }
+
+    bool SendTruck(Truck t, Vector2 to, Work? j)
+    {
+        int site = CellAt(to), sx = site % Grounds.W, sy = site / Grounds.W;
+        bool OnOpenStrip(int c) => Ground.StripAt(c % Grounds.W, c / Grounds.W) is { } s && !(s.ClosedAt(Now) && StripFree(s));
+        float Cost(int c) => Ground.ThingAt(c % Grounds.W, c / Grounds.W) is { Kind: not ThingKind.CarPark } ? float.PositiveInfinity : OnOpenStrip(c) ? 14 : Ground[c] != Cover.Grass ? 1 : 2.2f;
+        // Stop beside the work, off the taxiways. The crew walks the rest, also into the shed.
+        bool Beside(int c)
+        {
+            int dx = Math.Abs(c % Grounds.W - sx), dy = Math.Abs(c / Grounds.W - sy); int near = j is null ? 0 : 2;
+            return Math.Max(dx, dy) <= near && (j is null || Math.Max(dx, dy) > 0) && !float.IsInfinity(Cost(c)) && !Ground.Taxiable(c) && (j?.Kind == JobKind.Pave || Ground.StripAt(c % Grounds.W, c / Grounds.W) is null)
+                && (j?.Thing is not { } th || j.Kind == JobKind.Remove || !th.Covers(c % Grounds.W, c / Grounds.W));
+        }
+        var way = Walkway([CellAt(t.Pos)], Beside, Cost, true); if (way is null) return false;
+        var pts = way.Skip(1).Select(c => Grounds.Mid(c)).ToList(); int slot = Trucks.IndexOf(t);
+        if (j is null) { if (pts.Count > 0) pts[^1] = to; else pts.Add(to); } else if (pts.Count > 0) pts[^1] += new Vector2(slot % 3 - 1, slot / 3) * 2.8f;
+        t.Path = [.. pts]; t.Leg = 0; t.State = BuilderState.Driving; t.Site = to; t.WalkLeft = 0;
+        return true;
+    }
+
+    void StepTruck(Truck t)
+    {
+        if (t.WalkLeft > 0) t.WalkLeft -= Tuning.Tick;
+        if (t.State != BuilderState.Driving && !(t.State == BuilderState.Idle && t.Strip != 0)) return;
+        // Never on a runway that a plane is using or about to use.
+        var here = Ground.Strips.Find(s => s.Covers(Grounds.CellOf(t.Pos).x, Grounds.CellOf(t.Pos).y));
+        if (here is not null && !here.ClosedAt(Now)) t.Strip = here.Id;     // it reopened, or work was called off
+        if (t.Leg < t.Path.Length)
+        {
+            var (x, y) = Grounds.CellOf(t.Path[t.Leg]);
+            if (Ground.StripAt(x, y) is { } s && t.Strip != s.Id && here != s)
+            {
+                if (s.ClosedAt(Now) ? Crafts.Exists(c => c.Strip == s.Id) : !StripFree(s)) return;
+                if (!s.ClosedAt(Now)) t.Strip = s.Id;
+            }
+        }
+        if (t.Strip != 0 && here is null && !t.Path.Skip(t.Leg).Take(1).Any(p => Ground.StripAt(Grounds.CellOf(p).x, Grounds.CellOf(p).y) is not null)) t.Strip = 0;
+        bool grass = Ground[CellAt(t.Pos)] == Cover.Grass;
+        if (!Go(ref t.Pos, ref t.Heading, t.Path, ref t.Leg, grass ? FieldTuning.TruckGrassSpeed : FieldTuning.TruckRoadSpeed, 0.2f)) return;
+        t.Strip = 0; t.State = t.Job != 0 ? BuilderState.Working : BuilderState.Idle; t.WalkLeft = t.Job != 0 ? Vector2.Distance(t.Pos, t.Site) / FieldTuning.Walk : 0;
+    }
+}

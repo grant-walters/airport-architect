@@ -1,0 +1,8 @@
+[
+  { "kind": "tieDown", "name": "Tie-down", "w": 2, "h": 2, "cost": 300, "hours": 1.5, "crew": 2, "upkeep": 0, "needs": "taxiway", "help": "A marked spot on the grass for one plane. Lease it to a local for a small daily rent, or keep it free for visitors. Its open side must touch a taxiway." },
+  { "kind": "hangar", "name": "Small hangar", "w": 2, "h": 2, "cost": 1500, "hours": 12, "crew": 6, "upkeep": 6, "needs": "taxiway", "help": "A roof for one plane. Keen pilots pay more rent for it, fly more often and buy more fuel. Its doors must touch a taxiway." },
+  { "kind": "pump", "name": "Fuel pump", "w": 2, "h": 2, "cost": 1200, "hours": 5, "crew": 4, "upkeep": 8, "needs": "taxiway", "help": "One plane at a time taxis up and fills its tanks. Its open side must touch a taxiway." },
+  { "kind": "carPark", "name": "Car park", "w": 2, "h": 2, "cost": 400, "hours": 3, "crew": 4, "upkeep": 0, "needs": "road", "help": "Eight spaces for pilots and their friends. Its open side must touch a road. When it's full they park beside the public road and walk." },
+  { "kind": "bench", "name": "Picnic bench", "w": 1, "h": 1, "cost": 60, "hours": 0.3, "crew": 2, "upkeep": 0, "needs": "", "help": "A place to sit and watch the planes. Up to four of them add a little goodwill with every flight." },
+  { "kind": "shed", "name": "Office shed", "w": 2, "h": 1, "cost": 0, "hours": 0, "crew": 2, "upkeep": 0, "needs": "", "help": "Your office. Builder trucks wait beside it." }
+]

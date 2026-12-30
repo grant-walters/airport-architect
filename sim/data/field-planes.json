@@ -1,0 +1,5 @@
+[
+  { "id": "guzzy-127", "speed": 30, "paved": false, "landingFee": 60, "fuelProfit": 60, "fuelMinutes": 6, "local": 0.72, "visitor": 0.72 },
+  { "id": "guzzy-tacoma", "speed": 36, "paved": false, "landingFee": 110, "fuelProfit": 130, "fuelMinutes": 9, "local": 0.28, "visitor": 0.28 },
+  { "id": "bybelcraft-jack-air", "speed": 52, "paved": true, "landingFee": 180, "fuelProfit": 220, "fuelMinutes": 11, "local": 0, "visitor": 0 }
+]
