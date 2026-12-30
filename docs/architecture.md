@@ -80,7 +80,9 @@ The first campaign stage is its own simulation, in `sim/Field/`. It runs without
 | --- | --- |
 | `FieldScreen.cs` | The recreational airfield: clock, tools and the control test |
 | `FieldHud.cs` | Its panels |
-| `FieldView.cs`, `FieldModels.cs` | Draw it, and make its hangars, shed, pump and trucks |
+| `FieldView.cs` | Draws it: ground, buildings, building sites, planes, people, and the farmland around it |
+| `FieldModels.cs` | Hands out one model at a time, for previews and pictures |
+| `Scatter.cs` | Trees, grass and other things that never move, in squares so that what is far away or out of view costs little |
 | `PlanView.cs` | What is only planned: the grid, previews made from the real models, blueprints of ordered work, outlines |
 | `Pictures.cs` | Icons, and the pictures on the build menu, taken from the real models when the menu opens |
 | `GameScreen.cs` | Runs the day, building tools, undo |
@@ -126,7 +128,7 @@ godot --path game -- --play starter --until 06:50 --why MA118 --shot out.png
 
 `--play campaign` and `--play sandbox` start an airport. `--days 9` lets the automatic player run it for nine days first, `--fire engine --until fire` stages an emergency, `--save` and `--load test-campaign` try a save, and `--menu new` opens a title page.
 
-`--play field` starts the recreational airfield, and takes the same `--days`, `--until`, `--view`, `--panel` and `--tryui`. `--alone` leaves the automatic player out, `--wait landing` runs until a plane is doing that, and `--tool DirtTaxiway,10,-105,199,-132` holds a drag, which `--commit` lets go of.
+`--play field` starts the recreational airfield, and takes the same `--days`, `--until`, `--view`, `--panel` and `--tryui`. `--alone` leaves the automatic player out, `--wait landing` runs until a plane is doing that, `--site 0.5` until a hangar is half built, and `--tool DirtTaxiway,10,-105,199,-132` holds a drag, which `--commit` lets go of.
 
 `--tryui` clicks through the building tools, or through a first campaign day, and says which work. `--view x,z,turn,tilt,distance` places the camera, `--overlay crowding` colors the floor, `--panel review` opens a window and `--crowdtest 12` runs the performance test with 12 seconds a step.
 
@@ -140,6 +142,7 @@ All of them are made by scripts, so a change is an edit and a rerun, not a new d
 | --- | --- |
 | `python art/planes.py` | A model for each plane in `game/models/planes/`, and `planes.json` with door, lamp and size facts |
 | `python art/things.py` | Vehicles, cars and furniture in `game/models/things/` |
+| `python art/field.py` | Everything on and around the small airfield: hangars and their half-built stages, office, pump, builder truck, fences, trees, homes and barns. Also in `game/models/things/` |
 | `python art/liveries.py` | Pictures for each airline in `game/liveries/<airline id>/`, and `liveries.json` with colors |
 
 Any airline fits any plane, because paint is placed by share of the body and not by model. To add an airline, give it a folder with `body.png` and `tail.png`, an optional `title.png`, and an entry in `liveries.json`. `aircraft.json` picks the model with `shape`.

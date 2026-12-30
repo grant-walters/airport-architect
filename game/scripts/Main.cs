@@ -45,6 +45,7 @@ public partial class Main : Node
     public async System.Threading.Tasks.Task Shoot(int frames)
     {
         for (int i = 0; i < frames; i++) await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        GD.Print($"{Performance.GetMonitor(Performance.Monitor.RenderTotalDrawCallsInFrame)} draw calls, {Performance.GetMonitor(Performance.Monitor.RenderTotalPrimitivesInFrame) / 1000:F0}k triangles with shadows");
         GetViewport().GetTexture().GetImage().SavePng(Args["shot"]);
         GetTree().Quit();
     }

@@ -8,5 +8,8 @@
   "maggie-air": {"nacelle": "#7c2247", "winglet": "#f0a6b8", "belly": "#7c2247", "wing": "#fbf6f2", "title": [0.3, 0.86, 0.32], "aspect": 3.663},
   "local-pilots": {"nacelle": "#f5f5f1", "winglet": "#1f4e8c", "belly": "#f5f5f1", "wing": "#f5f5f1"},
   "local-pilots-2": {"nacelle": "#f5f5f1", "winglet": "#a32a26", "belly": "#f5f5f1", "wing": "#f5f5f1"},
-  "local-pilots-3": {"nacelle": "#f3efe2", "winglet": "#1f6b55", "belly": "#f3efe2", "wing": "#f3efe2"}
+  "local-pilots-3": {"nacelle": "#f3efe2", "winglet": "#1f6b55", "belly": "#f3efe2", "wing": "#f3efe2"},
+  "local-pilots-4": {"nacelle": "#e3a81f", "winglet": "#e3a81f", "belly": "#e3a81f", "wing": "#f4ead0"},
+  "local-pilots-5": {"nacelle": "#6fa3c0", "winglet": "#6fa3c0", "belly": "#6fa3c0", "wing": "#f3f3ee"},
+  "local-pilots-6": {"nacelle": "#7a2f35", "winglet": "#7a2f35", "belly": "#7a2f35", "wing": "#efe4cb"}
 }

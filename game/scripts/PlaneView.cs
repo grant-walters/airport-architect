@@ -50,7 +50,7 @@ public static class Liveries
     public static string For(string airline, int number)
     {
         if (!all.ContainsKey(airline)) airline = "local-pilots";
-        return airline == "local-pilots" && number % 3 is var n && n > 0 ? $"local-pilots-{n + 1}" : airline;
+        return airline == "local-pilots" && number % 6 is var n && n > 0 ? $"local-pilots-{n + 1}" : airline;
     }
 
     public static ShaderMaterial Paint(string livery, string shape)
