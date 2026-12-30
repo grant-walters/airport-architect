@@ -124,7 +124,7 @@ def bodie():
         a = i * math.tau / 16
         t += path(f'M{256 + math.cos(a - .1) * 128:.0f} {262 + math.sin(a - .1) * 128:.0f} L{256 + math.cos(a) * 200:.0f} {262 + math.sin(a) * 200:.0f} L{256 + math.cos(a + .1) * 128:.0f} {262 + math.sin(a + .1) * 128:.0f}Z', sun)
     t += circle(256, 262, 112, sun) + path('M-20 330 Q60 280 140 330 T300 330 T460 330 T620 330 L620 540 L-20 540Z', sky) + path('M-60 400 Q20 350 100 400 T260 400 T420 400 T580 400 L620 540 L-60 540Z', sand)
-    n = title([('Bodie', 'Pacifico', coral, 120, 0, 0, dict(bold=3)), ('holidays', 'Pacifico', sea, 76, 318, 40, dict(bold=3))])
+    n = title([('Bodie', 'Pacifico', sea, 120, 0, 0, dict(bold=4)), ('holidays', 'Pacifico', coral, 84, 318, 34, dict(bold=4))])
     return dict(body=body(b), tail=fin(t), title=n, nacelle=sun, winglet=coral, belly=sand, wing=sand, at=[0.30, 0.86, 0.27])
 
 

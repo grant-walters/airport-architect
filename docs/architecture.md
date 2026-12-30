@@ -38,7 +38,10 @@ The crowd reads positions from one set of arrays and writes to another. That let
 | File | Job |
 | --- | --- |
 | `GameScreen.cs` | Runs the day, building tools, undo |
-| `WorldView.cs` | Ground, building, planes, vehicles, bags, light |
+| `WorldView.cs` | Ground, building, vehicles, bags |
+| `PlaneView.cs` | Plane models, airline paint, and every small lamp |
+| `Daylight.cs` | Sun, moon, sky and apron floodlights for any hour |
+| `Showroom.cs` | A test scene for looking at plane models |
 | `Batches.cs` | Draws thousands of boxes or people in one go |
 | `Hud.cs` | Panels |
 | `CrowdTest.cs` | The performance test on the title screen |
@@ -54,3 +57,24 @@ godot --path game -- --play starter --until 06:50 --why PL342 --shot out.png
 ```
 
 `--tryui` clicks through the building tools and says which work. `--view x,z,turn,tilt,distance` places the camera, `--overlay crowding` colors the floor, `--panel review` opens a window and `--crowdtest 12` runs the performance test with 12 seconds a step.
+
+`--light 21:30` shows any hour of the day without changing the simulation, and `--nohud` hides the panels.
+
+## Planes and airline paint
+
+Both are made by scripts, so a change is an edit and a rerun, not a new download.
+
+| Run | Makes |
+| --- | --- |
+| `python art/planes.py` | A model for each plane in `game/models/planes/`, and `planes.json` with door, lamp and size facts |
+| `python art/liveries.py` | Pictures for each airline in `game/liveries/<airline id>/`, and `liveries.json` with colors |
+
+Any airline fits any plane, because paint is placed by share of the body and not by model. To add an airline, give it a folder with `body.png` and `tail.png`, an optional `title.png`, and an entry in `liveries.json`. `aircraft.json` picks the model with `shape`.
+
+Parked planes line up by their front door, so stairs and passengers meet the door whatever the size. See `PlaneView.StandShift`.
+
+To look at models without playing:
+
+```
+godot --path game res://showroom.tscn -- --shots "a.png;tylero_939@pluto-airways@0@0@0;15:00;-30,12,-30,0,3,0"
+```
