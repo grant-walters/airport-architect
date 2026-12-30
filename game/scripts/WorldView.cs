@@ -15,6 +15,7 @@ public partial class WorldView : Node3D
     BoxBatch floors = null!, solid = null!, glow = null!, glass = null!, moving = null!, movingGlow = null!, ghost = null!, field = null!, fieldGlow = null!, puffs = null!, flames = null!;
     readonly Dictionary<Plane, PlaneView> planes = [];
     Daylight day = null!; ApronLights apron = null!; LightPoints lamps = null!;
+    Paving paving = null!;
     ThingBatch parked = null!, furniture = null!, traffic = null!;
     readonly Dictionary<Kind, BoxModel> models = [];
     MeshInstance3D overlay = null!;
@@ -32,7 +33,7 @@ public partial class WorldView : Node3D
         solid = BoxBatch.Make(this); glow = BoxBatch.Make(this, glow: true); glass = BoxBatch.Make(this, glass: true, shader: "glass"); floors = BoxBatch.Make(this, shadows: false, shader: "floor");
         moving = BoxBatch.Make(this); movingGlow = BoxBatch.Make(this, glow: true); ghost = BoxBatch.Make(this, glow: true); puffs = BoxBatch.Make(this, shadows: false, shader: "puff", flat: true); flames = BoxBatch.Make(this, shadows: false, shader: "flame", flat: true);
         parked = ThingBatch.Make(this); furniture = ThingBatch.Make(this); traffic = ThingBatch.Make(this);
-        AddChild(new MeshInstance3D { Mesh = new PlaneMesh { Size = new(5000, 4000) }, Position = new(100, -0.06f, 0), MaterialOverride = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/ground.gdshader") } });
+        paving = new Paving(); AddChild(paving);
         BuildLight();
         overlayTexture = ImageTexture.CreateFromImage(overlayImage);
         overlay = new MeshInstance3D
@@ -94,7 +95,13 @@ public partial class WorldView : Node3D
                 bool outer = false;
                 for (int k = 0; k < 4; k++) if (!Built(x + (k == 0 ? 1 : k == 1 ? -1 : 0), y + (k == 2 ? 1 : k == 3 ? -1 : 0))) outer = true;
                 bool h = Joins(x - 1, y) || Joins(x + 1, y), v = Joins(x, y - 1) || Joins(x, y + 1);
-                float h0 = belt != BeltDir.None ? 1.5f : 0;     // belts pass under a hatch
+                float h0 = 0;
+                if (belt != BeltDir.None && t == Tile.Wall)
+                {   // belts pass through a framed hatch with rubber flaps
+                    bool ns = belt is BeltDir.North or BeltDir.South; h0 = 1.25f; outer = false;
+                    Hatch(new(x + 0.5f, 0, y + 0.5f), ns, 0.9f, h0);
+                    if (LowWalls) continue;
+                }
                 if (t == Tile.Door)
                 {
                     if (!LowWalls) { solid.Add(c with { Y = 3.05f }, h ? new(1, 0.7f, 0.22f) : new(0.22f, 0.7f, 1), frame); glow.Add(c with { Y = 2.74f }, h ? new(0.8f, 0.05f, 0.26f) : new(0.26f, 0.05f, 0.8f), new("ffe9bd")); }
@@ -120,12 +127,80 @@ public partial class WorldView : Node3D
                 if (v) Piece(c, new(0.24f, 0, 1));
                 if (outer && !LowWalls && (x + y) % 4 == 0) solid.Add(c with { Y = 1.7f }, new(0.26f, 3.4f, 0.26f), frame);
             }
+        foreach (var o in l.Objects) if (o.Kind is Kind.SortRoom or Kind.Claim) BagRoom(l, o, wallH, wall, frame, Built);
         foreach (var o in l.Objects)
         {
             var corner = o.ToWorld(0, 0); var north = o.ToWorld(1, 0) - o.ToWorld(1, 1);
             furniture.Add(ThingBatch.For(o.Kind), new(corner.X, 0.05f, corner.Y), new(north.X, north.Y), null, 1, o.Open || o.Def.WagePerHour == 0);
         }
         floors.End(); solid.End(); glow.End(); glass.End(); furniture.End();
+    }
+
+    static readonly Color Rubber = new("1b1d20"), Steel = new("9aa3a9"), Hazard = new("d9a520");
+
+    /// <summary>A steel frame with rubber flaps. "ns" means things pass through it going north or south.</summary>
+    void Hatch(Vector3 at, bool ns, float wide, float high)
+    {
+        void Part(float across, float y, float w, float h, float deep, Color c, float along = 0) =>
+            solid.Add(at + (ns ? new Vector3(across, y, along) : new Vector3(along, y, across)), ns ? new(w, h, deep) : new(deep, h, w), c);
+        foreach (float s in new[] { -1f, 1f }) Part(s * (wide / 2 + 0.03f), high / 2, 0.09f, high, 0.36f, Steel);
+        Part(0, high, wide + 0.15f, 0.1f, 0.36f, Steel);
+        int n = Math.Max(3, (int)(wide / 0.24f)); float each = wide / n;
+        for (int i = 0; i < n; i++) { float low = 0.68f + i % 2 * 0.06f; Part(-wide / 2 + (i + 0.5f) * each, (high + low) / 2, each * 0.88f, high - low, 0.03f, Rubber, i % 2 * 0.03f); }
+    }
+
+    /// <summary>
+    /// Closes the walls round a sorting room or baggage claim: a loading door where carts pull up, wall beside it, and, for the
+    /// sorting room, a glazed partition toward the inside with a hatch for every belt that comes in.
+    /// </summary>
+    void BagRoom(Layout l, PlacedObject o, float wallH, Color wall, Color frame, Func<int, int, bool> built)
+    {
+        bool sort = o.Kind == Kind.SortRoom;
+        for (int side = 0; side < 4; side++)
+        {   // north, east, south, west
+            bool ns = side % 2 == 0; int length = ns ? o.W : o.H; (int x, int y) step = side switch { 0 => (0, -1), 1 => (1, 0), 2 => (0, 1), _ => (-1, 0) };
+            (int x, int y) Cell(int i) => side switch { 0 => (o.X + i, o.Y), 1 => (o.X + o.W - 1, o.Y + i), 2 => (o.X + i, o.Y + o.H - 1), _ => (o.X, o.Y + i) };
+            bool Open(int i) { var (x, y) = Cell(i); x += step.x; y += step.y; return !built(x, y) && l.ObjectAt(x, y) is null; }
+            // Carts stop on the lot's own edge, so that is where the loading door goes.
+            bool dock = side switch { 0 => o.Y == 0, 1 => o.X + o.W == W, 2 => false, _ => o.X == 0 } && Open(length / 2);
+            int from = length / 2 - 1, to = from + (length % 2 == 0 ? 2 : 3);
+            for (int i = 0; i < length; i++)
+            {
+                var (x, y) = Cell(i); var c = new Vector3(x + 0.5f, 0, y + 0.5f);
+                Vector3 Size(float along, float high, float thick) => ns ? new(along, high, thick) : new(thick, high, along);
+                if (Open(i))
+                {
+                    if (dock && i >= from && i < to) continue;
+                    if (LowWalls) { solid.Add(c with { Y = wallH / 2 }, Size(1, wallH, 0.24f), wall); solid.Add(c with { Y = wallH + 0.03f }, Size(1, 0.07f, 0.29f), frame); continue; }
+                    solid.Add(c with { Y = 0.35f }, Size(1, 0.7f, 0.24f), wall); solid.Add(c with { Y = 3.3f }, Size(1, 0.3f, 0.24f), frame);
+                    glass.Add(c with { Y = 1.95f }, Size(1, 2.5f, 0.07f), new Color(0.55f, 0.72f, 0.78f, 0.22f));
+                    if (i == 0 || i == length - 1) solid.Add(c with { Y = 1.7f }, new(0.26f, 3.4f, 0.26f), frame);
+                    continue;
+                }
+                if (!sort) continue;
+                var edge = c + new Vector3(step.x, 0, step.y) * 0.44f; int bx = x + step.x, by = y + step.y;
+                if (l[bx, by] == Tile.Wall) continue;
+                var belt = Layout.InLot(bx, by) ? l.Floors[o.Floor].Belts[Layout.At(bx, by)] : BeltDir.None;
+                bool enters = belt == side switch { 0 => BeltDir.South, 1 => BeltDir.West, 2 => BeltDir.North, _ => BeltDir.East };
+                if (enters) { Hatch(edge, ns, 0.86f, 1.25f); if (!LowWalls) solid.Add(edge with { Y = 1.65f }, Size(1, 0.7f, 0.1f), wall); }
+                else solid.Add(edge with { Y = LowWalls ? 0.45f : 0.55f }, Size(1, LowWalls ? 0.9f : 1.1f, 0.1f), wall);
+                if (LowWalls) continue;
+                float sill = enters ? 2 : 1.1f;
+                glass.Add(edge with { Y = (sill + 2.5f) / 2 }, Size(1, 2.5f - sill, 0.04f), new Color(0.55f, 0.72f, 0.78f, 0.2f));
+                solid.Add(edge with { Y = 2.54f }, Size(1, 0.08f, 0.12f), frame);
+                if (i % 2 == 0) solid.Add(edge + Size(-0.5f, 1.27f, 0) with { Y = 1.27f }, new(0.08f, 2.54f, 0.08f), frame);
+            }
+            if (!dock) continue;
+            // The loading door: a half-raised shutter over rubber strips, with a short belt carrying bags through.
+            var (ax, ay) = Cell(from); float wide = to - from; var mid = new Vector3(ax + 0.5f, 0, ay + 0.5f) + (ns ? new Vector3((wide - 1) / 2, 0, 0) : new Vector3(0, 0, (wide - 1) / 2)); var outward = new Vector3(step.x, 0, step.y);
+            Vector3 Box(float along, float high, float thick) => ns ? new(along, high, thick) : new(thick, high, along);
+            Hatch(mid, ns, wide - 0.2f, LowWalls ? 1.25f : 1.9f);
+            foreach (float s in new[] { -1f, 1f }) solid.Add(mid + Box(s * (wide / 2 - 0.1f), 0, 0) with { Y = 0.5f } + outward * 0.35f, new(0.16f, 1, 0.16f), Hazard);
+            solid.Add(mid + outward * 0.1f + Vector3.Up * 0.3f, Box(wide - 0.4f, 0.5f, 1.5f), Steel); solid.Add(mid + outward * 0.1f + Vector3.Up * 0.57f, Box(wide - 0.6f, 0.05f, 1.5f), Rubber);
+            if (LowWalls) continue;
+            for (int k = 0; k < 5; k++) solid.Add(mid + Vector3.Up * (2.05f + k * 0.23f), Box(wide, 0.21f, k % 2 == 0 ? 0.2f : 0.17f), new("b9c1c5"));     // the shutter
+            solid.Add(mid + Vector3.Up * 3.3f, Box(wide, 0.3f, 0.3f), frame);
+        }
     }
 
     void StampObject(PlacedObject o, BoxBatch s, BoxBatch g, Color? tint)
@@ -145,7 +220,7 @@ public partial class WorldView : Node3D
     public void Draw(Simulation? sim, float alpha, float dt)
     {
         moving.Begin(); movingGlow.Begin(); puffs.Begin(); flames.Begin(); traffic.Begin(); lamps.Begin();
-        if (sim is not null) { DrawCars(sim); DrawVehicles(sim); DrawBags(sim); DrawPlanes(sim, dt); DrawFire(sim); }
+        if (sim is not null) { DrawCars(sim); DrawVehicles(sim, alpha, dt); DrawBags(sim); DrawPlanes(sim, alpha, dt); DrawFire(sim); }
         else { DrawParkedTrucks(); foreach (var n in planes.Values) n.QueueFree(); planes.Clear(); }
         foreach (var (at, c, size) in fieldLamps) lamps.Add(at, c, size, 1.5f);
         if (Night > 0.05f) apron.AddLamps(lamps);
@@ -164,8 +239,34 @@ public partial class WorldView : Node3D
         }
     }
 
-    void DrawVehicles(Simulation sim)
+    /// <summary>
+    /// How a vehicle looks while the simulation moves it in straight lines and square corners. The front eases after the simulated
+    /// point and the back wheels follow the front, so it swings round corners, and backs up when it has to turn round.
+    /// </summary>
+    sealed class Glide
     {
+        public Vector2 Was, Now, Front, Back; public long Tick = -1;
+        public Vector2 Face => (Front - Back).Normalized();
+        public Vector2 Middle(float wheels) => Front - Face * wheels / 2;
+    }
+    readonly Dictionary<Vehicle, Glide> glides = [];
+
+    Glide Drive(Simulation sim, Vehicle v, float wheels, float alpha, float dt)
+    {
+        var at = new Vector2(v.Pos.X, v.Pos.Y); var face = new Vector2(v.Face.X, v.Face.Y).Normalized();
+        if (!glides.TryGetValue(v, out var g) || g.Now.DistanceTo(at) > 25) glides[v] = g = new Glide { Was = at, Now = at, Front = at + face * wheels / 2, Back = at - face * wheels / 2, Tick = sim.Ticks };
+        if (g.Tick != sim.Ticks) { g.Was = g.Now; g.Now = at; g.Tick = sim.Ticks; }
+        var aim = g.Was.Lerp(g.Now, alpha) + g.Face * wheels / 2;
+        var next = g.Front.Lerp(aim, 1 - MathF.Exp(-dt * 3.2f));
+        // Turning is limited by how far it rolls, as with real wheels.
+        g.Front = next; var back = next - (next - g.Back).Normalized() * wheels;
+        g.Back = back.IsFinite() ? back : g.Back;
+        return g;
+    }
+
+    void DrawVehicles(Simulation sim, float alpha, float dt)
+    {
+        if (glides.Count > sim.Vehicles.Count) foreach (var gone in new List<Vehicle>(glides.Keys)) if (!sim.Vehicles.Contains(gone)) glides.Remove(gone);
         foreach (var v in sim.Vehicles)
         {
             var m = v.Kind switch { VehicleKind.FuelTruck => "fuel_truck", VehicleKind.BagCart => "bag_cart", _ => "tug" };
@@ -173,7 +274,13 @@ public partial class WorldView : Node3D
             if (v.Job == Job.Push && v.Flight is { Phase: FlightPhase.Pushback } f && sim.Planes.Find(p => p.Flight == f) is { } pushed)
             {   // the tug stays on the nose while it pushes
                 var ahead = new System.Numerics.Vector2(MathF.Cos(pushed.Heading), MathF.Sin(pushed.Heading));
-                pos = pushed.Pos + ahead * (PlaneView.NoseAhead(pushed) + 1.6f); face = -ahead; v.Pos = pos; v.Face = face;
+                var nose = planes.TryGetValue(pushed, out var view) ? new System.Numerics.Vector2(view.Position.X, view.Position.Z) : pushed.Pos;
+                pos = nose + ahead * (PlaneView.NoseAhead(pushed) + 1.6f); face = -ahead; v.Pos = pos; v.Face = face; glides.Remove(v);
+            }
+            else
+            {
+                float wheels = v.Kind switch { VehicleKind.FuelTruck => 4.8f, VehicleKind.BagCart => 3.4f, _ => 2.9f };
+                var g = Drive(sim, v, wheels, alpha, dt); var m2 = g.Middle(wheels); var f2 = g.Face; pos = new(m2.X, m2.Y); face = new(f2.X, f2.Y);
             }
             traffic.Add(m, new(pos.X, 0.03f, pos.Y), new(face.X, face.Y));
             for (int i = 0; i < Math.Min(8, (v.Bags + 5) / 6); i++)
@@ -239,14 +346,16 @@ public partial class WorldView : Node3D
         return n;
     }
 
-    void DrawPlanes(Simulation sim, float dt)
+    void DrawPlanes(Simulation sim, float alpha, float dt)
     {
         foreach (var (p, n) in new List<KeyValuePair<Plane, PlaneView>>(planes)) if (!sim.Planes.Contains(p)) { n.QueueFree(); planes.Remove(p); }
         foreach (var p in sim.Planes)
         {
             if (!planes.TryGetValue(p, out var node)) { planes[p] = node = PlaneView.Make(p); AddChild(node); node.Position = PlaneAt(p); node.Rotation = new(0, MathF.Atan2(-MathF.Cos(p.Heading), -MathF.Sin(p.Heading)), 0); }
             float fx = MathF.Cos(p.Heading), fz = MathF.Sin(p.Heading), yaw = MathF.Atan2(-fx, -fz);
-            node.Position = node.Position.DistanceTo(PlaneAt(p)) > 60 ? PlaneAt(p) : node.Position.Lerp(PlaneAt(p), Mathf.Clamp(dt / Tuning.Tick * 0.5f, 0.05f, 1));
+            // Drawn between the last two steps, so it rolls evenly at any speed.
+            if (node.Tick != sim.Ticks) { node.Was = node.Tick < 0 ? PlaneAt(p) : node.Now; node.Now = PlaneAt(p); node.Tick = sim.Ticks; }
+            node.Position = node.Was.Lerp(node.Now, alpha);
             float lift = (p.Flight.Plan.Type.LongRunway ? Tuning.JetSpeed : Tuning.SmallPlaneSpeed) - 4;     // the nose comes up just before the wheels leave
             float pitch = p.Flight.Phase == FlightPhase.TakingOff && p.Speed > lift ? Mathf.Min(0.2f, (p.Speed - lift) * 0.02f) : p.Height > 0 ? 0.05f : 0;
             var target = new Quaternion(Vector3.Up, yaw) * new Quaternion(Vector3.Right, pitch);
