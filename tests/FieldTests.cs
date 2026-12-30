@@ -198,4 +198,26 @@ public class FieldTests
         Parallel.For(0, 6, i => { var a = New(i + 1); var p = new FieldPlayer(a); while (a.Day < 20 && !(a.Ticks % 600 == 0 && a.NextStage().All(r => r.Done))) { a.Step(); p.Think(); } days[i] = a.Day; });
         Assert.InRange(days.Average(), 9, 14); Assert.All(days, d => Assert.InRange(d, 8, 16));
     }
+
+    [Theory, InlineData(1), InlineData(2), InlineData(3), InlineData(4)]
+    public void Somebody_asks_often_enough_to_keep_the_day_interesting(int seed)
+    {
+        var a = New(seed); var p = new FieldPlayer(a); double worst = 0;
+        Until(a, 1440 * 8, p, () => { if (a.Minute > FieldTuning.Dawn + 60 && a.Minute < FieldTuning.Dusk - 160 && !a.Asking.Any()) worst = Math.Max(worst, a.Now - a.LastAsked); });
+        Assert.InRange(worst, 0, 150);      // 120 game minutes are one minute of play at 10x
+    }
+
+    [Fact]
+    public void A_planned_taxiway_can_be_tried_out_without_building_it()
+    {
+        var a = New(); string before = a.Save(); double now = a.LandingMinutes(), then = a.LandingMinutes(FirstTaxiway);
+        Assert.True(then < now, $"{then} against {now}"); Assert.Equal(before, a.Save()); Assert.Equal(now, a.LandingMinutes());
+    }
+
+    [Fact]
+    public void Buildings_can_be_planned_beside_a_taxiway_that_is_only_ordered()
+    {
+        var a = New(); var t = new Thing { Kind = ThingKind.Hangar, X = 60, Y = 16 }; Assert.False(a.WillReach(t));
+        Assert.Null(a.OrderSurface(FirstTaxiway, Cover.DirtTaxiway)); Assert.True(a.WillReach(t)); Assert.NotNull(a.Ground.Lacks(t));
+    }
 }

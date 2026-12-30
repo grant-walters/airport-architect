@@ -27,6 +27,8 @@ public static class FieldTuning
     public const int SlotStep = 5, OfferWithin = 150;
     public const float LateAfter = 15, GiveUpAfter = 50;
     public const int MaxSeveralDays = 3;
+    /// <summary>In daylight somebody turns up after this many minutes without a request, so there is always something to answer soon.</summary>
+    public const float QuietAtMost = 75;
 
     // Goodwill, 0 to 100
     public const float GoodFlight = 0.32f, Ignored = -1.5f, LongWait = -1.2f, Diverted = -3f, NoFuel = -0.35f, BrokenPromise = -1f, BrokenPromiseSoon = -2.5f, Evicted = -4f, Bench = 0.04f;

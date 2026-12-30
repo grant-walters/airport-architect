@@ -96,6 +96,7 @@ public sealed partial class Aerodrome
             if (c.visitor) Ask(null, c.first, c.stay);
             else if (Pilots.Find(p => p.Id == c.pilot) is { Home: not 0 } p && Crafts.Exists(x => x.Pilot == p.Id && x.State is CraftState.Parked or CraftState.Away) && !Trips.Exists(t => t.Pilot == p.Id && t.State != TripState.Over && t.Moves[^1].At + 40 > c.first && t.Moves[0].At < c.first + c.stay)) Ask(p, c.first, c.stay);
         }
+        if (Ticks % 50 == 0) BreakSilence();
         foreach (var t in Asking.ToList())
         {
             if (Clerk && (t.Visitor ? AutoVisitors : AutoLocals) && Now > t.Asked + 1 && Clashes(t).Count == 0) { Approve(t); continue; }
@@ -105,8 +106,20 @@ public sealed partial class Aerodrome
         }
     }
 
+    /// <summary>After a long quiet spell in daylight, someone at the field decides to go up, or someone nearby drops in. Never a request that couldn't be met.</summary>
+    void BreakSilence()
+    {
+        if (Minute < FieldTuning.Dawn || Minute > FieldTuning.Dusk - 150) { LastAsked = Math.Max(LastAsked, Now - FieldTuning.QuietAtMost / 2); return; }
+        if (Now < LastAsked + FieldTuning.QuietAtMost || Asking.Any()) return;
+        double first = Round(Now + Between(45, 80)); int stay = 40 + Dice(5) * 10; double latest = Math.Floor(Now / 1440) * 1440 + FieldTuning.Dusk - 25; if (first + stay > latest) return;
+        var home = Locals.Where(p => Crafts.Exists(c => c.Pilot == p.Id && c.State == CraftState.Parked) && !Trips.Exists(t => t.Pilot == p.Id && t.State != TripState.Over && t.Moves[0].At < first + stay + 60)).OrderByDescending(p => p.Keen).ToList();
+        bool visit = Ground.Things.Exists(s => s.Kind == ThingKind.TieDown && s.Pilot == 0 && Ground.Lacks(s) is null && !Trips.Exists(o => o.State == TripState.Booked && o.Spot == s.Id && o.Moves[0].At - 10 < first + stay && first < o.Moves[^1].At + 20));
+        if (home.Count > 0 && (!visit || Dice() < 0.5)) Ask(home[Dice(home.Count)], first, stay); else if (visit) Ask(null, first, stay); else LastAsked = Now - FieldTuning.QuietAtMost + 15;
+    }
+
     void Ask(Pilot? p, double first, int stay)
     {
+        LastAsked = Now;
         first = Round(first); double second = Round(first + stay);
         var t = new Trip { Id = NextId++, Asked = Now, State = TripState.Asking };
         if (p is null)

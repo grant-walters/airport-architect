@@ -12,8 +12,8 @@ public partial class FieldView : Node3D
 {
     const float Cell = Grounds.Cell;
     Paving paving = null!; Daylight day = null!; LightPoints lamps = null!;
-    BoxBatch still = null!, ghost = null!, moving = null!, trees = null!;
-    ThingBatch cars = null!; PeopleView people = null!;
+    BoxBatch still = null!, moving = null!, trees = null!;
+    public PlanView Plan = null!; ThingBatch cars = null!; PeopleView people = null!;
     readonly Crowd crowd = new(new NavGrid(1, 1), 400);
     readonly Dictionary<long, int> who = []; readonly Dictionary<int, (Color shirt, bool bag)> looks = [];
     readonly Dictionary<int, PlaneView> planes = [];
@@ -30,9 +30,10 @@ public partial class FieldView : Node3D
 
     public override void _Ready()
     {
+        Plan = new PlanView(); AddChild(Plan);
         paving = new Paving { Inner = 6, Outer = 3 }; AddChild(paving);
         day = new Daylight(); AddChild(day); lamps = LightPoints.Make(this);
-        still = BoxBatch.Make(this); trees = BoxBatch.Make(this); moving = BoxBatch.Make(this); ghost = BoxBatch.Make(this, glow: true);
+        still = BoxBatch.Make(this); trees = BoxBatch.Make(this); moving = BoxBatch.Make(this);
         cars = ThingBatch.Make(this); people = new PeopleView(400) { Look = i => looks.TryGetValue(i, out var l) ? (l.shirt, false, l.bag) : (Colors.White, false, false) }; AddChild(people);
         sign = new Label3D { PixelSize = 0.016f, FontSize = 90, OutlineSize = 0, Modulate = new("fff3d0"), Shaded = false, DoubleSided = false }; AddChild(sign);
         sign.AddChild(new MeshInstance3D { Mesh = new BoxMesh(), MaterialOverride = new StandardMaterial3D { AlbedoColor = new("35586a") } });
@@ -264,24 +265,5 @@ public partial class FieldView : Node3D
     {
         seen.Add(key); if (!who.TryGetValue(key, out int i)) { i = crowd.Add(at, 1); if (i < 0) return; who[key] = i; }
         crowd.PrevX[i] = crowd.X[i]; crowd.PrevY[i] = crowd.Y[i]; crowd.X[i] = at.X; crowd.Y[i] = at.Y; crowd.FaceX[i] = face.X; crowd.FaceY[i] = face.Y; crowd.Pace[i] = pace; looks[i] = (shirt, bag);
-    }
-
-    // ---- Previews while building ----
-
-    public void GhostBegin() => ghost.Begin();
-    public void GhostEnd() => ghost.End();
-    public void GhostBox(V2 center, float w, float h, Color c, float height = 0.12f) => ghost.Add(At(center, 0.1f + height / 2), new(w, height, h), c);
-    public void GhostTile(int c, Color k) => GhostBox(Grounds.Mid(c), Cell - 0.3f, Cell - 0.3f, k);
-    public void GhostThing(Thing t, bool ok)
-    {
-        var c = ok ? new Color(0.4f, 0.95f, 0.6f, 0.42f) : new Color(1, 0.35f, 0.3f, 0.45f);
-        GhostBox(t.Center, t.W * Cell - 0.3f, t.H * Cell - 0.3f, c); if (t.Kind is ThingKind.Hangar or ThingKind.Shed) GhostBox(t.Center, t.W * Cell - 1.4f, t.H * Cell - 1.4f, c with { A = 0.2f }, 5);
-        if (t.Def.Needs.Length > 0) foreach (int f in t.FrontCells()) GhostTile(f, new(1, 0.85f, 0.35f, 0.4f));      // where its open side looks
-    }
-    /// <summary>A line round something chosen.</summary>
-    public void GhostOutline(V2 center, float w, float h)
-    {
-        var c = new Color(1, 0.85f, 0.35f, 0.9f);
-        GhostBox(center - new V2(0, h / 2), w, 0.3f, c); GhostBox(center + new V2(0, h / 2), w, 0.3f, c); GhostBox(center - new V2(w / 2, 0), 0.3f, h, c); GhostBox(center + new V2(w / 2, 0), 0.3f, h, c);
     }
 }

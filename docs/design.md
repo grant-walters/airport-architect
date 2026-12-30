@@ -74,6 +74,8 @@ The first campaign stage: people who fly for fun, by themselves or with friends.
 | --- | --- |
 | Start | A 360 metre dirt strip, four grass tie-downs, a shed, a fuel pump, two based pilots, one builder truck and $6,000 |
 | Requests | Locals ask to fly and come back, visitors ask to land and leave, sometimes for several days or nights. Approve, offer the nearest free time or decline. Declining in time is free. Not answering costs goodwill |
+| Placing things | Previews use the real model and snap to the nearest place that touches a taxiway or road, turning by themselves unless the player turned them. Dragging places a whole row. Green fits, yellow fits but can't be used yet, red doesn't fit, blue is ordered. Drawing a taxiway says how much sooner it frees the runway |
+| Quiet spells | In daylight, somebody asks for something after 75 minutes without a request, if it can be met |
 | Runway | One plane at a time. Without a taxiway a plane rolls back along the runway and blocks it. A taxiway further along frees it sooner |
 | Money | Landing fees, fuel and nights of visitor parking pay at once. Rent, wages and upkeep settle at midnight. There is no takeoff fee |
 | Leases | Ten days, renewed by itself if the pilot is happy. A waiting list forms as goodwill grows. Every leased spot is one fewer for visitors |

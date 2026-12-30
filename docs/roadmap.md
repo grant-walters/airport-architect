@@ -21,8 +21,8 @@ Each step should end with a version that is playable and worth keeping. If the p
 
 ## Known limits of the recreational airfield
 
-- Checked only with an automatic player, which needs 11 to 13 days for the stage. The aim is 8 to 12.
-- The automatic player sometimes went more than two hours of game time between requests, over a minute at 10×.
+- Checked only with an automatic player, which needs 10 to 12 days for the stage. The aim is 8 to 12.
+- The longest quiet stretch between daytime requests is still up to about three game hours, a minute and a half at 10×.
 - Planes always land and take off in the same direction. There is no wind.
 - Runways can't cross, and nor can roads and taxiways.
 - Closing only part of a runway, and using a taxiway as a temporary one, wait for the next stage.
