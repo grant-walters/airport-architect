@@ -14,6 +14,8 @@ public sealed class PlaneFacts
     public float Length, Span, Height, BodyLow, BodyHigh;
     /// <summary>Front left door: X and height of the sill, then metres from the middle of the plane (negative is forward).</summary>
     public Vector3 Door;
+    /// <summary>Front of the right engine.</summary>
+    public Vector3 Engine;
     public readonly System.Collections.Generic.Dictionary<string, Vector3> Lights = [];
 
     static System.Collections.Generic.Dictionary<string, PlaneFacts>? all;
@@ -28,6 +30,7 @@ public sealed class PlaneFacts
         {
             var j = v.AsGodotDictionary(); var body = V(j["body"]);
             var f = new PlaneFacts { Length = j["length"].AsSingle(), Span = j["span"].AsSingle(), Height = j["height"].AsSingle(), BodyLow = body.Y, BodyHigh = body.Z, Door = V(j["door"]) };
+            if (j["engines"].AsGodotArray() is { Count: > 0 } e) f.Engine = V(e[0]);
             foreach (var (k, p) in j["lights"].AsGodotDictionary()) f.Lights[k.AsString()] = V(p);
             d[name.AsString()] = f;
         }
@@ -124,7 +127,7 @@ public partial class PlaneView : Node3D
         var stand = Airfield.Stand(p.Flight.Plan.Stand);
         if (MathF.Abs(p.Pos.X - stand.X) > 1.5f) return 0;
         float k = Mathf.Clamp(1 - System.Numerics.Vector2.Distance(p.Pos, stand) / 34, 0, 1);
-        return -(Airfield.PlaneDoor(p.Flight.Plan.Stand).Y - stand.Y + f.Door.Z) * k * k * (3 - 2 * k);
+        return -(Airfield.PlaneDoor(p.Flight.Plan).Y - stand.Y + f.Door.Z) * k * k * (3 - 2 * k);
     }
 
     /// <summary>How far the tip of the nose is ahead of the simulated point.</summary>
@@ -136,7 +139,9 @@ public partial class PlaneView : Node3D
         {
             var phase = p.Flight.Phase;
             Running = phase is not (FlightPhase.AtStand or FlightPhase.Pushback); Moving = p.Speed > 0.3f; Strobes = phase is FlightPhase.Landing or FlightPhase.TakingOff;
-            Body.Position = new(0, 0, StandShift(p, Facts));
+            // Small planes drive off forward, so ease back to the middle instead of jumping there.
+            float shift = StandShift(p, Facts);
+            Body.Position = new(0, 0, p.Flight.Plan.Private && phase == FlightPhase.TaxiOut ? Mathf.MoveToward(Body.Position.Z, shift, dt * 4) : shift);
             if (wheels is not null) wheels.Visible = p.Height < 60;
         }
         if (Running) spin = (spin + dt * 34) % Mathf.Tau;

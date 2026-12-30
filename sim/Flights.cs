@@ -3,11 +3,17 @@ using System.Numerics;
 namespace AirportSim;
 
 /// <summary>A flight in the day plan: an arrival that turns around and leaves again.</summary>
-public sealed record FlightPlan(int Number, string Airline, string City, string Aircraft, int Departs, int Stand)
+/// <param name="Fee">What the airline pays for each passenger who flies.</param>
+/// <param name="Quick">A shorter turnaround the airline insists on. 0 means the plane's normal time.</param>
+/// <param name="Contract">The contract this flight belongs to, or 0.</param>
+public sealed record FlightPlan(int Number, string Airline, string City, string Aircraft, int Departs, int Stand,
+    float Fee = Tuning.FeePerPassenger, int Quick = 0, int Contract = 0)
 {
     public AircraftType Type => AircraftType.Get(Aircraft);
     public int Seats => Type.Seats;
-    public int Arrives => Departs - Tuning.TurnaroundMinutes;
+    public int Arrives => Departs - Turnaround;
+    public int Turnaround => Quick > 0 ? Quick : Type.Turnaround;
+    public bool Private => Type.Private;
     public Airline Owner => AirportSim.Airline.Get(Airline);
     public string Code => $"{Owner.Code}{Number}";
 }
@@ -56,7 +62,7 @@ public static class Planner
 
 public enum FlightPhase : byte { Expected, Landing, TaxiIn, AtStand, Pushback, TaxiOut, TakingOff, Gone }
 
-public enum Cause : byte { LateArrival, Deplaning, Unloading, Cleaning, Fuel, Bags, Boarding, HeldForPassengers, Tug, Taxiway }
+public enum Cause : byte { LateArrival, Deplaning, Unloading, Cleaning, Fuel, Bags, Boarding, HeldForPassengers, Tug, Taxiway, Emergency }
 
 public enum MissReason : byte { CheckInLine, SecurityLine, ArrivedLate, SlowWalk, InShopOrToilet, GateLine, NoRoute }
 
@@ -96,16 +102,20 @@ public sealed class Plane
     public bool Backward, Waiting;
     public float WaitTime;
     public bool OnRunway, AtHold;
+    internal float creep;       // seconds left of easing past a standoff
 }
 
 /// <summary>Fixed airfield of the prototype. North is negative Y; the terminal starts at Y = 0.</summary>
 public static class Airfield
 {
-    public const float RunwayY = -165, RunwayWest = -250, RunwayEast = 520;
-    public const float TaxiwayY = -92, HoldY = -122, WestLink = -200, EastLink = 345, StandY = -30;
+    public const float RunwayY = -165, RunwayWest = -250;
+    public const float TaxiwayY = -92, HoldY = -122, WestLink = -200, StandY = -30;
+    /// <summary>The short runway of a private airfield can later be extended eastward for airliners.</summary>
+    public static float RunwayEast(bool longRunway) => longRunway ? 520 : 262;
+    public static float EastLink(bool longRunway) => longRunway ? 345 : 222;
     public static Vector2 Stand(int s) => new(Layout.StandX(s), StandY);
     /// <summary>The front door, where stairs stand. Planes park nose toward the terminal.</summary>
-    public static Vector2 PlaneDoor(int s) => new(Layout.StandX(s) + 3.2f, StandY + 13);
+    public static Vector2 PlaneDoor(FlightPlan f) => f.Private ? new(Layout.StandX(f.Stand) - 2, StandY + 2) : new(Layout.StandX(f.Stand) + 3.2f, StandY + 13);
     public static float NorthRoadY => -4;
 
     /// <summary>Rounds the corners of a route so planes turn smoothly.</summary>

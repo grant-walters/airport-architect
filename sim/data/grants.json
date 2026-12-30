@@ -1,0 +1,16 @@
+[
+  { "id": "open-for-business", "stage": 1, "name": "Open for business", "text": "Have four flights a day under contract.", "goal": "FlightsPlanned", "target": 4, "advance": 3000, "reward": 5000 },
+  { "id": "make-them-welcome", "stage": 1, "name": "Make them welcome", "text": "Give visitors toilets, a food stall and eight seats.", "goal": "Comforts", "target": 3, "advance": 2000, "reward": 4000 },
+  { "id": "room-to-park", "stage": 1, "name": "Room to park", "text": "Build a third aircraft stand with its own gate.", "goal": "StandsWithGates", "target": 3, "advance": 5000, "reward": 6000 },
+  { "id": "good-word", "stage": 1, "name": "A good word", "text": "Raise the local pilots' trust to 55.", "goal": "LocalTrust", "target": 55, "advance": 0, "reward": 8000 },
+  { "id": "longer-runway", "stage": 1, "name": "A longer runway", "text": "Extend the runway so that airliners can land.", "goal": "LongRunway", "target": 1, "advance": 12000, "reward": 15000 },
+  { "id": "fire-cover", "stage": 1, "name": "Fire cover", "text": "Build a fire station that reaches the middle of the runway in 5 minutes or less.", "goal": "FireResponse", "target": 1, "advance": 10000, "reward": 10000 },
+  { "id": "proper-terminal", "stage": 1, "name": "A proper terminal", "text": "Build everything airline passengers need: check-in, a sorting room, security, an exit lane and baggage claim.", "goal": "TerminalReady", "target": 1, "advance": 12000, "reward": 12000 },
+  { "id": "first-airline", "stage": 2, "name": "First airline", "text": "Get an airline flight out on time.", "goal": "AirlineOnTime", "target": 1, "advance": 5000, "reward": 10000 },
+  { "id": "second-lane", "stage": 2, "name": "Shorter lines", "text": "Open a second security lane.", "goal": "SecurityLanes", "target": 2, "advance": 3000, "reward": 6000 },
+  { "id": "on-the-belt", "stage": 2, "name": "On the belt", "text": "Connect three check-in desks to a sorting room by belt.", "goal": "DesksWithBelts", "target": 3, "advance": 2000, "reward": 6000 },
+  { "id": "nobody-left-behind", "stage": 2, "name": "Nobody left behind", "text": "Finish a day with four airline flights without making anyone miss one.", "goal": "CleanDay", "target": 4, "advance": 0, "reward": 12000 },
+  { "id": "busy-terminal", "stage": 2, "name": "A busy terminal", "text": "Fly 700 passengers out in one day.", "goal": "PassengersInDay", "target": 700, "advance": 5000, "reward": 15000 },
+  { "id": "take-your-pick", "stage": 2, "name": "Take your pick", "text": "Have three different airlines under contract.", "goal": "Airlines", "target": 3, "advance": 0, "reward": 12000 },
+  { "id": "black-tie", "stage": 2, "name": "Black tie", "text": "Win a contract with Pluto Airways.", "goal": "Pluto", "target": 1, "advance": 0, "reward": 25000 }
+]

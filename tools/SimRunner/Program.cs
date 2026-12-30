@@ -1,5 +1,8 @@
 // Runs whole days without graphics. Usage: dotnet run --project tools/SimRunner -c Release [starter|thoughtful|openbox] [seed] [-v]
+// Or a whole campaign with the automatic player: campaign [seed] [days] [-v]
 using AirportSim;
+
+if (args.FirstOrDefault() == "campaign") { Campaign(args.Contains("-v"), [.. args.Skip(1).Where(a => a != "-v").Select(int.Parse)]); return; }
 
 string name = args.FirstOrDefault(a => char.IsLetter(a[0])) ?? "starter";
 int seed = args.Select(a => int.TryParse(a, out int s) ? s : 0).FirstOrDefault(s => s > 0, 1);
@@ -32,4 +35,25 @@ if (!sim.Finished)
     var states = new Dictionary<string, int>();
     for (int i = 0; i < sim.Crowd.High; i++) if (sim.Crowd.Mode[i] != Move.None) { string k = sim.P[i].State + "/" + sim.Crowd.Mode[i]; states[k] = states.GetValueOrDefault(k) + 1; }
     Console.WriteLine("Stuck: " + string.Join(", ", states.Select(s => $"{s.Key} {s.Value}")));
+}
+
+static void Campaign(bool verbose, int[] n)
+{
+    var c = Career.New("Test Field", "TST", GameMode.Campaign, seed: n.Length > 0 ? n[0] : 1);
+    int days = n.Length > 1 ? n[1] : 20;
+    Console.WriteLine($"Start: ${c.Money:N0}, office cost ${c.Layout.TotalCost():N0}, ${c.Layout.WagesPerHour():N0} an hour to run");
+    for (int d = 0; d < days && !c.Bankrupt; d++)
+    {
+        float before = c.Money; int stage = c.Stage;
+        var (sim, r) = AutoPlayer.PlayDay(c);
+        var v = sim.MakeReview();
+        Console.WriteLine($"Day {r.Result.Day,2} stage {stage}: {r.Result.OnTime}/{r.Result.Flights} on time, {r.Result.Passengers} flew, {r.Result.Missed} missed, result ${r.Result.Result,7:N0}, money ${c.Money,8:N0}, loan ${c.Loan:N0}, reputation {c.Reputation:F0}, grade {r.Result.Grade}, ended {Planner.Clock(sim.Minute)}");
+        if (!verbose) continue;
+        Console.WriteLine($"     fees {v.Fees:F0} landing {v.Landing:F0} fuel {v.Fuel:F0} parking {v.Parking:F0} food {v.Food:F0} | wages {v.Wages:F0} delays {v.DelayCosts:F0} missed {v.MissedCosts:F0} fire {v.EmergencyCosts:F0}");
+        Console.WriteLine("     " + string.Join(", ", c.Contracts.OrderBy(x => x.Departs).Select(x => $"{x.Plan.Code} {Planner.Clock(x.Departs)} s{x.Stand + 1} {x.Terms.Aircraft} ${x.Terms.Fee}")));
+        foreach (var l in v.Lines.Take(3)) Console.WriteLine($"     ${l.Cost:N0} {l.Text}");
+        foreach (var t in r.Trust) Console.WriteLine($"     {t.Airline} {t.Before:F0} to {t.After:F0}: {t.Why}");
+        foreach (var s in r.News) Console.WriteLine("     * " + s);
+        if (c.Stage == 1) Console.WriteLine("     needs: " + string.Join("; ", c.NextStage().Where(q => !q.Done).Select(q => q.Text + " (" + q.Detail + ")")));
+    }
 }

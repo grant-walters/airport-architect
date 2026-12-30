@@ -4,24 +4,29 @@
 
 Airport Architect is a game about designing and running an airport. You draw the terminal, plan the flights and try to get every plane out on time. It takes inspiration from Prison Architect, Mini Metro, Captain of Industry and Planet Coaster.
 
-![A terminal during the morning rush](docs/images/terminal.png)
+![A small regional airport on its tenth day](docs/images/terminal.png)
 
 ## Where it stands
 
-This is the **first prototype**. It exists to answer one question: is finding and fixing an airport's bottleneck fun? Expect plain shapes and rough edges. The name is a working title.
+This is the **second playtest build**, the start of a campaign. It is early: expect plain shapes, rough edges and numbers that still need balancing. The name is a working title.
 
 What you can do now:
 
+- Name your airport, choose its three-letter code, and grow it from a private airfield to a regional airport with airlines
+- Accept, haggle over and schedule flight offers. Each contract flies every day, and airlines remember how you treated them
+- Earn fees, take grants, borrow from the bank and face the city if you run out of money
 - Draw a one-floor terminal: rooms, walls, doors, check-in, security, toilets, food, gates, baggage claim
-- Run a morning of 12 flights and about 1,570 departing passengers, each with a clock, needs and a mood
-- Lay a baggage belt to a hand-sorting room
-- Turn planes around with fuel trucks, bag carts and tugs
+- Lengthen the runway, add stands and car parks, and place a fire station that has to reach the runway in time
+- Handle an engine fire or a fuel spill when one happens
 - Click any late plane and read why it is late, one cause at a time
-- Read a review that ranks what went wrong by cost, then replay the same morning to beat your result
+- Play a sandbox with unlimited money, or practice one busy morning of 12 flights again and again
+- Save and load, even in the middle of a day
 
 What comes next is in the [roadmap](docs/roadmap.md). The full plan is in the [game design](docs/design.md).
 
 ![A late plane explaining itself](docs/images/why-late.png)
+
+![Fire trucks at an engine fire on the runway](docs/images/engine-fire.png)
 
 ## Play it
 
@@ -47,7 +52,8 @@ Open `game/project.godot` in Godot and press F5. The game targets Windows and Li
 | WASD or right-drag | Move the camera |
 | Mouse wheel | Zoom, down to eye level |
 | Middle-drag, Q, E | Turn and tilt |
-| Space, 1, 2, 3 | Pause, normal, 2×, 4× |
+| Space, 1, 2, 3, 4 | Pause, normal, 2×, 4×, 10× |
+| N | Skip quiet time until the next plane or passenger |
 | R | Turn an object before placing it |
 | X | Remove tool |
 | V | Low walls |
@@ -72,6 +78,7 @@ The airport runs as plain C# with no engine code in it, and Godot only draws it 
 ```
 dotnet test tests -c Release
 dotnet run --project tools/SimRunner -c Release -- starter -v
+dotnet run --project tools/SimRunner -c Release -- campaign 1 14     # an automatic beginner plays 14 days
 ```
 
 ## Credits and licences

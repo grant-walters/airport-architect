@@ -19,6 +19,8 @@ public static class Tuning
     public const float SignRange = 16f;
     public const int EarliestArrival = 120;         // game minutes before departure
     public const int LatestArrival = 50;
+    public const int EarliestPrivate = 45;          // people with their own plane come later
+    public const int LatestPrivate = 20;
 
     // Stations: seconds per person
     public const float CheckInTime = 8f;
@@ -39,7 +41,6 @@ public static class Tuning
     public const float CarouselPerBag = 0.35f;
 
     // Turnaround
-    public const int TurnaroundMinutes = 60;
     public const float DeplanePerPerson = 0.45f;
     public const float CleaningBase = 15f;
     public const float CleaningPerSeat = 0.12f;
@@ -56,12 +57,24 @@ public static class Tuning
     public const float PushSpeed = 3.5f;
     public const float PlaneSpacing = 58f;
     public const float VehicleSpeed = 9f;
+    public const float SmallPlaneSpeed = 38f;       // in the air; jets use the number below
+    public const float JetSpeed = 68f;
+
+    // Emergencies. Real rules give the first truck 3 minutes. The clock here runs fast, so 5.
+    public const float FireTruckSpeed = 14f;
+    public const float FireResponseMinutes = 5f;
+    public const float FireFightSeconds = 24f;      // for one truck, shared when there are more
+    public const float FireBurnsOutMinutes = 25f;   // with no truck, help comes from the city
+    public const float EmergencyChance = 0.45f;     // on a day with airline flights
+    public const float FireCostPerMinute = 700f;
 
     // Money
-    public const int StartingBudget = 175_000;
+    public const int StartingBudget = 175_000 + 118_000;   // the practice morning: the terminal, plus its airfield and car park
     public const float FeePerPassenger = 22f;
-    public const float ParkingPerPassenger = 4f;
-    public const float FoodSale = 11f;
+    public const float ParkingFee = 12f;
+    public const float DriversShare = 1 / 3f;       // the rest are dropped off
+    public const int CarParkSpaces = 150;
+    public const float FoodSale = 7f;                 // after paying for the food
     public const float MissedFlightCost = 90f;
     public const float LostBagCost = 60f;
     public const float DelayCostPerMinute = 120f;

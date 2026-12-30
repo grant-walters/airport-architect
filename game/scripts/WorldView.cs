@@ -12,7 +12,7 @@ public enum Overlay { None, Zones, Crowding, Cleanliness, Signs }
 public partial class WorldView : Node3D
 {
     const int W = Layout.W, H = Layout.H;
-    BoxBatch floors = null!, solid = null!, glow = null!, glass = null!, moving = null!, movingGlow = null!, ghost = null!, field = null!, fieldGlow = null!;
+    BoxBatch floors = null!, solid = null!, glow = null!, glass = null!, moving = null!, movingGlow = null!, ghost = null!, field = null!, fieldGlow = null!, puffs = null!, flames = null!;
     readonly Dictionary<Plane, PlaneView> planes = [];
     Daylight day = null!; ApronLights apron = null!; LightPoints lamps = null!;
     ThingBatch parked = null!, furniture = null!, traffic = null!;
@@ -30,9 +30,10 @@ public partial class WorldView : Node3D
         foreach (var k in Enum.GetValues<Kind>()) models[k] = Models.For(k);
         field = BoxBatch.Make(this, shadows: false); fieldGlow = BoxBatch.Make(this, glow: true);
         solid = BoxBatch.Make(this); glow = BoxBatch.Make(this, glow: true); glass = BoxBatch.Make(this, glass: true, shader: "glass"); floors = BoxBatch.Make(this, shadows: false, shader: "floor");
-        moving = BoxBatch.Make(this); movingGlow = BoxBatch.Make(this, glow: true); ghost = BoxBatch.Make(this, glow: true);
+        moving = BoxBatch.Make(this); movingGlow = BoxBatch.Make(this, glow: true); ghost = BoxBatch.Make(this, glow: true); puffs = BoxBatch.Make(this, shadows: false, shader: "puff", flat: true); flames = BoxBatch.Make(this, shadows: false, shader: "flame", flat: true);
         parked = ThingBatch.Make(this); furniture = ThingBatch.Make(this); traffic = ThingBatch.Make(this);
-        BuildGround(); BuildLight();
+        AddChild(new MeshInstance3D { Mesh = new PlaneMesh { Size = new(5000, 4000) }, Position = new(100, -0.06f, 0), MaterialOverride = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/ground.gdshader") } });
+        BuildLight();
         overlayTexture = ImageTexture.CreateFromImage(overlayImage);
         overlay = new MeshInstance3D
         {
@@ -42,72 +43,6 @@ public partial class WorldView : Node3D
         AddChild(overlay);
     }
 
-    void BuildGround()
-    {
-        AddChild(new MeshInstance3D { Mesh = new PlaneMesh { Size = new(5000, 4000) }, Position = new(100, -0.06f, 0), MaterialOverride = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/ground.gdshader") } });
-        Color asphalt = new("34373b"), concrete = new("85877f"), white = new("e8e8e0"), yellow = new("d9b02e"), taxi = new("3f4347");
-        void Strip(float x0, float z0, float x1, float z1, Color c, float y) => field.Add(new((x0 + x1) / 2, y, (z0 + z1) / 2), new(MathF.Abs(x1 - x0), 0.04f, MathF.Abs(z1 - z0)), c);
-        field.Begin(); fieldGlow.Begin(); parked.Begin();
-        float ry = Airfield.RunwayY, rw = Airfield.RunwayWest - 30, re = Airfield.RunwayEast + 40;
-        Strip(rw - 8, ry - 27, re + 8, ry + 27, new("4c4f4c"), -0.03f);
-        Strip(rw, ry - 22, re, ry + 22, asphalt, 0);
-        for (float x = rw + 70; x < re - 70; x += 45) Strip(x, ry - 0.45f, x + 26, ry + 0.45f, white, 0.03f);
-        foreach (float end in new[] { rw + 10, re - 34 }) for (int i = -5; i <= 5; i++) if (i != 0) Strip(end, ry + i * 3.4f - 0.9f, end + 24, ry + i * 3.4f + 0.9f, white, 0.03f);
-        Strip(rw, ry - 21.3f, re, ry - 20.7f, white, 0.03f); Strip(rw, ry + 20.7f, re, ry + 21.3f, white, 0.03f);
-        for (int s = -1; s <= 1; s += 2) Strip(Airfield.RunwayWest + 130, ry + s * 9 - 2, Airfield.RunwayWest + 175, ry + s * 9 + 2, white, 0.03f);
-        float ty = Airfield.TaxiwayY;
-        Strip(Airfield.WestLink - 13, ty - 12, Airfield.EastLink + 13, ty + 12, taxi, 0);
-        foreach (float x in new[] { Airfield.WestLink, Airfield.EastLink }) { Strip(x - 12, ry + 22, x + 12, ty, taxi, 0.005f); Strip(x - 0.15f, ry + 10, x + 0.15f, ty, yellow, 0.035f); }
-        Strip(Airfield.WestLink - 11, Airfield.HoldY - 21.4f, Airfield.WestLink + 11, Airfield.HoldY - 20.9f, yellow, 0.035f); Strip(Airfield.WestLink - 11, Airfield.HoldY - 20.3f, Airfield.WestLink + 11, Airfield.HoldY - 19.8f, yellow, 0.035f);
-        Strip(Airfield.WestLink, ty - 0.15f, Airfield.EastLink, ty + 0.15f, yellow, 0.035f);
-        Strip(-12, ty + 12, W + 12, 0, concrete, 0);
-        for (float x = -12; x <= W + 12; x += 9.2f) Strip(x - 0.05f, ty + 12, x + 0.05f, 0, new("74766f"), 0.022f);
-        for (float z = ty + 20; z < 0; z += 9.2f) Strip(-12, z - 0.05f, W + 12, z + 0.05f, new("74766f"), 0.022f);
-        for (int s = 0; s < Layout.StandCount; s++)
-        {
-            float x = Layout.StandX(s);
-            Strip(x - 0.15f, ty, x + 0.15f, -11, yellow, 0.035f); Strip(x - 2, -11.2f, x + 2, -10.8f, yellow, 0.035f);
-            foreach (float e in new[] { x - 19.5f, x + 19.5f }) Strip(e - 0.1f, -52, e + 0.1f, -9, new("b3422e"), 0.035f);
-        }
-        // Service road and depot
-        Strip(-8.5f, -7.5f, W + 8.5f, -0.5f, asphalt, 0.01f); Strip(-8.5f, -7.5f, -1.2f, 52, asphalt, 0.01f); Strip(W + 1.2f, -7.5f, W + 8.5f, 52, asphalt, 0.01f);
-        for (float x = -4; x < W + 4; x += 6) Strip(x, -4.1f, x + 3, -3.9f, white, 0.04f);
-        for (float z = 0; z < 50; z += 6) { Strip(-5.1f, z, -4.9f, z + 3, white, 0.04f); Strip(W + 4.9f, z, W + 5.1f, z + 3, white, 0.04f); }
-        Strip(-30, 1, -8.5f, 40, concrete, 0.005f);
-        // Curb road and car park
-        Strip(-140, 61.2f, 260, 70, asphalt, 0.01f); Strip(-140, 65.9f, 260, 66.1f, white, 0.04f);
-        for (float x = 8; x < 124; x += 5.6f) Strip(x - 0.8f, 61.3f, x - 0.65f, 63.6f, white, 0.04f);
-        Strip(0, 76, W, 124, asphalt, 0);
-        var rng = new Random(3);
-        for (int row = 0; row < 4; row++)
-            for (int i = 0; i < 52; i++)
-            {
-                float x = 6 + i * 2.9f, z = 81 + row * 11.5f;
-                Strip(x - 1.45f, z - 2.6f, x - 1.35f, z + 2.6f, white, 0.03f);
-                if (rng.NextDouble() < 0.6) parked.Add(ThingBatch.Car(rng.Next(1000)), new(x, 0.02f, z), new(0, row % 2 == 0 ? 1 : -1), CarColors[rng.Next(CarColors.Length)], 1, true, false);
-            }
-        // Trees
-        for (int i = 0; i < 260; i++)
-        {
-            float x = -330 + (float)rng.NextDouble() * 860, z = 79 + (float)rng.NextDouble() * 190;
-            if (x > -8 && x < W + 8 && z < 130) continue;
-            float h = 4 + (float)rng.NextDouble() * 5; var leaf = new Color("2f4a26").Lerp(new Color("5a6b2f"), (float)rng.NextDouble());
-            field.Add(new(x, h * 0.2f, z), new(0.5f, h * 0.4f, 0.5f), new("4a3a2a"));
-            field.Add(new(x, h * 0.55f, z), new(h * 0.55f, h * 0.45f, h * 0.55f), leaf); field.Add(new(x, h * 0.8f, z), new(h * 0.36f, h * 0.4f, h * 0.36f), leaf.Lightened(0.06f));
-        }
-        // Airfield lights
-        void Lamp(float x, float z, string c, float size) => fieldLamps.Add((new(x, 0.35f, z), new(c), size));
-        fieldLamps.Clear();
-        for (float x = rw; x <= re; x += 30) foreach (float z in new[] { ry - 23.5f, ry + 23.5f }) Lamp(x, z, "fff2c8", 1.1f);
-        for (float x = Airfield.WestLink - 12; x <= Airfield.EastLink + 12; x += 18) Lamp(x, ty - 12.6f, "3f78ff", 0.9f);
-        for (float z = ry - 21; z <= ry + 21; z += 3.5f) { Lamp(rw - 1, z, "2cff66", 1.1f); Lamp(re + 1, z, "ff3420", 1.1f); }     // green where the runway starts, red where it ends
-        for (int i = 1; i <= 8; i++) for (int k = -2; k <= 2; k++) Lamp(rw - 1 - i * 30, ry + k * 1.6f, "fff6e0", 1.2f);              // approach lights
-        for (float x = Airfield.WestLink; x <= Airfield.EastLink; x += 15) Lamp(x, ty, "35e06a", 0.5f);
-        // Tower
-        field.Add(new(-52, 13, 24), new(7, 26, 7), new("cfd3cf")); field.Add(new(-52, 28, 24), new(11, 4, 11), new("27414f")); field.Add(new(-52, 30.6f, 24), new(12, 1, 12), new("dfe2de"));
-        fieldGlow.Add(new(-52, 32.5f, 24), new(0.6f, 0.6f, 0.6f), new("ff4030"));
-        field.End(); fieldGlow.End(); parked.End();
-    }
     static readonly Color[] CarColors = [new("d8dadb"), new("22262a"), new("8b1e24"), new("35506b"), new("6c7378"), new("f0efe9")];
 
     void BuildLight()
@@ -115,9 +50,6 @@ public partial class WorldView : Node3D
         day = new Daylight(); AddChild(day);
         lamps = LightPoints.Make(this);
         apron = new ApronLights(); AddChild(apron);
-        var masts = new List<Vector2> { new(Layout.StandX(0) - 20, -8.6f) };
-        for (int s = 0; s < Layout.StandCount; s++) masts.Add(new(Layout.StandX(s) + 20, -8.6f));
-        apron.Place(masts);
         for (int x = 0; x < 8; x++)
             for (int z = 0; z < 4; z++)
             {
@@ -137,6 +69,7 @@ public partial class WorldView : Node3D
 
     public void Rebuild(Layout l)
     {
+        BuildAirfield(l);
         floors.Begin(); solid.Begin(); glow.Begin(); glass.Begin(); furniture.Begin();
         float wallH = LowWalls ? 0.9f : 3.4f;
         bool Built(int x, int y) => Layout.InLot(x, y) && l[x, y] is Tile.Floor or Tile.Wall or Tile.Door && y < Layout.PavementY;
@@ -211,15 +144,13 @@ public partial class WorldView : Node3D
 
     public void Draw(Simulation? sim, float alpha, float dt)
     {
-        moving.Begin(); movingGlow.Begin(); traffic.Begin();
-        if (sim is not null) { DrawCars(sim); DrawVehicles(sim); DrawBags(sim); DrawPlanes(sim, dt); }
-        else { foreach (var n in planes.Values) n.QueueFree(); planes.Clear(); }
-        moving.End(); movingGlow.End(); traffic.End();
-        lamps.Begin();
+        moving.Begin(); movingGlow.Begin(); puffs.Begin(); flames.Begin(); traffic.Begin(); lamps.Begin();
+        if (sim is not null) { DrawCars(sim); DrawVehicles(sim); DrawBags(sim); DrawPlanes(sim, dt); DrawFire(sim); }
+        else { DrawParkedTrucks(); foreach (var n in planes.Values) n.QueueFree(); planes.Clear(); }
         foreach (var (at, c, size) in fieldLamps) lamps.Add(at, c, size, 1.5f);
         if (Night > 0.05f) apron.AddLamps(lamps);
         foreach (var v in planes.Values) v.AddLamps(lamps);
-        lamps.End();
+        moving.End(); movingGlow.End(); puffs.End(); flames.End(); traffic.End(); lamps.End();
     }
     readonly List<(Vector3 at, Color c, float size)> fieldLamps = [];
 
@@ -252,9 +183,9 @@ public partial class WorldView : Node3D
             }
         }
         foreach (var f in sim.Flights)
-            if (f.Phase == FlightPhase.AtStand && !f.DoorsClosed)
-            {   // stairs reach the door sill; small planes carry their own step
-                var d = Airfield.PlaneDoor(f.Plan.Stand); var door = PlaneFacts.Of(f.Plan.Type.Shape).Door; float k = door.Y / 3.2f;
+            if (f.Phase == FlightPhase.AtStand && !f.DoorsClosed && !f.Plan.Private)
+            {   // stairs reach the door sill; private planes carry their own step
+                var d = Airfield.PlaneDoor(f.Plan); var door = PlaneFacts.Of(f.Plan.Type.Shape).Door; float k = door.Y / 3.2f;
                 if (k > 0.35f) traffic.Add("stairs", new(Layout.StandX(f.Plan.Stand) - door.X + 1.25f * k, 0, d.Y), new(-1, 0), null, k);
             }
     }
@@ -316,7 +247,8 @@ public partial class WorldView : Node3D
             if (!planes.TryGetValue(p, out var node)) { planes[p] = node = PlaneView.Make(p); AddChild(node); node.Position = PlaneAt(p); node.Rotation = new(0, MathF.Atan2(-MathF.Cos(p.Heading), -MathF.Sin(p.Heading)), 0); }
             float fx = MathF.Cos(p.Heading), fz = MathF.Sin(p.Heading), yaw = MathF.Atan2(-fx, -fz);
             node.Position = node.Position.DistanceTo(PlaneAt(p)) > 60 ? PlaneAt(p) : node.Position.Lerp(PlaneAt(p), Mathf.Clamp(dt / Tuning.Tick * 0.5f, 0.05f, 1));
-            float pitch = p.Flight.Phase == FlightPhase.TakingOff && p.Speed > 64 ? Mathf.Min(0.2f, (p.Speed - 64) * 0.02f) : p.Height > 0 ? 0.05f : 0;
+            float lift = (p.Flight.Plan.Type.LongRunway ? Tuning.JetSpeed : Tuning.SmallPlaneSpeed) - 4;     // the nose comes up just before the wheels leave
+            float pitch = p.Flight.Phase == FlightPhase.TakingOff && p.Speed > lift ? Mathf.Min(0.2f, (p.Speed - lift) * 0.02f) : p.Height > 0 ? 0.05f : 0;
             var target = new Quaternion(Vector3.Up, yaw) * new Quaternion(Vector3.Right, pitch);
             node.Quaternion = node.Quaternion.Slerp(target, Mathf.Clamp(dt * 6, 0.02f, 1)).Normalized();
             node.Animate(dt, Night);

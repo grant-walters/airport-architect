@@ -19,6 +19,7 @@ A public, AI-created airport building and management game in Godot 4.8 with C#. 
 dotnet test tests -c Release
 dotnet run --project tools/SimRunner -c Release -- starter 1 -v     # also: thoughtful, openbox
 dotnet build game
+dotnet run --project tools/SimRunner -c Release -- campaign 1 14      # seed, days; an automatic beginner plays
 godot --path game -- --play starter --until 06:50 --shot out.png
 ```
 Run the tests after changing `sim/`. Look at a screenshot after changing `game/`.

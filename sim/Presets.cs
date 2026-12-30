@@ -11,6 +11,55 @@ public static class Presets
 
     public static Layout Empty() => new();
 
+    static void Path(Layout l, int x0, int y0, int x1, int y1) { for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) if (l[x, y] == Tile.Ground) l.SetTile(x, y, Tile.Pavement); }
+    static Layout Bare(int stands, bool longRunway) => new() { Stands = stands, LongRunway = longRunway, FireStation = null, FireTrucks = 1, CarParks = 1, BagCarts = 0, Tugs = 0 };
+
+    /// <summary>Where a campaign starts: a small office with two gates for people who fly themselves.</summary>
+    public static Layout Office()
+    {
+        var l = Bare(2, false);
+        l.Room(14, 0, 64, 11);
+        Doors(l, 11, 39);
+        Path(l, 38, 12, 41, 55);
+        Put(l, Kind.Gate, 18, 0); Put(l, Kind.Gate, 58, 0);
+        Put(l, Kind.Seats, 30, 4);
+        return l;
+    }
+
+    /// <summary>The least an airline needs: one belt, one security lane, and a gate at each stand.</summary>
+    public static Layout SmallTerminal(int stands = 2)
+    {
+        var l = Bare(stands, true);
+        int east = 70 + Math.Max(0, stands - 2) * 40;
+        l.BagCarts = 2; l.Tugs = 1; l.FireStation = new(-62, -40); l.FireTrucks = 1;
+        l.Room(0, 0, east, 17);         // secure area
+        l.Room(0, 17, 70, 42);          // public hall
+        Doors(l, 42, 30, 38);
+        Path(l, 28, 43, 41, 55);
+        for (int s = 0; s < stands; s++) Put(l, Kind.Gate, (int)Layout.StandX(s) - 2, 0);
+        for (int s = 2; s < stands; s++) { Put(l, Kind.Seats, (int)Layout.StandX(s) - 15, 5); Put(l, Kind.Seats, (int)Layout.StandX(s) + 5, 5); }
+        Put(l, Kind.SortRoom, 0, 25);
+        for (int i = 0; i < 3; i++) Put(l, Kind.CheckIn, 11 + i * 4, 29);
+        Belt(l, 20, 6, 28, BeltDir.West);
+        Put(l, Kind.Security, 36, 15);
+        Put(l, Kind.ExitLane, 12, 16);
+        Put(l, Kind.Claim, 0, 34);
+        Put(l, Kind.Toilet, 46, 12); Put(l, Kind.Food, 53, 12);
+        for (int i = 0; i < 2; i++) { Put(l, Kind.Seats, 5, 4 + i * 3); Put(l, Kind.Seats, 25, 4 + i * 3); Put(l, Kind.Seats, 46, 4 + i * 3); Put(l, Kind.Seats, 64, 4 + i * 3); }
+        Put(l, Kind.Sign, 32, 24); Put(l, Kind.Sign, 34, 9);
+        l.Zones.Add(new(l.NextId++, 0, 1, 1, east - 1, 41, 1));
+        return l;
+    }
+
+    /// <summary>Swaps the building for a ready-made one and keeps the vehicles and airfield.</summary>
+    public static void UseBuilding(Layout l, Layout from)
+    {
+        var c = from.Copy();
+        l.Floors = c.Floors; l.Zones = c.Zones; l.NextId = Math.Max(l.NextId, c.NextId) + 1;
+        l.Objects = c.Objects;
+        l.BagCarts = Math.Max(l.BagCarts, c.BagCarts); l.Tugs = Math.Max(l.Tugs, c.Tugs); l.FuelTrucks = Math.Max(l.FuelTrucks, c.FuelTrucks);
+    }
+
     /// <summary>
     /// The terminal a new player starts with. It works, but it is too small for the morning rush,
     /// so there is always something to find and fix.

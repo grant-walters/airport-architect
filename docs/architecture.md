@@ -18,6 +18,11 @@ Time moves in steps of 0.1 seconds. At 4× speed the game runs more steps, not l
 | `Passengers.cs` | What each person wants next, lines, missed flights |
 | `Baggage.cs` | Belts, sorting and ground vehicles |
 | `Planes.cs` | Runway, taxiway, stands and the turnaround |
+| `Emergencies.cs` | Engine fires, fuel spills, fire trucks and response times |
+| `Career.cs` | Everything between days: money, loans, offers, contracts, trust, grants, stages |
+| `data/grants.json` | The grants and what each one asks for |
+| `AutoPlayer.cs` | Plays the campaign by itself, for tests and balancing |
+| `SaveFile.cs` | Saves and loads |
 | `Comfort.cs` | Noise, dirt, mood and cleaners |
 | `Explain.cs` | Turns all of it into sentences: why a flight is late, alerts, the review |
 
@@ -26,6 +31,14 @@ Time moves in steps of 0.1 seconds. At 4× speed the game runs more steps, not l
 Each destination has one shared route map, which stores the distance and the next straight-line target for every tile. Everyone going there reads the same map, so 10,000 people cost no more to route than ten.
 
 The crowd reads positions from one set of arrays and writes to another. That lets every core work at once without locks and without changing the result.
+
+### A career
+
+`Career` owns the airport between days. Each morning it turns its contracts into a flight plan, a `Simulation` runs the day, and `FinishDay` pays the results, moves trust and brings new offers. Money is what the airport has earned minus what the current layout cost, so building, undo and refunds need no bookkeeping.
+
+A save made in the middle of a day holds the layout from the morning and every edit since, with its time. Loading replays the day to the same moment. If a newer version of the game would play it differently, the day starts again from the morning instead.
+
+Security, check-in and bag checks apply only when an airline flies that day or the building has a security lane. A private airfield lets people walk from the curb to the gate.
 
 ### Rules for changes
 
@@ -44,7 +57,9 @@ The crowd reads positions from one set of arrays and writes to another. That let
 | `Daylight.cs` | Sun, moon, sky and apron floodlights for any hour |
 | `Showroom.cs` | A test scene for looking at plane models |
 | `Batches.cs` | Draws thousands of boxes or people in one go |
-| `Hud.cs` | Panels |
+| `AirfieldView.cs` | Runway, stands, fire station, fire trucks, fires, the name on the building |
+| `Hud.cs`, `HudCareer.cs` | Panels. The second one holds offers, contracts, grants, money and the airport page |
+| `Main.cs` | Title pages, starting and loading airports, save files |
 | `CrowdTest.cs` | The performance test on the title screen |
 
 People are one mesh with two levels of detail, animated on the graphics card.
@@ -54,10 +69,12 @@ People are one mesh with two levels of detail, animated on the graphics card.
 Anything after `--` is read by the game. This plays to 06:50, selects a flight and saves a picture:
 
 ```
-godot --path game -- --play starter --until 06:50 --why PL342 --shot out.png
+godot --path game -- --play starter --until 06:50 --why MA118 --shot out.png
 ```
 
-`--tryui` clicks through the building tools and says which work. `--view x,z,turn,tilt,distance` places the camera, `--overlay crowding` colors the floor, `--panel review` opens a window and `--crowdtest 12` runs the performance test with 12 seconds a step.
+`--play campaign` and `--play sandbox` start an airport. `--days 9` lets the automatic player run it for nine days first, `--fire engine --until fire` stages an emergency, `--save` and `--load test-campaign` try a save, and `--menu new` opens a title page.
+
+`--tryui` clicks through the building tools, or through a first campaign day, and says which work. `--view x,z,turn,tilt,distance` places the camera, `--overlay crowding` colors the floor, `--panel review` opens a window and `--crowdtest 12` runs the performance test with 12 seconds a step.
 
 `--light 21:30` shows any hour of the day without changing the simulation, and `--nohud` hides the panels.
 

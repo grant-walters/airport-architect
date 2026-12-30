@@ -301,7 +301,18 @@ public sealed class SiteMap
     public void Prebuild() => Parallel.ForEach(Goals.Keys, g => Field(g));
 
     /// <summary>What stops the airport from opening (errors) and what will hurt (warnings).</summary>
-    public List<Issue> Check(IReadOnlyCollection<int> standsUsed)
+    /// <summary>Airline passengers must be screened. So must everyone else, once the building has a security lane.</summary>
+    public static bool NeedsSecurity(Layout l, IEnumerable<FlightPlan> plan) => l.Objects.Exists(o => o.Kind == Kind.Security) || plan.Any(f => !f.Private);
+
+    /// <summary>What stops the airport opening for this plan, and what is merely unwise.</summary>
+    public List<Issue> Check(IReadOnlyCollection<FlightPlan> plan)
+    {
+        int[] stands = [.. plan.Select(f => f.Stand).Distinct()];
+        return NeedsSecurity(Layout, plan) ? Check(stands, plan.Any(f => !f.Private)) : CheckPrivate(stands);
+    }
+
+    /// <param name="airlines">False when only private planes fly, which need no check-in, bags or tugs.</param>
+    public List<Issue> Check(IReadOnlyCollection<int> standsUsed, bool airlines = true)
     {
         var list = new List<Issue>();
         var objs = Layout.Objects.Where(o => o.Open).ToList();
@@ -312,18 +323,19 @@ public sealed class SiteMap
         Zone GoalZone(PlacedObject o) => Goals[o.Id] is { Length: > 0 } g ? Zones[g[0]] : Zone.None;
 
         int leak = Array.IndexOf(Zones, Zone.Leak);
-        if (leak >= 0)
+        if (leak >= 0 && Any(Kind.Security))
         {
             int door = Enumerable.Range(0, Zones.Length).FirstOrDefault(i => Zones[i] == Zone.Leak && Layout.Floors[0].Tiles[i] == Tile.Door, leak);
             Err("People can reach the gates without going through security. Close the gap with a wall.", Nav.Center(door));
         }
-        if (!Any(Kind.CheckIn)) Err("There is no open check-in desk.");
+        if (airlines && !Any(Kind.CheckIn)) Err("There is no open check-in desk.");
         if (!Any(Kind.Security)) Err("There is no open security lane.");
         if (!Any(Kind.ExitLane)) Err("Arrivals need an exit lane from the secure area to the public area.");
-        if (!Any(Kind.Claim)) Err("Arrivals need a baggage claim.");
-        if (!Any(Kind.SortRoom)) Err("Bags need a sorting room.");
+        if (airlines && !Any(Kind.Claim)) Err("Arrivals need a baggage claim.");
+        if (airlines && !Any(Kind.SortRoom)) Err("Bags need a sorting room.");
         foreach (int s in standsUsed.Order())
-            if (!objs.Exists(o => o.Kind == Kind.Gate && o.Stand == s)) Err($"Stand {s + 1} has flights but no open gate.", new(Layout.StandX(s), 1));
+            if (s >= Layout.Stands) Err($"Stand {s + 1} has flights but hasn't been built.", new(Layout.StandX(s), 1));
+            else if (!objs.Exists(o => o.Kind == Kind.Gate && o.Stand == s)) Err($"Stand {s + 1} has flights but no open gate.", new(Layout.StandX(s), 1));
         if (leak < 0)
             foreach (var o in objs)
                 switch (o.Kind)
@@ -349,8 +361,24 @@ public sealed class SiteMap
         if (!objs.Exists(o => o.Kind == Kind.Toilet && GoalZone(o) == Zone.Airside)) Warn("There are no toilets past security.");
         if (!objs.Exists(o => o.Kind == Kind.Food && GoalZone(o) == Zone.Airside)) Warn("There is no food past security, where people have time to spend.");
         if (Layout.FuelTrucks == 0) Err("Planes need at least one fuel truck.");
-        if (Layout.BagCarts == 0) Err("Bags need at least one cart.");
-        if (Layout.Tugs == 0) Err("Planes need at least one tug to push them back.");
+        if (airlines && Layout.BagCarts == 0) Err("Bags need at least one cart.");
+        if (airlines && Layout.Tugs == 0) Err("Planes need at least one tug to push them back.");
+        return list;
+    }
+
+    List<Issue> CheckPrivate(IReadOnlyCollection<int> standsUsed)
+    {
+        var list = new List<Issue>();
+        foreach (int s in standsUsed.Order())
+        {
+            var gate = Layout.Objects.Find(o => o.Open && o.Kind == Kind.Gate && o.Stand == s);
+            var at = new Vector2(Layout.StandX(s), 1);
+            if (s >= Layout.Stands) list.Add(new(true, $"Stand {s + 1} has flights but hasn't been built.", at));
+            else if (gate is null) list.Add(new(true, $"Stand {s + 1} has flights but no open gate.", at));
+            else if (Goals[gate.Id] is not { Length: > 0 } g || Zones[g[0]] != Zone.Leak) list.Add(new(true, $"The gate for stand {s + 1} can't be reached from the curb. Is there a door?", gate.Center));
+        }
+        if (!Layout.Objects.Exists(o => o.Open && o.Kind == Kind.Toilet)) list.Add(new(false, "There are no toilets.", null));
+        if (Layout.FuelTrucks == 0) list.Add(new(true, "Planes need at least one fuel truck.", null));
         return list;
     }
 }

@@ -89,8 +89,10 @@ public static class Catalog
     public static IReadOnlyList<ObjectDef> All => Defs;
     public static ObjectDef Get(Kind k) => Defs[(int)k];
     public static int TileCost(Tile t) => t switch { Tile.Floor => 4, Tile.Wall => 20, Tile.Door => 120, _ => 0 };
+    public const int PathCost = 2;
     public const int BeltCost = 60;
     public const int CleanerCost = 300;
+    public const int StandCost = 7000, CarParkCost = 5000, LongRunwayCost = 40000, FireStationCost = 21000, FireTruckCost = 8000;
     public static int VehicleCost(VehicleKind k) => k switch
     {
         VehicleKind.FuelTruck => 5000, VehicleKind.BagCart => 2500, _ => 4000
@@ -111,13 +113,18 @@ public sealed record CleaningZone(int Id, int Floor, int X, int Y, int W, int H,
 /// <summary>Everything the player built. Holds no moving parts, so copying it gives us undo and saving.</summary>
 public sealed class Layout
 {
-    public const int W = 160, H = 64, PavementY = 56, StandCount = 4;
+    public const int W = 160, H = 64, PavementY = 56, StandCount = 4;   // StandCount is the most there is room for
     public static float StandX(int stand) => 20 + stand * 40;
 
     public List<FloorPlan> Floors = [new FloorPlan(W, H)];
     public List<PlacedObject> Objects = [];
     public List<CleaningZone> Zones = [];
     public int FuelTrucks = 1, BagCarts = 2, Tugs = 1;
+    // The airfield round the terminal
+    public int Stands = StandCount, CarParks = 4, FireTrucks = 2;
+    public bool LongRunway = true;
+    /// <summary>Middle of the fire station, or null when there is none.</summary>
+    public Vector2? FireStation = new Vector2(-62, -40);
     public int NextId = 1;
 
     public Layout()
@@ -140,7 +147,14 @@ public sealed class Layout
         Objects = [.. Objects.Select(o => o.Copy())],
         Zones = [.. Zones],
         FuelTrucks = FuelTrucks, BagCarts = BagCarts, Tugs = Tugs, NextId = NextId,
+        Stands = Stands, CarParks = CarParks, FireTrucks = FireTrucks, LongRunway = LongRunway, FireStation = FireStation,
     };
+
+    /// <summary>True when only the building differs, which is all that may change while planes are moving.</summary>
+    public bool SameAirfield(Layout o) => Stands == o.Stands && LongRunway == o.LongRunway && FireStation == o.FireStation;
+
+    /// <summary>Fire trucks that have a station to work from.</summary>
+    public int FireCover => FireStation is null ? 0 : FireTrucks;
 
     // ---- Editing. Each method returns null when it worked, or the reason it could not. ----
 
@@ -148,7 +162,7 @@ public sealed class Layout
     {
         var o = new PlacedObject { Kind = kind, X = x, Y = y, Rot = rot, Floor = floor };
         if (kind == Kind.Gate && (rot != 0 || y != 0)) return "Gates must touch the north edge, facing the planes.";
-        if (kind == Kind.Gate && Objects.Count(g => g.Kind == Kind.Gate) >= StandCount) return "Every stand already has a gate.";
+        if (kind == Kind.Gate && Objects.Count(g => g.Kind == Kind.Gate) >= Stands) return "Every stand already has a gate.";
         if (kind is Kind.SortRoom or Kind.Claim && x != 0 && y != 0 && x + o.W != W)
             return "This must touch the west, north or east edge so bag carts can reach it.";
         for (int ty = y; ty < y + o.H; ty++)
@@ -162,7 +176,7 @@ public sealed class Layout
                     if (Objects.Exists(e => e.Floor == floor && e.Covers(tx, ty))) return "Something is already here.";
                     continue;
                 }
-                if (t == Tile.Ground) return "Build floor here first.";
+                if (t is Tile.Ground or Tile.Pavement) return "Build floor here first.";
                 if (t == Tile.Wall && kind is not (Kind.Security or Kind.ExitLane or Kind.Gate or Kind.SortRoom or Kind.Claim))
                     return "A wall is in the way.";
                 if (Floors[floor].Belts[At(tx, ty)] != BeltDir.None) return "A belt is in the way.";
@@ -179,7 +193,7 @@ public sealed class Layout
         if (kind == Kind.Gate)
         {
             float cx = placed.Center.X;
-            placed.Stand = Enumerable.Range(0, StandCount)
+            placed.Stand = Enumerable.Range(0, Stands)
                 .Where(s => !Objects.Exists(o => o.Kind == Kind.Gate && o.Stand == s))
                 .OrderBy(s => MathF.Abs(StandX(s) - cx)).First();
         }
@@ -200,7 +214,7 @@ public sealed class Layout
         if (occupied && t != Tile.Floor) return false;
         if (t == Tile.Door && Floors[floor].Belts[At(x, y)] != BeltDir.None) return false;
         cur = t;
-        if (t == Tile.Ground) Floors[floor].Belts[At(x, y)] = BeltDir.None;
+        if (t is Tile.Ground or Tile.Pavement) Floors[floor].Belts[At(x, y)] = BeltDir.None;
         return true;
     }
 
@@ -222,12 +236,23 @@ public sealed class Layout
     public bool SetBelt(int x, int y, BeltDir d, int floor = 0)
     {
         if (!InLot(x, y) || y >= PavementY) return false;
-        if (this[x, y, floor] is Tile.Ground or Tile.Door) return false;
+        if (this[x, y, floor] is Tile.Ground or Tile.Door or Tile.Pavement) return false;
         if (Objects.Exists(o => o.Floor == floor && o.Kind != Kind.Sign && o.Covers(x, y))) return false;
         ref var b = ref Floors[floor].Belts[At(x, y)];
         if (b == d) return false;
         b = d;
         return true;
+    }
+
+    public const int StationW = 16, StationH = 12;
+
+    /// <summary>Fire stations stand on the airfield, west or east of the aircraft stands.</summary>
+    public string? CanPlaceFireStation(Vector2 at)
+    {
+        bool west = at.X is >= -165 and <= -50, east = at.X is >= W + 28 and <= W + 150;
+        if (!west && !east || at.Y is < -64 or > 60) return "Fire stations go on open ground west or east of the aircraft stands.";
+        if (MathF.Abs(at.X + 52) < 19 && MathF.Abs(at.Y - 24) < 17) return "The control tower is in the way.";
+        return null;
     }
 
     /// <summary>Removes one thing: an object, else a belt, else a wall or door, else floor.</summary>
@@ -239,7 +264,7 @@ public sealed class Layout
         if (b != BeltDir.None) { b = BeltDir.None; return true; }
         var t = this[x, y, floor];
         if (t is Tile.Wall or Tile.Door) return SetTile(x, y, Tile.Floor, floor);
-        return t == Tile.Floor && SetTile(x, y, Tile.Ground, floor);
+        return t is Tile.Floor or Tile.Pavement && SetTile(x, y, Tile.Ground, floor);
     }
 
     /// <summary>What the whole layout costs. The budget is checked against this, so demolishing refunds in full.</summary>
@@ -248,9 +273,11 @@ public sealed class Layout
         int sum = 0;
         foreach (var f in Floors)
             for (int i = 0; i < f.Tiles.Length; i++)
-                sum += Catalog.TileCost(f.Tiles[i]) + (f.Belts[i] != BeltDir.None ? Catalog.BeltCost : 0);
+                sum += (f.Tiles[i] == Tile.Pavement && i < PavementY * W ? Catalog.PathCost : Catalog.TileCost(f.Tiles[i])) + (f.Belts[i] != BeltDir.None ? Catalog.BeltCost : 0);
         foreach (var o in Objects) sum += o.Def.Cost;
         foreach (var z in Zones) sum += z.Cleaners * Catalog.CleanerCost;
+        sum += (Stands - 1) * Catalog.StandCost + CarParks * Catalog.CarParkCost + (LongRunway ? Catalog.LongRunwayCost : 0)
+            + (FireStation is null ? 0 : Catalog.FireStationCost + FireTrucks * Catalog.FireTruckCost);
         return sum + FuelTrucks * Catalog.VehicleCost(VehicleKind.FuelTruck)
             + BagCarts * Catalog.VehicleCost(VehicleKind.BagCart) + Tugs * Catalog.VehicleCost(VehicleKind.Tug);
     }
@@ -258,5 +285,5 @@ public sealed class Layout
     public float WagesPerHour() =>
         Objects.Where(o => o.Open).Sum(o => o.Def.WagePerHour * (o.Kind == Kind.SortRoom ? o.Workers : 1))
         + Zones.Sum(z => z.Cleaners) * Tuning.CleanerWagePerHour
-        + (FuelTrucks + BagCarts + Tugs) * Tuning.VehicleCostPerHour;
+        + (FuelTrucks + BagCarts + Tugs + FireCover) * Tuning.VehicleCostPerHour;
 }

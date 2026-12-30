@@ -20,11 +20,13 @@ public sealed partial class Simulation
     public bool Finished { get; private set; }
     public double LastStepMs { get; private set; }
 
-    public Simulation(Layout layout, IEnumerable<FlightPlan> plan, int seed = 1)
+    /// <param name="emergencies">Whether fires and fuel spills can happen.</param>
+    public Simulation(Layout layout, IEnumerable<FlightPlan> plan, int seed = 1, bool emergencies = false)
     {
         Layout = layout.Copy();
         Rng = new Random(seed);
         Flights = [.. plan.OrderBy(f => f.Departs).ThenBy(f => f.Number).Select((f, i) => new Flight(f, i))];
+        Secured = SiteMap.NeedsSecurity(Layout, Flights.Select(f => f.Plan));
         Map = new SiteMap(Layout);
         navWalk = Map.Nav;
         Crowd = new Crowd(navWalk, 6000);
@@ -35,6 +37,7 @@ public sealed partial class Simulation
         SetUpPassengers();
         SetUpVehicles();
         SyncCleaners();
+        SetUpEmergencies(seed, emergencies);
     }
 
     public void Step()
@@ -50,6 +53,7 @@ public sealed partial class Simulation
         StepPlanes();
         StepFlights();
         StepVehicles();
+        StepEmergencies();
         if (Ticks % 10 == 0) StepComfort();
         CheckFinished();
         LastStepMs = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
@@ -68,6 +72,7 @@ public sealed partial class Simulation
     public void ApplyLayout(Layout changed)
     {
         Layout = changed.Copy();
+        Edits.Add((Ticks, Layout));
         Map = new SiteMap(Layout);
         Array.Copy(Map.Nav.Walk, navWalk.Walk, navWalk.Walk.Length);
         Crowd.SetSigns(Map.SeesSign);
@@ -77,6 +82,24 @@ public sealed partial class Simulation
         DropOrphanedBags();
         SyncVehicles();
         SyncCleaners();
+    }
+
+    /// <summary>
+    /// Every change made during the day. The simulation is deterministic, so the start of the day plus
+    /// this list is enough to save and restore any moment.
+    /// </summary>
+    public readonly List<(long tick, Layout layout)> Edits = [];
+
+    /// <summary>Nothing is happening, and nothing will for a while.</summary>
+    public bool Quiet => !Finished && PeopleInside == 0 && Planes.Count == 0 && Cars.Count == 0 && !EmergencyNow
+        && Flights.All(f => f.Phase == FlightPhase.Gone || f.ArrivalTime - 80 > Time) && (nextArrival >= arrivals.Count || arrivals[nextArrival].time > Time + 5);
+
+    /// <summary>Runs through empty stretches in one go. Returns how many game minutes passed.</summary>
+    public double SkipQuiet()
+    {
+        double from = Minute;
+        while (Quiet) Step();
+        return Minute - from;
     }
 
     /// <summary>The walkable map the crowd holds on to. Its contents are replaced when the layout changes.</summary>
