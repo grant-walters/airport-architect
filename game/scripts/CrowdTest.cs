@@ -23,7 +23,7 @@ public partial class CrowdTest : Node3D
     readonly System.Random rng = new(7);
     readonly List<float> times = [];
     readonly StringBuilder report = new();
-    int step, view; double clock, carry, simMs; int simSteps; float seconds = 12;
+    int step, view; double clock, carry, simMs, drawMs; int simSteps, frames; long ticks; float seconds = 12;
     PeopleView people = null!; WorldView? light; CameraRig rig = null!; Label label = null!;
     bool done;
     float[] waitUntil = [];
@@ -83,7 +83,7 @@ public partial class CrowdTest : Node3D
             int t = rng.Next(nav.Walk.Length); if (!nav.Walk[t]) continue;
             int i = crowd.Add(nav.Center(t), 1.2f + rng.NextSingle() * 0.8f); crowd.Follow(i, fields[rng.Next(Goals)]);
         }
-        clock = -1.5; times.Clear(); simMs = 0; simSteps = 0;     // short pause so loading does not count
+        clock = -1.5; times.Clear(); simMs = drawMs = 0; simSteps = frames = 0;     // short pause so loading does not count
     }
 
     public override void _Process(double delta)
@@ -95,7 +95,7 @@ public partial class CrowdTest : Node3D
         {
             carry -= Tuning.Tick;
             long a = System.Diagnostics.Stopwatch.GetTimestamp();
-            crowd.Step(Tuning.Tick);
+            crowd.Step(Tuning.Tick); ticks++;
             for (int i = 0; i < crowd.High; i++)
             {
                 if (crowd.Mode[i] == Move.Follow && crowd.Arrived[i]) { crowd.Stop(i); waitUntil[i] = (float)time + rng.NextSingle() * 6; }
@@ -103,7 +103,9 @@ public partial class CrowdTest : Node3D
             }
             simMs += System.Diagnostics.Stopwatch.GetElapsedTime(a).TotalMilliseconds; simSteps++;
         }
-        people.Draw(crowd, (float)(carry / Tuning.Tick), rig.Cam.GlobalPosition, (float)Math.Min(delta, 0.1));
+        long b = System.Diagnostics.Stopwatch.GetTimestamp();
+        people.Draw(crowd, (float)(carry / Tuning.Tick), rig.Cam.GlobalPosition, (float)Math.Min(delta, 0.1), ticks);
+        drawMs += System.Diagnostics.Stopwatch.GetElapsedTime(b).TotalMilliseconds; frames++;
         light!.Draw(null, 0, 0);
         if (done) return;
         clock += delta;
@@ -112,7 +114,8 @@ public partial class CrowdTest : Node3D
         if (clock < seconds) return;
         times.Sort();
         float avg = times.Count / times.Sum(), low = 1 / times[(int)(times.Count * 0.99f)];
-        report.AppendLine($"{Steps[step],6:N0} people, {v.name,-17} {avg,4:F0} fps average, {low,4:F0} fps at worst 1%, crowd step {simMs / Math.Max(1, simSteps):F1} ms");
+        report.AppendLine($"{Steps[step],6:N0} people, {v.name,-17} {avg,4:F0} fps average, {low,4:F0} fps at worst 1%, crowd step {simMs / Math.Max(1, simSteps):F1} ms, sending people {drawMs / Math.Max(1, frames):F2} ms a frame");
+        simMs = drawMs = 0; simSteps = frames = 0;
         if (++view < Views.Length) { clock = -0.7; times.Clear(); return; }
         view = 0;
         if (++step < Steps.Length) { Begin(); return; }

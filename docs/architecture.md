@@ -72,7 +72,7 @@ Security is judged gate by gate. A gate behind a security lane can take airlines
 | `Main.cs` | Title pages, starting and loading airports, save files |
 | `CrowdTest.cs` | The performance test on the title screen |
 
-People are one mesh with two levels of detail, animated on the graphics card.
+People are one mesh with two levels of detail. They are sent to the graphics card once a simulation step, and it animates them and fills in the frames between. `docs/performance.md` explains how.
 
 ### Measured performance
 
