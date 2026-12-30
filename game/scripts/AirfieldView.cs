@@ -20,47 +20,74 @@ public partial class WorldView
         string key = $"{l.Stands} {l.LongRunway} {l.CarParks} {l.FireStation} {l.FireTrucks}";
         if (key == fieldKey) return;
         fieldKey = key; shown = l;
-        Color asphalt = new("34373b"), concrete = new("85877f"), white = new("e8e8e0"), yellow = new("d9b02e"), taxi = new("3f4347");
-        void Strip(float x0, float z0, float x1, float z1, Color c, float y) => field.Add(new((x0 + x1) / 2, y, (z0 + z1) / 2), new(MathF.Abs(x1 - x0), 0.04f, MathF.Abs(z1 - z0)), c);
-        field.Begin(); fieldGlow.Begin(); parked.Begin();
-        float ry = Airfield.RunwayY, rw = Airfield.RunwayWest - 30, re = Airfield.RunwayEast(l.LongRunway) + 40, link = Airfield.EastLink(l.LongRunway), apron = Layout.StandX(l.Stands - 1) + 32;
-        Strip(rw - 8, ry - 27, re + 8, ry + 27, new("4c4f4c"), -0.03f);
-        Strip(rw, ry - 22, re, ry + 22, asphalt, 0);
-        for (float x = rw + 70; x < re - 70; x += 45) Strip(x, ry - 0.45f, x + 26, ry + 0.45f, white, 0.03f);
-        foreach (float end in new[] { rw + 10, re - 34 }) for (int i = -5; i <= 5; i++) if (i != 0) Strip(end, ry + i * 3.4f - 0.9f, end + 24, ry + i * 3.4f + 0.9f, white, 0.03f);
-        Strip(rw, ry - 21.3f, re, ry - 20.7f, white, 0.03f); Strip(rw, ry + 20.7f, re, ry + 21.3f, white, 0.03f);
-        for (int s = -1; s <= 1; s += 2) Strip(Airfield.RunwayWest + 130, ry + s * 9 - 2, Airfield.RunwayWest + 175, ry + s * 9 + 2, white, 0.03f);
-        float ty = Airfield.TaxiwayY;
-        Strip(Airfield.WestLink - 13, ty - 12, link + 13, ty + 12, taxi, 0);
-        foreach (float x in new[] { Airfield.WestLink, link }) { Strip(x - 12, ry + 22, x + 12, ty, taxi, 0.005f); Strip(x - 0.15f, ry + 10, x + 0.15f, ty, yellow, 0.035f); }
-        Strip(Airfield.WestLink - 11, Airfield.HoldY - 21.4f, Airfield.WestLink + 11, Airfield.HoldY - 20.9f, yellow, 0.035f); Strip(Airfield.WestLink - 11, Airfield.HoldY - 20.3f, Airfield.WestLink + 11, Airfield.HoldY - 19.8f, yellow, 0.035f);
-        Strip(Airfield.WestLink, ty - 0.15f, link, ty + 0.15f, yellow, 0.035f);
-        Strip(-12, ty + 12, apron, 0, concrete, 0);
-        for (float x = -12; x <= apron; x += 9.2f) Strip(x - 0.05f, ty + 12, x + 0.05f, 0, new("74766f"), 0.022f);
-        for (float z = ty + 20; z < 0; z += 9.2f) Strip(-12, z - 0.05f, apron, z + 0.05f, new("74766f"), 0.022f);
+        Color white = new("e2e2da"), yellow = new("cf9f22"), red = new("a83a28"), rubber = new(0.02f, 0.02f, 0.022f, 0.5f);
+        field.Begin(); fieldGlow.Begin(); parked.Begin(); paving.Begin();
+        foreach (var n in boards) n.QueueFree();
+        boards.Clear();
+        float ry = Airfield.RunwayY, rw = Airfield.RunwayWest - 30, re = Airfield.RunwayEast(l.LongRunway) + 40, link = Airfield.EastLink(l.LongRunway), apron = Layout.StandX(l.Stands - 1) + 32, ty = Airfield.TaxiwayY;
+        // What is paved. Shoulders, rounded corners and edge lines come from the shape itself.
+        paving.Fill(Surface.Runway, rw, ry - 22, re, ry + 22);
+        paving.Fill(Surface.Taxiway, Airfield.WestLink - 12, ty - 12, link + 12, ty + 12);
+        foreach (float x in new[] { Airfield.WestLink, link }) paving.Fill(Surface.Taxiway, x - 12, ry + 22, x + 12, ty);
+        paving.Fill(Surface.Apron, -12, ty + 12, apron, 0);
+        paving.Fill(Surface.Apron, -30, 1, -9, 40);     // depot
+        // Runway markings, the same from both ends
+        float bar = rw + 78;
+        for (float x = bar; x + 26 < re - 74; x += 45) paving.Line(x, ry, x + 26, ry, 0.9f, white);
+        for (int end = 0; end < 2; end++)
+        {
+            float from = end == 0 ? rw : re, d = end == 0 ? 1 : -1; var up = new Vector2(d, 0);
+            for (int i = -6; i <= 6; i++) if (i != 0) paving.Line(from + d * 8, ry + i * 2.9f, from + d * 34, ry + i * 2.9f, 1.6f, white);
+            paving.Number(end == 0 ? "09" : "27", new(from + d * 52, ry), up, 18, white);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                paving.Line(from + d * 150, ry + side * 9.5f, from + d * 190, ry + side * 9.5f, 5, white);
+                for (int i = 0; i < 3; i++) paving.Line(from + d * 100, ry + side * (7 + i * 2.4f), from + d * 120, ry + side * (7 + i * 2.4f), 1.4f, white);
+            }
+        }
+        var marks = new Random(5);
+        for (int i = 0; i < 46; i++)
+        {   // rubber where planes touch down
+            float x = rw + 60 + marks.NextSingle() * 90, z = ry + (marks.Next(2) * 2 - 1) * (2.6f + marks.NextSingle() * 1.6f), long1 = 25 + marks.NextSingle() * 45;
+            paving.Line([new(x, z), new(x + 8, z), new(x + long1, z)], 0.35f + marks.NextSingle() * 0.4f, rubber with { A = 0.1f + marks.NextSingle() * 0.3f }, rubber with { A = 0 });
+        }
+        // Yellow lines to follow, curved the way planes turn
+        void Follow(params System.Numerics.Vector2[] pts) => paving.Line(Array.ConvertAll(Airfield.Smooth(26, pts), v => new Vector2(v.X, v.Y)), 0.3f, yellow);
+        Follow(new(Airfield.WestLink + 70, ry + 1.2f), new(Airfield.WestLink, ry + 1.2f), new(Airfield.WestLink, ty), new(link, ty), new(link, ry + 1.2f), new(link - 70, ry + 1.2f));
+        foreach (float x in new[] { Airfield.WestLink, link })
+        {   // where planes must stop and ask before the runway
+            float z = Airfield.HoldY - 21;
+            for (int i = 0; i < 2; i++) paving.Line(x - 11.5f, z + 1.2f + i * 0.6f, x + 11.5f, z + 1.2f + i * 0.6f, 0.3f, yellow);
+            for (int i = 0; i < 2; i++) for (float k = -11.5f; k < 11; k += 1.8f) paving.Line(x + k, z - i * 0.6f, x + k + 0.9f, z - i * 0.6f, 0.3f, yellow);
+            Board(new(x - 20, Airfield.HoldY - 12), "9-27");
+        }
         for (int s = 0; s < l.Stands; s++)
         {
             float x = Layout.StandX(s);
-            Strip(x - 0.15f, ty, x + 0.15f, -11, yellow, 0.035f); Strip(x - 2, -11.2f, x + 2, -10.8f, yellow, 0.035f);
-            foreach (float e in new[] { x - 19.5f, x + 19.5f }) Strip(e - 0.1f, -52, e + 0.1f, -9, new("b3422e"), 0.035f);
+            Follow(new(x + 45, ty), new(x, ty), new(x, -11)); Follow(new(x - 45, ty), new(x, ty), new(x, -50));
+            paving.Line(x - 2, -11, x + 2, -11, 0.4f, yellow);
+            paving.Number($"{s + 1}", new(x - 5.5f, -62), new(0, 1), 5, yellow);
+            foreach (float e in new[] { x - 19.5f, x + 19.5f }) paving.Line(e, -56, e, -10, 0.2f, red);
         }
         // Service road and depot
-        Strip(-8.5f, -7.5f, W + 8.5f, -0.5f, asphalt, 0.01f); Strip(-8.5f, -7.5f, -1.2f, 52, asphalt, 0.01f); Strip(W + 1.2f, -7.5f, W + 8.5f, 52, asphalt, 0.01f);
-        for (float x = -4; x < W + 4; x += 6) Strip(x, -4.1f, x + 3, -3.9f, white, 0.04f);
-        for (float z = 0; z < 50; z += 6) { Strip(-5.1f, z, -4.9f, z + 3, white, 0.04f); Strip(W + 4.9f, z, W + 5.1f, z + 3, white, 0.04f); }
-        Strip(-30, 1, -8.5f, 40, concrete, 0.005f);
+        paving.Fill(Surface.Road, -9, -8, W + 9, 0); paving.Fill(Surface.Road, -9, -8, -1, 52); paving.Fill(Surface.Road, W + 1, -8, W + 9, 52);
+        for (float x = -4; x < W + 2; x += 6) paving.Line(x, -4, x + 3, -4, 0.18f, white);
+        for (float z = 0; z < 50; z += 6) { paving.Line(-5, z, -5, z + 3, 0.18f, white); paving.Line(W + 5, z, W + 5, z + 3, 0.18f, white); }
         // Curb road and car park
-        Strip(-140, 61.2f, 260, 70, asphalt, 0.01f); Strip(-140, 65.9f, 260, 66.1f, white, 0.04f);
-        for (float x = 8; x < 124; x += 5.6f) Strip(x - 0.8f, 61.3f, x - 0.65f, 63.6f, white, 0.04f);
-        if (l.CarParks > 0) Strip(0, 76, W, 77.5f + l.CarParks * 11.5f, asphalt, 0);
+        paving.Fill(Surface.Road, -140, 61, 260, 70);
+        for (float x = -138; x < 258; x += 7) paving.Line(x, 66, x + 3.5f, 66, 0.16f, white);
+        for (float x = 8; x < 124; x += 5.6f) paving.Line(x - 0.7f, 61.3f, x - 0.7f, 63.6f, 0.14f, white);
+        if (l.CarParks > 0) paving.Fill(Surface.Road, 0, 76, W, 77.5f + l.CarParks * 11.5f);
         var rng = new Random(3);
         for (int row = 0; row < l.CarParks; row++)
             for (int i = 0; i < 52; i++)
             {
                 float x = 6 + i * 2.9f, z = 81 + row * 11.5f;
-                Strip(x - 1.45f, z - 2.6f, x - 1.35f, z + 2.6f, white, 0.03f);
+                paving.Line(x - 1.4f, z - 2.6f, x - 1.4f, z + 2.6f, 0.12f, white);
                 if (rng.NextDouble() < 0.6) parked.Add(ThingBatch.Car(rng.Next(1000)), new(x, 0.02f, z), new(0, row % 2 == 0 ? 1 : -1), CarColors[rng.Next(CarColors.Length)], 1, true, false);
             }
+        if (l.FireStation is { } pad) { paving.Fill(Surface.Apron, pad.X - 11, pad.Y - 12, pad.X + 11, pad.Y + 8); paving.Fill(Surface.Road, pad.X - 5, -80, pad.X + 5, pad.Y - 12); }
+        paving.End();
         // Trees
         for (int i = 0; i < 260; i++)
         {
@@ -74,10 +101,13 @@ public partial class WorldView
         void Lamp(float x, float z, string c, float size) => fieldLamps.Add((new(x, 0.35f, z), new(c), size));
         fieldLamps.Clear();
         for (float x = rw; x <= re; x += 30) foreach (float z in new[] { ry - 23.5f, ry + 23.5f }) Lamp(x, z, "fff2c8", 1.1f);
-        for (float x = Airfield.WestLink - 12; x <= link + 12; x += 18) Lamp(x, ty - 12.6f, "3f78ff", 0.9f);
+        foreach (float z in new[] { ty - 13, ty + 13 })
+            for (float x = Airfield.WestLink - 6; x <= link + 6; x += 18) Edge(x, z);
+        foreach (float x in new[] { Airfield.WestLink, link }) for (float z = ry + 40; z < ty - 24; z += 12) { Edge(x - 13, z); Edge(x + 13, z); }
+        void Edge(float x, float z) { if (paving.Depth(Surface.Taxiway, x, z) is < 0 and > -3) Lamp(x, z, "3f78ff", 0.9f); }     // blue lamps only where there is grass
         for (float z = ry - 21; z <= ry + 21; z += 3.5f) { Lamp(rw - 1, z, "2cff66", 1.1f); Lamp(re + 1, z, "ff3420", 1.1f); }     // green where the runway starts, red where it ends
         for (int i = 1; i <= 8; i++) for (int k = -2; k <= 2; k++) Lamp(rw - 1 - i * 30, ry + k * 1.6f, "fff6e0", 1.2f);              // approach lights
-        for (float x = Airfield.WestLink; x <= link; x += 15) Lamp(x, ty, "35e06a", 0.5f);
+        for (float x = Airfield.WestLink + 24; x <= link - 24; x += 15) Lamp(x, ty, "35e06a", 0.5f);
         var masts = new List<Vector2> { new(Layout.StandX(0) - 20, -8.6f) };
         for (int s = 0; s < l.Stands; s++) masts.Add(new(Layout.StandX(s) + 20, -8.6f));
         this.apron.Place(masts);
@@ -86,13 +116,24 @@ public partial class WorldView
         fieldGlow.Add(new(-52, 32.5f, 24), new(0.6f, 0.6f, 0.6f), new("ff4030"));
         if (l.FireStation is { } fs)
         {
-            Strip(fs.X - 11, fs.Y - 12, fs.X + 11, fs.Y + 8, concrete, 0.006f); Strip(fs.X - 5, -80, fs.X + 5, fs.Y - 12, asphalt, 0.004f);
             Models.FireStation.Stamp(field, fieldGlow, new(fs.X, 0, fs.Y), new(0, -1));
         }
         field.End(); fieldGlow.End(); parked.End();
     }
 
     public void Rename(string name, Layout l) { AirportName = name; SetSign(l); }
+
+    readonly List<Node3D> boards = [];
+
+    /// <summary>A red sign beside the line where planes wait for the runway.</summary>
+    void Board(Vector2 at, string text)
+    {
+        var b = new Node3D { Position = new(at.X, 0, at.Y) };
+        b.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new(4.2f, 1.5f, 0.35f) }, Position = new(0, 1.2f, 0), MaterialOverride = new StandardMaterial3D { AlbedoColor = new("b3201a"), EmissionEnabled = true, Emission = new("7a120e"), EmissionEnergyMultiplier = 0.5f } });
+        foreach (float x in new[] { -1.4f, 1.4f }) b.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new(0.12f, 0.5f, 0.12f) }, Position = new(x, 0.25f, 0), MaterialOverride = new StandardMaterial3D { AlbedoColor = new("4b5257") } });
+        b.AddChild(new Label3D { Text = text, FontSize = 96, PixelSize = 0.0115f, OutlineSize = 0, Position = new(0, 1.2f, 0.19f), DoubleSided = false, Shaded = false });
+        AddChild(b); boards.Add(b);
+    }
 
     /// <summary>The name over the public side of the building, and the code where pilots can see it.</summary>
     void SetSign(Layout l)
@@ -121,7 +162,7 @@ public partial class WorldView
         float high = LowWalls ? 1.9f : 4.5f;
         signs[0].Text = AirportName; signs[0].Position = new((sx0 + sx1) / 2, high, sy + 0.75f);
         signs[0].PixelSize = Mathf.Min(0.02f, (sx1 - sx0) * 0.9f / Mathf.Max(1, AirportName.Length * 60f));
-        signs[1].Text = AirportCode; signs[1].Position = new((nx0 + nx1) / 2, high, ny + 0.2f); signs[1].RotationDegrees = new(-35, 180, 0); signs[0].RotationDegrees = new(-35, 0, 0);
+        signs[1].Text = AirportCode; signs[1].Position = new((nx0 + nx1) / 2, high, ny + 0.2f); signs[1].RotationDegrees = new(0, 180, 0); signs[0].RotationDegrees = new(-35, 0, 0);
         foreach (var s in signs)
         {   // a dark board just behind the letters
             var size = ThemeDB.FallbackFont.GetStringSize(s.Text, fontSize: s.FontSize) * s.PixelSize; var board = s.GetChild<MeshInstance3D>(0);

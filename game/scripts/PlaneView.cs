@@ -85,6 +85,8 @@ public partial class PlaneView : Node3D
     public readonly PlaneFacts Facts;
     public readonly Node3D Body;
     public bool Running, Moving, Strobes;
+    /// <summary>Where it was drawn from and to in the current simulation step.</summary>
+    public Vector3 Was, Now; public long Tick = -1;
 
     /// <summary>Render layer that floodlights use to pick what casts a shadow. Planes only, to keep them cheap.</summary>
     public const uint ShadowLayer = 1 << 1;

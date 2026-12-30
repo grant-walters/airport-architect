@@ -337,7 +337,6 @@ def sort_room():
     ring = lambda rx, rz, y: [(3 + math.copysign(abs(math.cos(a)) ** .5, math.cos(a)) * rx, y, 2.5 + math.copysign(abs(math.sin(a)) ** .5, math.sin(a)) * rz) for a in np.linspace(0, math.tau, 32, endpoint=False)]
     t.loft([ring(2.25, 1.35, 0), ring(2.25, 1.35, .42)], '', C['grey'], uv2=(.4, .5)); t.loft([ring(2.2, 1.3, .42), ring(2.2, 1.3, .5)], '', C['rubber'], uv2=(0, .8)); t.loft([ring(1.45, .65, .5), ring(1.4, .6, .62)], '', C['steel'], uv2=(.5, .4))
     t.box(5.4, 0, .8, .85, 1.0, .8, 'yellow'); t.box(5.4, 1.0, .7, .7, .4, .1, 'dark'); t.panel([(5.12, 1.05, .755), (5.68, 1.05, .755), (5.68, 1.35, .755), (5.12, 1.35, .755)], 'sky', LIT, away=(5.4, 1.2, .5))
-    for x, z in ((.5, .12), (5.5, 4.88), (.5, 4.88), (5.5, .12)): t.box(x, 0, z, 1.0, 2.6, .18, 'grey', r=.03); t.box(x, .2, z, 1.02, .15, .2, 'yellow', r=.01)
     return t
 
 
