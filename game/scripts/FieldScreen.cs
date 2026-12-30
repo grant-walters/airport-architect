@@ -186,7 +186,7 @@ public partial class FieldScreen : Node3D
     void DrawPlans()
     {
         View.Plan.Begin(); Tags.Clear(); Hint = HintMore = HintKeys = ""; HintFit = Fit.Good; HintPlain = false; hovered = 0;
-        bool overUi = GetViewport().GuiGetHoveredControl() is not null; var m = Cell(); var from = dragFrom ?? m; var plan = View.Plan; bool here = !overUi && (Grounds.In(m.X, m.Y) || dragFrom is not null);
+        bool overUi = GetViewport().GuiGetHoveredControl() is not null; var m = Cell(); var from = dragFrom ?? m; var plan = View.Plan; bool here = dragFrom is not null || !overUi && Grounds.In(m.X, m.Y);     // a drag stays visible under the panels
         plan.Orders(A); plan.Grid(Building, Mouse());
         if (Chosen != 0) Around(Chosen, new(1, 0.85f, 0.35f, 0.95f));
         if (!Building) { if (here && dragFrom is null) Hover(); plan.End(); return; }
