@@ -2,10 +2,10 @@
 
 Only public-domain (CC0) assets go in this repository, because anyone can download it.
 
-| Files | Source | Licence | Changes |
-| --- | --- | --- | --- |
-| `game/models/airliner_a.glb`, `airliner_b.glb` | [Zuujis aircraft](https://github.com/zuujis-cc0/free-game-assets-aircraft), made with AI tools | CC0 1.0 | Renamed. Recoloured and scaled in the game |
+No outside assets are in use right now. Everything, including planes, airline paint, people, vehicles, furniture, the icon and the shaders, was made for this project by Claude.
 
-Everything else, including people, vehicles, furniture, the icon and the shaders, was made for this project by Claude.
+Plane shapes follow the published sizes of real aircraft types. Makers, model names, airlines and paint are invented.
+
+Airline names on the planes were drawn with these fonts, all under the SIL Open Font License, then saved as plain shapes. The font files are not in this repository: Josefin Sans, Cinzel, Bungee, Pacifico, Saira Stencil One, Fredoka and Marck Script.
 
 The game runs on [Godot](https://godotengine.org/license/), under the MIT licence.

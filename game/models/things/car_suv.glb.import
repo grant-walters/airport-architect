@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://da43uevudhwif"
-path="res://.godot/imported/airliner_b.glb-70024a665478c50972860620781babd0.scn"
+uid="uid://cbq3ep0k77b6c"
+path="res://.godot/imported/car_suv.glb-867b09eda9fb2d09459440cc3883d22f.scn"
 
 [deps]
 
-source_file="res://models/airliner_b.glb"
-dest_files=["res://.godot/imported/airliner_b.glb-70024a665478c50972860620781babd0.scn"]
+source_file="res://models/things/car_suv.glb"
+dest_files=["res://.godot/imported/car_suv.glb-867b09eda9fb2d09459440cc3883d22f.scn"]
 
 [params]
 

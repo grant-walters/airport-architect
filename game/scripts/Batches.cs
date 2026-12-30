@@ -13,7 +13,8 @@ public partial class BoxBatch : MultiMeshInstance3D
     int count, capacity;
     bool uploaded;
 
-    public static BoxBatch Make(Node parent, bool glow = false, bool glass = false, bool shadows = true, bool round = false)
+    /// <param name="flat">Squares instead of boxes, for shaders that turn them toward the camera.</param>
+    public static BoxBatch Make(Node parent, bool glow = false, bool glass = false, bool shadows = true, string? shader = null, bool flat = false)
     {
         var mat = new StandardMaterial3D { VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true, Roughness = 0.75f };
         if (glow) { mat.ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded; mat.Transparency = BaseMaterial3D.TransparencyEnum.Alpha; }
@@ -22,9 +23,10 @@ public partial class BoxBatch : MultiMeshInstance3D
             mat.Transparency = BaseMaterial3D.TransparencyEnum.Alpha; mat.Roughness = 0.08f; mat.Metallic = 0.4f;
             mat.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
         }
+        Material look = shader is null ? mat : new ShaderMaterial { Shader = GD.Load<Shader>($"res://shaders/{shader}.gdshader") };
         var b = new BoxBatch
         {
-            Multimesh = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, Mesh = round ? new SphereMesh { Material = mat, RadialSegments = 12, Rings = 6 } : new BoxMesh { Material = mat } },
+            Multimesh = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, Mesh = flat ? new QuadMesh { Material = look } : new BoxMesh { Material = look } },
             CastShadow = shadows && !glow && !glass ? ShadowCastingSetting.On : ShadowCastingSetting.Off,
             CustomAabb = new Aabb(new(-2000, -10, -1500), new(5000, 500, 3000)),
         };
