@@ -308,7 +308,11 @@ public sealed class SiteMap
     public List<Issue> Check(IReadOnlyCollection<FlightPlan> plan)
     {
         int[] stands = [.. plan.Select(f => f.Stand).Distinct()];
-        return NeedsSecurity(Layout, plan) ? Check(stands, plan.Any(f => !f.Private)) : CheckPrivate(stands);
+        var list = NeedsSecurity(Layout, plan) ? Check(stands, plan.Any(f => !f.Private)) : CheckPrivate(stands);
+        // Undo and selling can take away what planes under contract depend on.
+        if (!Layout.LongRunway && plan.FirstOrDefault(f => f.Type.LongRunway) is { } big) list.Insert(0, new(true, $"The {big.Type.Name} under contract needs a longer runway.", null));
+        if (plan.MaxBy(f => f.Type.FireRating) is { } most && most.Type.FireRating > Layout.FireCover) list.Insert(0, new(true, $"The {most.Type.Name} under contract needs a fire station with {(most.Type.FireRating == 1 ? "a truck" : most.Type.FireRating + " trucks")}.", null));
+        return list;
     }
 
     /// <param name="airlines">False when only private planes fly, which need no check-in, bags or tugs.</param>

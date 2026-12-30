@@ -38,6 +38,7 @@ public sealed partial class Simulation
         SetUpVehicles();
         SyncCleaners();
         SetUpEmergencies(seed, emergencies);
+        wagesPerHour = Layout.WagesPerHour();
     }
 
     public void Step()
@@ -45,6 +46,7 @@ public sealed partial class Simulation
         if (Finished) return;
         long start = System.Diagnostics.Stopwatch.GetTimestamp();
         Time += Tuning.Tick; Ticks++;
+        wages += wagesPerHour * Tuning.Tick / 300;
         StepArrivingCars();
         Crowd.Step(Tuning.Tick);
         StepStations();
@@ -82,6 +84,9 @@ public sealed partial class Simulation
         DropOrphanedBags();
         SyncVehicles();
         SyncCleaners();
+        wagesPerHour = Layout.WagesPerHour();
+        if (Broken.Count > 0) brokenUntil = Time;
+        Broken = [.. Map.Check([.. Flights.Where(f => f.PushedAt < 0).Select(f => f.Plan)]).Where(i => i.Blocks)];
     }
 
     /// <summary>
@@ -89,6 +94,14 @@ public sealed partial class Simulation
     /// this list is enough to save and restore any moment.
     /// </summary>
     public readonly List<(long tick, Layout layout)> Edits = [];
+
+    double wages; float wagesPerHour;
+
+    /// <summary>Changes made today that stop the airport from working, such as a walled-off entrance.</summary>
+    public List<Issue> Broken { get; private set; } = [];
+    double brokenUntil = -1e9;
+    /// <summary>The way through is cut off now, or was within the last game hour.</summary>
+    bool CutOff => Broken.Count > 0 || Time - brokenUntil < 60 * Tuning.SecondsPerGameMinute;
 
     /// <summary>Nothing is happening, and nothing will for a while.</summary>
     public bool Quiet => !Finished && PeopleInside == 0 && Planes.Count == 0 && Cars.Count == 0 && !EmergencyNow

@@ -75,6 +75,7 @@ public sealed class Flight(FlightPlan plan, int index)
     public int Expected, Boarded, Missed;
     public int ArrivalsAboard, ArrivalBags, ArrivalBagsPicked, ArrivalBagsUnloaded, ArrivalBagsOnCarousel;
     public int BagsAccepted, BagsSorted, BagsLoaded, BagsOnCarts, BagsLost;
+    public double BoardingOpenedAt = -1;
     public bool Cleaned, Fueled, BoardingOpen, DoorsClosed, ReadyToPush;
     public float CleaningLeft = -1, FuelLeft = -1, DeplaneTimer;
     public double OnStandAt = -1, PushedAt = -1, DoorsClosedAt = -1, LandedAt = -1, TookOffAt = -1;

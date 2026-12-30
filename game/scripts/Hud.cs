@@ -34,7 +34,7 @@ public partial class Hud : CanvasLayer
         // Top bar
         var top = Panel(Control.LayoutPreset.TopWide, 8, 8, -8, 0); var bar = new HBoxContainer(); bar.AddThemeConstantOverride("separation", 8); top.AddChild(bar);
         clock = Ui.Text("", 24, Ui.Gold); clock.CustomMinimumSize = new(150, 0); bar.AddChild(clock);
-        go = Ui.Button("Start the day", () => { if (g.Sim is null) g.StartDay(); else g.EndDay(); }); bar.AddChild(go);
+        go = Ui.Button("Start the day", g.Go); bar.AddChild(go);
         pause = Ui.Button("Pause", () => g.Paused = !g.Paused, true); pause.TooltipText = "Space"; bar.AddChild(pause);
         foreach (float s in new[] { 1f, 2f, 4f, 10f }) { float sp = s; var b = Ui.Button($"{s}×", () => { g.Speed = sp; g.Paused = false; }, true); b.TooltipText = $"Key {(s == 10 ? 4 : s == 4 ? 3 : (int)s)}"; bar.AddChild(b); speeds.Add((b, s)); }
         bar.AddChild(new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill });
@@ -213,7 +213,7 @@ public partial class Hud : CanvasLayer
         {
             var h = new HBoxContainer(); box.AddChild(h);
             var t = Ui.Text($"{name}: {get(g.Layout)}", 15); t.CustomMinimumSize = new(210, 0); h.AddChild(t);
-            var less = Ui.Button("Sell", () => g.Edit(l => { if (get(l) <= (g.Career is null || k == VehicleKind.FuelTruck ? 1 : 0)) return "You need at least one."; set(l, get(l) - 1); return null; })); h.AddChild(less);
+            var less = Ui.Button("Sell", () => g.Edit(l => { if (get(l) == 0) return "There are none to sell."; if (get(l) == 1 && (g.Career is null || k == VehicleKind.FuelTruck || g.Plan.Any(f => !f.Private))) return k == VehicleKind.FuelTruck ? "Every plane needs fuel, so keep at least one." : "Airliners need at least one."; set(l, get(l) - 1); return null; })); h.AddChild(less);
             h.AddChild(Ui.Button($"Buy ${Catalog.VehicleCost(k):N0}", () => g.Edit(l => { if (get(l) >= 6) return "The depot only holds six of each."; set(l, get(l) + 1); return null; })));
         }
         Line("Fuel trucks", VehicleKind.FuelTruck, l => l.FuelTrucks, (l, n) => l.FuelTrucks = n);
@@ -323,7 +323,7 @@ public partial class Hud : CanvasLayer
             "Plan and build, then press Start the day. You can also build while it runs, but the airfield and the flight plan are fixed until evening.",
             "Afterward, the review ranks what went wrong. Fix one thing, then see if the next day runs better.",
             "Camera: WASD or right-drag to move, wheel to zoom, middle-drag or Q and E to turn and tilt. Zoom right in for eye level.",
-            "Keys: Space pause, 1 2 3 4 speed, N skip quiet time, R turn an object, X remove, V low walls, H hide the panels, Ctrl+Z undo, Esc cancel.",
+            "Keys: Space pause, 1 2 3 4 speed, R turn an object, X remove, V low walls, H hide the panels, Ctrl+Z undo, Esc cancel.",
         }) { var t = Ui.Text(s, 16, Ui.White, true); t.CustomMinimumSize = new(640, 0); window.AddChild(t); }
     }
 }

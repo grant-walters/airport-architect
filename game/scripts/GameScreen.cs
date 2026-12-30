@@ -96,9 +96,11 @@ public partial class GameScreen : Node3D
     {
         Recheck();
         if (Issues.Any(i => i.Blocks)) { Say("Fix the problems on the left first."); return; }
-        if (Budget < 0) { Say($"You are {Ui.Money(-Budget)} over budget."); return; }
-        if (Plan.Count == 0) { Say("Accept at least one flight."); return; }
+        // A career may open in debt or without flights, or it could never recover.
+        if (Career is null && Budget < 0) { Say($"You are {Ui.Money(-Budget)} over budget."); return; }
+        if (Career is null && Plan.Count == 0) { Say("Put at least one flight on the plan."); return; }
         Save();
+        undo.Clear(); redo.Clear();
         morning = Layout.Copy();
         Sim = Career?.StartDay() ?? new Simulation(Layout, Plan, seed);
         Report = null;
@@ -108,7 +110,7 @@ public partial class GameScreen : Node3D
     }
 
     /// <summary>Jumps over stretches when nobody is here and nothing is due.</summary>
-    public void Skip()
+    void Skip()
     {
         if (Sim is null) return;
         double minutes = Sim.SkipQuiet();
@@ -134,6 +136,7 @@ public partial class GameScreen : Node3D
                 }
             }
         }
+        if (Running && !Paused && Sim!.Quiet) Skip();
         if (Sim is { Finished: true } && !Reviewed)
         {
             Reviewed = true;
@@ -174,7 +177,7 @@ public partial class GameScreen : Node3D
     void Use(Layout l)
     {
         Layout = l;
-        if (Career is not null) { Career.Layout = l; PayGrants(); }
+        if (Career is not null) { Career.Layout = l; NoticeGrants(); }
         Map = new SiteMap(l);
         World.Rebuild(l);
         if (Running) Sim!.ApplyLayout(l);
@@ -185,14 +188,31 @@ public partial class GameScreen : Node3D
     public bool Running => Sim is { Finished: false };
     public bool CanUndo => undo.Count > 0 && (!Running || undo[^1].SameAirfield(Layout)); public bool CanRedo => redo.Count > 0 && (!Running || redo[^1].SameAirfield(Layout));
 
-    /// <summary>Pays grants that have just been met by building or signing something.</summary>
-    public void PayGrants()
+    readonly HashSet<string> metGrants = [];
+    /// <summary>Says when a grant's goal is met by building or signing something. The money comes at the end of the day.</summary>
+    void NoticeGrants()
     {
         if (Career is null) return;
-        foreach (var g in Career.CollectGrants()) Say($"Grant finished: {g.Name}. You received {Ui.Money(g.Reward)}.");
+        foreach (var g in Grant.All)
+        {
+            bool met = Career.ActiveGrants.Contains(g.Id) && Career.Progress(g) >= g.Target;
+            if (!met) metGrants.Remove(g.Id);
+            else if (metGrants.Add(g.Id)) Say($"Grant goal met: {g.Name}. {Ui.Money(g.Reward)} comes tonight if it is still so.");
+        }
     }
+    double restartAsked = -100;
+    /// <summary>The main button: starts a day, moves on after one, or gives up on the one that is running.</summary>
+    public void Go()
+    {
+        if (Sim is null) { StartDay(); return; }
+        double now = Time.GetTicksMsec() / 1000.0;
+        if (Career is not null && Running && now - restartAsked > 5) { restartAsked = now; Say("Press again to go back to this morning. Everything since then is lost."); return; }
+        restartAsked = -100; EndDay();
+    }
+    /// <summary>Undo stops here, because something has happened that can't be undone.</summary>
+    public void ForgetUndo() { undo.Clear(); redo.Clear(); }
     /// <summary>After anything about flights changes.</summary>
-    public void PlanChanged() { if (Career is null) return; PayGrants(); if (Sim is null || Sim.Finished) Plan = Career.Plan(); Recheck(); }
+    public void PlanChanged() { if (Career is null) return; NoticeGrants(); if (Sim is null || Sim.Finished) Plan = Career.Plan(); Recheck(); }
     public void Undo() { if (!CanUndo) return; redo.Add(Layout); var l = undo[^1]; undo.RemoveAt(undo.Count - 1); Use(l); }
     public void Redo() { if (!CanRedo) return; undo.Add(Layout); var l = redo[^1]; redo.RemoveAt(redo.Count - 1); Use(l); }
 
@@ -283,7 +303,6 @@ public partial class GameScreen : Node3D
                 case Key.Key2: Speed = 2; Paused = false; break;
                 case Key.Key3: Speed = 4; Paused = false; break;
                 case Key.Key4: Speed = 10; Paused = false; break;
-                case Key.N: Skip(); break;
                 case Key.R: Rot = (Rot + 1) & 3; break;
                 case Key.Escape: if (Tool != Tool.Select) PickTool(Tool.Select); else if (!hud.CloseWindows()) hud.ToggleMenu(); break;
                 case Key.Z when k.CtrlPressed && k.ShiftPressed: Redo(); break;
@@ -400,7 +419,7 @@ public partial class GameScreen : Node3D
         {
             await Click(Button("See the offers")); int offers = c.Offers.Count; Expect(offers > 0, "there are offers");
             await Click(Button("Accept")); Expect(c.Contracts.Count == 1 && c.Offers.Count == offers - 1, "accept an offer");
-            if (c.Offers.Count > 0) { await Click(Button("Ask for 12% more")); Expect(c.Offers.Any(o => o.Countered) || c.Offers.Count < offers - 1, "ask for more money"); }
+            if (c.Offers.Count > 0) { await Click(Button("Ask for 10% more")); Expect(c.Offers.Any(o => o.Countered) || c.Offers.Count < offers - 1, "ask for more money"); }
             await Click(Button("Close")); await Click(Button("Grants")); double cash = c.Money;
             await Click(Button("Take it")); Expect(c.Money > cash, "take a grant");
             await Click(Button("Close")); await Click(Button("Airport")); int stands = Layout.Stands;

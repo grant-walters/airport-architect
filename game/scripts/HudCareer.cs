@@ -43,8 +43,8 @@ public partial class Hud
         string[] lines = C.Stage == 1
             ? ["You have two parking stands, a short runway and an office with two gates. The first customers are local pilots with small planes.",
                "1. Open Offers and accept some flights. Each one flies every day until its contract ends.",
-               "2. Open Grants and take two or three. They pay part of the money at once.",
-               "3. Press Start the day. Every plane needs passengers, fuel and a free stand. Quiet hours are skipped, and 10× is there for slow ones.",
+               "2. Open Grants and take two or three. They pay part of the money at once and the rest at the end of the day you finish them.",
+               "3. Press Start the day. Every plane needs passengers, fuel and a free stand. Hours when nothing happens are skipped, and 10× is there for slow ones.",
                "Your goal is in Airport: a longer runway, a fire station and a real terminal bring the airlines."]
             : ["This airport is ready for airlines, with a small terminal and two stands.", "1. Open Offers and accept some flights.", "2. Press Start the day, watch what runs late, and fix it.", "Airport is where you add stands, fire trucks and car parks."];
         foreach (string s in lines) { var t = Ui.Text(s, 16, Ui.White, true); t.CustomMinimumSize = new(640, 0); window.AddChild(t); }
@@ -92,14 +92,16 @@ public partial class Hud
             row.AddChild(Cell(c.Flown == 0 ? "new" : $"{c.OnTime} of {c.Flown} on time", 105, c.Flown > 0 && c.OnTime < c.Flown * c.Terms.OnTimeTarget ? Ui.Bad : Ui.Soft));
             row.AddChild(Cell(c.DaysLeft == 1 ? "last day" : $"{c.DaysLeft} days left", 85, Ui.Soft));
             row.AddChild(Small(c.Renew ? "Renews" : "Will end", () => Do(() => { c.Renew = !c.Renew; return null; }), "Whether to carry on when the contract runs out", fixedNow));
-            row.AddChild(Small("Cancel", () => Do(() => { C.Cancel(c); g.Say($"{f.Owner.Name} is unhappy that you broke the contract."); return null; }), "Ends it now. The airline trusts you less", fixedNow));
+            bool back = C.CanHandBack(c);
+            if (back) row.AddChild(Small("Undo", () => Do(() => { C.Cancel(c); return null; }), "Signed today, so you can still hand it back for free", fixedNow));
+            else row.AddChild(Small("Cancel", () => Do(() => { C.Cancel(c); g.Say($"{f.Owner.Name} is unhappy that you broke the contract."); return null; }), "Ends it now. The airline trusts you less", fixedNow));
         }
         window.AddChild(Ui.Button($"See {C.Offers.Count} offers", () => ShowPanel("offers")));
     }
 
     void OffersPage()
     {
-        Title("Offers", g.Running ? "You can sign new flights tonight, once today's are done." : "Accepting an offer adds a flight every day. You may ask for one change to each offer.");
+        Title("Offers", g.Running ? "You can sign new flights tonight, once today's are done." : "Accepting an offer adds a flight every day. You may ask for one change to each offer. Asking for money can end the talks.");
         Timeline();
         var box = Scroll(1080, Math.Min(500, 60 + C.Offers.Count * 78));
         if (C.Offers.Count == 0) box.AddChild(Ui.Text("No offers today. More arrive tomorrow.", 16, Ui.Soft));
@@ -114,7 +116,7 @@ public partial class Hud
             string? no = C.CantAccept(o);
             act.AddChild(Small("Accept", () => Do(() => C.Accept(o)), "", g.Running || no is not null));
             if (o.Countered) act.AddChild(Cell("Already answered once", 200, Ui.Soft));
-            else foreach (var (name, ask, tip) in new[] { ("Ask for 12% more", Counter.MoreMoney, "Harder to get. Airlines that trust you are kinder"), ("Ask for 1 hour earlier", Counter.Earlier, ""), ("Ask for 1 hour later", Counter.Later, ""), ("Ask for twice as long", Counter.LongerContract, "") })
+            else foreach (var (name, ask, tip) in new[] { ("Ask for 10% more", Counter.MoreMoney, "A gamble: if they say no, they may take the flight elsewhere. Airlines that trust you are kinder"), ("Ask for 1 hour earlier", Counter.Earlier, ""), ("Ask for 1 hour later", Counter.Later, ""), ("Ask for twice as long", Counter.LongerContract, "") })
                 act.AddChild(Small(name, () => Do(() => C.CounterOffer(o, ask).answer), tip, g.Running));
             if (no is not null) act.AddChild(Cell(no, 420, Ui.Bad));
             card.AddChild(new HSeparator());
@@ -141,14 +143,14 @@ public partial class Hud
 
     void Grants()
     {
-        Title("Grants", C.Mode == GameMode.Sandbox ? "Grants are part of the campaign." : $"Paid goals. Part of the money comes when you take one, the rest when you finish. You can work on {Career.MaxGrants} at once.");
+        Title("Grants", C.Mode == GameMode.Sandbox ? "Grants are part of the campaign." : $"Paid goals. Part of the money comes when you take one, the rest at the end of the day you finish. If you sell what a grant paid for, you pay it back. You can work on {Career.MaxGrants} at once.");
         void Row(Grant gr, bool active)
         {
             var row = new HBoxContainer(); row.AddThemeConstantOverride("separation", 10); window.AddChild(row);
             var t = new VBoxContainer { CustomMinimumSize = new(520, 0) }; row.AddChild(t);
             t.AddChild(Ui.Text(gr.Name, 16, active ? Ui.Gold : Ui.White)); var b = Ui.Text(gr.Text, 14, Ui.Soft, true); b.CustomMinimumSize = new(520, 0); t.AddChild(b);
             row.AddChild(Cell(gr.Advance > 0 ? $"${gr.Advance:N0} now, ${gr.Reward:N0} when done" : $"${gr.Reward:N0} when done", 275, Ui.Good));
-            if (active) { row.AddChild(Cell($"{MathF.Min(C.Progress(gr), gr.Target):F0} of {gr.Target:F0}", 90)); row.AddChild(Small("Give up", () => Do(() => C.DropGrant(gr)), $"You pay back the ${gr.Advance:N0}")); }
+            if (active) { float p = C.Progress(gr); row.AddChild(Cell(p >= gr.Target ? "Paid tonight" : $"{p:F0} of {gr.Target:F0}", 105, p >= gr.Target ? Ui.Good : null)); row.AddChild(Small("Give up", () => Do(() => C.DropGrant(gr)), $"You pay back the ${gr.Advance:N0}")); }
             else row.AddChild(Small("Take it", () => Do(() => C.TakeGrant(gr))));
         }
         var now = Grant.All.Where(x => C.ActiveGrants.Contains(x.Id)).ToList();
@@ -191,13 +193,19 @@ public partial class Hud
         var need = C.NextStage();
         if (need.Count > 0)
         {
-            Heading(window, "To become a regional airport, for an FAA inspection");
+            Heading(window, "To pass the FAA inspection and become a regional airport");
             foreach (var r in need)
             {
                 var row = new HBoxContainer(); window.AddChild(row);
                 row.AddChild(Cell(r.Done ? "Done" : "To do", 58, r.Done ? Ui.Good : Ui.Gold)); row.AddChild(Cell(r.Text, 400)); var d = Ui.Text(r.Detail, 15, Ui.Soft, true); d.CustomMinimumSize = new(330, 0); row.AddChild(d);
             }
-            window.AddChild(Small("Ask for the inspection and open to airlines", () => Do(() => { var why = C.Advance(); if (why is null) g.Say("You passed. Welcome to regional flying. Airlines are calling."); return why; }), "", need.Exists(r => !r.Done) || g.Running));
+            window.AddChild(Small("Ask for the inspection and open to airlines", () => Do(() => { var why = C.Advance(); if (why is null) { g.ForgetUndo(); g.Say("You passed. Welcome to regional flying. Airlines are calling."); } return why; }), "", need.Exists(r => !r.Done) || g.Running));
+        }
+        foreach (var r in C.Ambitions())
+        {
+            if (r == C.Ambitions()[0]) Heading(window, "What to aim for next");
+            var row = new HBoxContainer(); window.AddChild(row);
+            row.AddChild(Cell(r.Done ? "Done" : "To do", 58, r.Done ? Ui.Good : Ui.Gold)); row.AddChild(Cell(r.Text, 400)); row.AddChild(Ui.Text(r.Detail, 15, Ui.Soft));
         }
         Heading(window, g.Running ? "Airfield (can only change between days)" : "Airfield");
         void Row(string what, string detail, params Button[] buttons)
@@ -240,8 +248,8 @@ public partial class Hud
 
     void CareerResults(DayReport d)
     {
-        void Line(string name, float v, bool cost = false) { if (MathF.Abs(v) < 0.5f) return; var h = new HBoxContainer(); window.AddChild(h); h.AddChild(Cell(name, 200, Ui.Soft)); h.AddChild(Cell(Ui.Money(cost ? -v : v), 100, cost ? Ui.Bad : Ui.Good)); }
-        Line("Upkeep", d.Upkeep, true); Line("Loan interest", d.Interest, true); Line("The city's share", d.Levy, true);
+        void Line(string name, float v, bool cost = false) { if (MathF.Abs(v) < 0.5f) return; var h = new HBoxContainer(); window.AddChild(h); h.AddChild(Cell(name, 200, Ui.Soft)); h.AddChild(Cell(Ui.Money(cost ? -v : v), 100, cost || v < 0 ? Ui.Bad : Ui.Good)); }
+        Line("Upkeep", d.Upkeep, true); Line("Loan interest", d.Interest, true); Line("The city's share", d.Levy, true); if (!C.Rules.FreeMoney) Line("In the bank tonight", d.Money, false);
         var box = Scroll(760, Math.Min(230, 62 + 26 * (d.Trust.Count + d.News.Count)));
         if (d.Trust.Count > 0) Heading(box, "What the airlines think");
         foreach (var t in d.Trust)

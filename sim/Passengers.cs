@@ -603,6 +603,7 @@ public sealed partial class Simulation
         };
         bool ourFault = MathF.Max(lineNow, p.LongestLine) > Tuning.QueueTargetMinutes || why == MissReason.GateLine;
         if (!ourFault && why is MissReason.CheckInLine or MissReason.SecurityLine) why = ourFault ? why : MissReason.ArrivedLate;
+        if (CutOff && !ourFault && why is not MissReason.InShopOrToilet) { ourFault = true; why = MissReason.NoRoute; }
         f.Missed++; TotalMissed++;
         if (ourFault) MissedOurFault++;
         MissCount[why] = MissCount.GetValueOrDefault(why) + 1;

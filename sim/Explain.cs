@@ -129,6 +129,7 @@ public sealed partial class Simulation
             return;
         }
         var all = Vehicles.Where(v => v.Kind == kind).ToList();
+        if (all.Count == 0) { links.Add(new($"There are no {name}s. Buy one under Ground vehicles.")); return; }
         links.Add(new(all.Count == 1 ? $"The only {name} is busy." : $"All {all.Count} {name}s are busy.", all.FirstOrDefault()?.Pos));
         foreach (var v in all.Take(4)) links.Add(new($"{Cap(name)} {all.IndexOf(v) + 1}: {v.Describe()}.", v.Pos, 0, v.Flight?.Index ?? -1));
     }
@@ -176,6 +177,12 @@ public sealed partial class Simulation
         var sec = where.Find(w => w.label.Contains("security"));
         if (sec.count > 0) AddLineReason(Kind.Security, links);
         else if (where.Find(w => w.label.Contains("check-in")).count > 0) AddLineReason(Kind.CheckIn, links);
+        else if (f.BoardingOpenedAt > 0 && Tuning.DayStartMinute + f.BoardingOpenedAt / Tuning.SecondsPerGameMinute - (f.Plan.Departs - BoardingOpens(f)) is var lateBy && lateBy > 3)
+        {
+            links.Add(new($"Boarding opened {Min(lateBy)} late, because the cabin wasn't ready.", Airfield.Stand(f.Plan.Stand)));
+            links.Add(new($"{f.Plan.Owner.Name} allows only {f.Plan.Turnaround} minutes from arriving to leaving."));
+            AddLateStart(f, links);
+        }
     }
 
     void AddLineReason(Kind kind, List<Link> links)
@@ -263,6 +270,7 @@ public sealed partial class Simulation
     {
         var list = new List<(float, string, Vector2?, int, int)>();
         if (EmergencyNow) list.Add((1000, FireHeadline(), FireAt, Emergency!.Flight, 0));
+        if (Flights.Any(f => f.PushedAt < 0)) foreach (var i in Broken.DistinctBy(i => i.Text)) list.Add((900, i.Text, i.At, -1, 0));
         foreach (var g in Flights.Where(f => f.PushedAt < 0 && f.Blocker is not null && Minute > f.Plan.Departs + 1).GroupBy(f => f.Blocker!.Value))
         {
             var worst = g.MinBy(f => f.Plan.Departs)!;
@@ -312,7 +320,7 @@ public sealed partial class Simulation
         r.Fuel = Flights.Where(f => f.Fueled).Sum(f => f.Plan.Type.FuelProfit);
         r.Drivers = (int)(arrivals.Count(a => a.time <= Time) * Tuning.DriversShare); r.Spaces = Layout.CarParks * Tuning.CarParkSpaces;
         r.Parking = Math.Min(r.Drivers, r.Spaces) * Tuning.ParkingFee;
-        r.Wages = Layout.WagesPerHour() * (float)(Time / 300);
+        r.Wages = (float)wages;
         r.DelayCosts = (float)Flights.Sum(f => Math.Max(0, f.MinutesLate - Tuning.OnTimeGraceMinutes)) * Tuning.DelayCostPerMinute;
         r.MissedCosts = MissedOurFault * Tuning.MissedFlightCost;
         r.BagCosts = r.BagsLost * Tuning.LostBagCost;
