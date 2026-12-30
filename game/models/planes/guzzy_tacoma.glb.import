@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://b5tcnqt71n2n4"
-path="res://.godot/imported/airliner_a.glb-7228870cda4d6f3a734b1ca456fb90a8.scn"
+uid="uid://b0vx1oaotd2b3"
+path="res://.godot/imported/guzzy_tacoma.glb-8ce486016eb7a42a6e4c236b2700c4f0.scn"
 
 [deps]
 
-source_file="res://models/airliner_a.glb"
-dest_files=["res://.godot/imported/airliner_a.glb-7228870cda4d6f3a734b1ca456fb90a8.scn"]
+source_file="res://models/planes/guzzy_tacoma.glb"
+dest_files=["res://.godot/imported/guzzy_tacoma.glb-8ce486016eb7a42a6e4c236b2700c4f0.scn"]
 
 [params]
 

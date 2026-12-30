@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://da43uevudhwif"
-path="res://.godot/imported/airliner_b.glb-70024a665478c50972860620781babd0.scn"
+uid="uid://ddivqatoe8r4q"
+path="res://.godot/imported/bybelcraft_jack_air.glb-6a9274da0b8e7e89d8821a9d5c06bc6b.scn"
 
 [deps]
 
-source_file="res://models/airliner_b.glb"
-dest_files=["res://.godot/imported/airliner_b.glb-70024a665478c50972860620781babd0.scn"]
+source_file="res://models/planes/bybelcraft_jack_air.glb"
+dest_files=["res://.godot/imported/bybelcraft_jack_air.glb-6a9274da0b8e7e89d8821a9d5c06bc6b.scn"]
 
 [params]
 
