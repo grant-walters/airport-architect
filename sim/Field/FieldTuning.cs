@@ -20,11 +20,20 @@ public static class FieldTuning
     public const float DirtTaxi = 7f, PavedTaxi = 11f, TurnSpeed = 4f;
     public const float FollowGap = 21f;             // metres between the middles of two taxiing planes
 
+    public const float TaxiMargin = 4, TaxiWaitAtMost = 45;     // seconds of play between two planes at a crossing, and the longest a plane sets off for if it will have to stop on the way
+    public const float QueueFrom = 25;               // seconds of taxiing from which a plane sets off although another still waits at the same runway entry
+
     // Requests
     public const float AnswerMinutes = 30, AnswerMinutesAhead = 180;
     public const float VisitorsPerDay = 9f;         // at a goodwill of 50, on a weekday
     public const float WeekendFactor = 1.4f;
     public const int SlotStep = 5, OfferWithin = 150;
+    public const float AskApart = 6;                // minutes between two requests, unless the second is in a hurry
+    /// <summary>
+    /// Moving someone. A pilot's slack is their patience plus 15 minutes. Up to MoveSure of it they always say yes, from MoveNever on they never do, and in between it gets less likely in a straight line.
+    /// </summary>
+    public const double MoveSure = 0.4, MoveNever = 2.4;
+    public const int MostNoes = 2, MoveNotice = 20, ShortestStay = 30;
     public const float LateAfter = 15, GiveUpAfter = 50;
     public const int MaxSeveralDays = 3;
     /// <summary>In daylight somebody turns up after this many minutes without a request, so there is always something to answer soon.</summary>
@@ -40,14 +49,14 @@ public static class FieldTuning
     public const float ApplicantsPerDay = 1.1f;     // at a goodwill of 50
 
     // Money
-    public const float VisitorNight = 30;
+    public const float VisitorNight = 55;
     public const float BuilderWage = 45, ClerkWage = 90;    // per day
     public const float SellShare = 0.5f;            // what you get back for something already built
     public const int TruckCost = 3500, BuildersPerTruck = 2, MaxTrucks = 6;
 
     // Surfaces. Prices and builder hours are for one tile, 9 by 9 metres.
-    public const int DirtTaxiCost = 45, PavedTaxiCost = 150, RoadCost = 30, DirtRunwayCost = 35, PavedRunwayCost = 85;
-    public const float DirtTaxiHours = 0.4f, PavedTaxiHours = 1.0f, RoadHours = 0.25f, DirtRunwayHours = 0.35f, PavedRunwayHours = 0.9f;
+    public const int DirtTaxiCost = 45, PavedTaxiCost = 150, RoadCost = 30, DirtRunwayCost = 35, PavedRunwayCost = 60;
+    public const float DirtTaxiHours = 0.28f, PavedTaxiHours = 0.75f, RoadHours = 0.25f, DirtRunwayHours = 0.35f, PavedRunwayHours = 0.25f;
     public const float ClearHours = 0.15f;
 
     // Getting about, in metres a second

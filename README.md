@@ -8,12 +8,12 @@ Airport Architect is a game about designing and running an airport. You draw the
 
 ## Where it stands
 
-This is the **seventh playtest build**. It is early: expect plain shapes, rough edges and numbers that still need balancing. The name is a working title.
+This is the **ninth playtest build**. It is early: expect plain shapes, rough edges and numbers that still need balancing. The name is a working title.
 
 The campaign is being rebuilt from the start. Its first stage is a recreational airfield, and that is as far as it goes for now:
 
 - Name your airport, choose its three-letter code, and start with a dirt strip, a shed, a fuel pump and two local pilots
-- Answer pilots who ask to land or fly during the day: approve, offer another time or decline
+- Answer pilots who ask to land or fly during the day: approve, decline, or drag them to another time on the schedule and ask
 - Lease hangars and tie-downs, sell fuel and host visitors who stay the night
 - Draw runways, taxiways and roads in tiles. Without a taxiway, planes roll back along the runway and block it
 - Send builder trucks to each job. More builders finish sooner, and paving can wait for the night so the runway stays open
@@ -99,8 +99,13 @@ dotnet run --project tools/SimRunner -c Release -- campaign 1 14     # an automa
 dotnet run --project tools/SimRunner -c Release -- field 1 14        # the same for the recreational airfield
 ```
 
-## Credits and licences
+## License and credits
 
 The aircraft models and airline paint were made for this project. See [CREDITS.md](CREDITS.md). Airlines, plane makers, cities and flight codes in the game are invented.
 
-No licence has been chosen for the code yet, so for now all rights are reserved.
+The game is open source, and both parts of it are free to use, change and share:
+
+- **Code**, including the shaders and the scripts that make the models: [MIT](LICENSE). Keep the copyright notice.
+- **Models, paint, pictures and other art**: [CC0](LICENSE-ART), which means public domain. No credit needed.
+
+Anything that came from someone else keeps its own license, listed in CREDITS.md.

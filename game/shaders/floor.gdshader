@@ -1,5 +1,6 @@
 shader_type spatial;
 // Terminal floors. COLOR.a picks the pattern: 1 stone tiles, 0.6 carpet, 0.3 outdoor paving. Lines fade out before they can shimmer.
+global uniform float wet;      // only the paving outside gets wet
 varying vec3 at;
 varying flat float kind;
 float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -29,7 +30,8 @@ void fragment() {
 	} else {
 		c *= 0.93 + h(floor(at.xz)) * 0.1;
 		c *= 1.0 - max(line(at.x, 1.0, 0.012), line(at.z, 1.0, 0.012)) * 0.4;
-		ROUGHNESS = 0.9;
+		float dip = smoothstep(0.52, 0.60, n(at.xz * 0.45) * 0.7 + n(at.xz * 1.7) * 0.3);
+		c *= 1.0 - wet * (0.35 + dip * 0.12); ROUGHNESS = mix(0.9, mix(0.38, 0.06, dip), wet);
 	}
 	ALBEDO = c;
 }

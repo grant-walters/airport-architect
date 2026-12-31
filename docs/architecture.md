@@ -65,8 +65,8 @@ The first campaign stage is its own simulation, in `sim/Field/`. It runs without
 | `FieldTuning.cs` | Every number of this stage |
 | `Grounds.cs` | The land in 9 metre tiles: surfaces, buildings and runways |
 | `Aerodrome.cs` | The whole state, the clock, midnight, leases, money, saving |
-| `Requests.cs` | Who asks for what, what clashes, the nearest free time |
-| `Traffic.cs` | Planes in the air and on the ground. A plane reserves its whole route before it moves, so two never meet head on |
+| `Requests.cs` | Who asks for what, what clashes, and asking a pilot to come at another time |
+| `Traffic.cs` | Planes in the air and on the ground. Where two routes meet, the planes agree who goes first before the second one sets off, see below |
 | `People.cs` | Pilots, friends and their cars |
 | `Works.cs` | Orders, builder trucks and runway closures |
 | `Words.cs` | Turns it into sentences |
@@ -75,12 +75,25 @@ The first campaign stage is its own simulation, in `sim/Field/`. It runs without
 
 `Aerodrome.Save` writes the entire state, including the random numbers still to come, so a loaded airfield carries on exactly as it would have. A new field on any of its classes is saved without extra work.
 
+#### Who goes first on a taxiway
+
+A plane plans its whole route before it moves (`InTheWay` in `Traffic.cs`). For each plane already on the move it looks up the stretches of taxiway both will use and when each will get there. If the new plane is through before the other arrives, it goes, and the other promises to stop short in case it is early. If not, the new plane promises to stop short, or stays parked when it couldn't stop or would wait long. The promises are kept in `Craft.Lets` and forgotten once the other plane, tail included, is past.
+
+Before setting off, a plane follows who waits for whom: promises, planes queued in front, and planes waiting for a runway someone else has. If that leads back to itself it stays parked, so planes can't wait for each other in a circle. A test runs 60 made-up fields with far too many flights and checks that nobody touches and nobody stands still for long.
+
+`SimRunner -- tight` prints a busy day on a small field rebuilt from one a player made, with a turn-off near each end of one dirt runway. With a landing every 16 minutes, flights were 10.5 minutes late on average and 65 at worst when a plane reserved its whole route. Now it is 3 and 7.
+
+#### Moving a flight
+
+`Propose` asks a pilot for two exact times. Each pilot has a limit, drawn once when they ask for the flight, so asking the same thing twice gets the same answer. `Chance` gives the odds as far as the player can know them from earlier answers. A few minutes always works, and further gets less likely in a straight line. A no changes nothing. After two noes a booked pilot won't discuss it again, and someone who only asked goes elsewhere.
+
 ## The game
 
 | File | Job |
 | --- | --- |
 | `FieldScreen.cs` | The recreational airfield: clock, tools and the control test |
 | `FieldHud.cs` | Its panels |
+| `FieldSchedule.cs` | The schedule window and its draggable timeline, the strip with today at the top, and the bar on a request that burns down |
 | `FieldView.cs` | Draws it: ground, buildings, building sites, planes, people, and the farmland around it |
 | `FieldModels.cs` | Hands out one model at a time, for previews and pictures |
 | `Scatter.cs` | Trees, grass and other things that never move, in squares so that what is far away or out of view costs little |
@@ -88,6 +101,8 @@ The first campaign stage is its own simulation, in `sim/Field/`. It runs without
 | `Stretch.cs` | The area being dragged out, in both games: edges on springs, its lengths, and what letting go looks like |
 | `Ui.cs` | The shared look: colors, typeface, frosted panels, buttons, and how panels come and go |
 | `Sounds.cs` | Building and button sounds, made from sine waves when the game starts, so there are no sound files |
+| `SoundMaker.cs` | Works out every airfield sound from sine waves and random noise when a game starts. Knows nothing about Godot |
+| `FieldSound.cs` | Plays them: what is loud from where the camera is, how it changes with the hour and the game speed, and the volume |
 | `DemoHand.cs` | A visible mouse for filming: `--demo` with Godot's `--write-movie` |
 | `Pictures.cs` | Icons, and the pictures on the build menu, taken from the real models when the menu opens |
 | `GameScreen.cs` | Runs the day, building tools, undo |
@@ -95,13 +110,17 @@ The first campaign stage is its own simulation, in `sim/Field/`. It runs without
 | `PlaneView.cs` | Plane models, airline paint, and every small lamp |
 | `Things.cs` | Vehicles, cars and furniture, one draw call for each kind |
 | `Paving.cs` | The ground: runway, taxiways, apron, roads, and the lines and numbers on them |
-| `Daylight.cs` | Sun, moon, sky and apron floodlights for any hour |
+| `Daylight.cs` | Sun, moon, sky and apron floodlights for any hour, and what clouds and fog do to them |
+| `AirfieldLights.cs` | Lamps that stay in place, the turning beacon, and light on the ground |
+| `Weather.cs` | Rain, wet ground, fog and wind, as a picture only |
 | `Showroom.cs` | A test scene for looking at plane models |
 | `Batches.cs` | Draws thousands of boxes or people in one go |
 | `AirfieldView.cs` | Runway, stands, fire station, fire trucks, fires, the name on the building |
 | `Hud.cs`, `HudCareer.cs` | Panels. The second one holds offers, contracts, grants, money and the airport page |
 | `Main.cs` | Title pages, starting and loading airports, save files |
 | `CrowdTest.cs` | The performance test on the title screen |
+
+The airfield's sounds fade at the pace of a real clock, whatever the game speed. Machines get quieter as the clock speeds up, and at most about ten short sounds start each second. While paused, machines stop and the countryside goes on. To check a change without hearing it, record a run with `--write-movie`, which keeps the sound, and measure it. The airline stages have only the building and button sounds.
 
 People are one mesh with two levels of detail. They are sent to the graphics card once a simulation step, and it animates them and fills in the frames between. `docs/performance.md` explains how.
 
@@ -139,7 +158,7 @@ godot --path game -- --play starter --until 06:50 --why MA118 --shot out.png
 
 `--tryui` clicks through the building tools, or through a first campaign day, and says which work. `--view x,z,turn,tilt,distance` places the camera, `--overlay crowding` colors the floor, `--panel review` opens a window and `--crowdtest 12` runs the performance test with 12 seconds a step.
 
-`--light 21:30` shows any hour of the day without changing the simulation, and `--nohud` hides the panels.
+`--light 21:30` shows any hour of the day without changing the simulation, `--weather rain` shows a kind of weather (see below), `--lights on` gives the small airfield its lights, and `--nohud` hides the panels.
 
 ## Models and airline paint
 
@@ -150,12 +169,27 @@ All of them are made by scripts, so a change is an edit and a rerun, not a new d
 | `python art/planes.py` | A model for each plane in `game/models/planes/`, and `planes.json` with door, lamp and size facts |
 | `python art/things.py` | Vehicles, cars and furniture in `game/models/things/` |
 | `python art/executive.py` | The private terminal with its lounge, its roof as a separate model so it can be lifted off, and a private plane's folding steps. Only the steps are in the game so far |
+| `python art/lights.py` | Airfield lamps, slope lights, the beacon, street lamps and the windsock. Also in `game/models/things/` |
 | `python art/field.py` | Everything on and around the small airfield: hangars and their half-built stages, office, pump, builder truck, fences, trees, homes and barns. Also in `game/models/things/` |
 | `python art/liveries.py` | Pictures for each airline in `game/liveries/<airline id>/`, and `liveries.json` with colors |
 
 Any airline fits any plane, because paint is placed by share of the body and not by model. To add an airline, give it a folder with `body.png` and `tail.png`, an optional `title.png`, and an entry in `liveries.json`. `aircraft.json` picks the model with `shape`.
 
 Parked planes line up by their front door, so stairs and passengers meet the door whatever the size. See `PlaneView.StandShift`.
+
+## Night and weather
+
+Both are pictures only. No flight, price or rule knows about them yet.
+
+- **Lights.** The airline stages always have theirs. The small airfield has none until something sets `FieldView.HasLights`, which is meant for the moment night flying is unlocked. Dirt runways get edge and end lamps. Runways that are paved all the way also get approach lamps and the four slope lights that turn from white to red when seen from too low.
+- **Colors** follow real American airfields: blue along taxiways, white along runways with amber near the end you are heading for, green at the start and red at the end. A lamp can show another color to each side. The distances between lamps and how bright they are were chosen by eye.
+- **Light on the ground** is drawn as flat shapes that multiply what is under them, not as real light sources, so hundreds cost a few draw calls. They don't light up people or vehicles.
+- **Weather.** Set `Weather.Target` to a `Conditions` and the sky changes over in some seconds. `Conditions.Named` lists clear, calm, breezy, overcast, drizzle, rain, storm, fog, haze and gale. `--weather "rain 14 180"` adds a wind speed in m/s and the direction it comes from. The default is clear.
+- **Rain** is moved by the graphics card in a box that follows the camera. The ground takes 18 seconds to get wet and 70 to dry. Lamps are mirrored where the ground is paved. The terminal, which is shown without its roof, stays dry.
+- **Fog** gets thinner when the camera is high up, so the airport can still be run in it.
+- **Wind** turns and lifts the windsock, which stands straight out at about 15 knots like real ones, and moves grass, trees, clouds, smoke, fog and rain.
+
+None of this has been measured on a real graphics card yet.
 
 ## How vehicles drive
 

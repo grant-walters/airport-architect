@@ -206,6 +206,22 @@ public partial class LightPoints : MultiMeshInstance3D
         data.AddRange([1, 0, 0, at.X, 0, 1, 0, at.Y, 0, 0, 1, at.Z, c.R, c.G, c.B, size, rate, on, shift, brightness]);
         count++;
     }
+    /// <summary>A lamp that shows one color toward "face" and another behind it.</summary>
+    public void AddTwoSided(Vector3 at, Vector2 face, Color c, Color back, float size, float brightness)
+    { c = c.SrgbToLinear(); back = back.SrgbToLinear(); data.AddRange([face.X, 0, back.R, at.X, 0, 2, back.G, at.Y, face.Y, 0, back.B, at.Z, c.R, c.G, c.B, size, 0, 1, 0, brightness]); count++; }
+    /// <summary>White from above a slope and red from below it, as the lights that guide planes down.</summary>
+    public void AddSlope(Vector3 at, Vector2 face, float slope, float size, float brightness)
+    { data.AddRange([face.X, slope, 0, at.X, 0, 3, 0, at.Y, face.Y, 0, 1, at.Z, 1, 0.8f, 0.6f, size, 0, 1, 0, brightness]); count++; }
+
+    MultiMeshInstance3D? mirror;
+    /// <summary>Shows these lamps in wet paving as well. Costs nothing while the ground is dry.</summary>
+    public void Mirror(Node parent, Paving paving)
+    {
+        var m = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/shine.gdshader"), RenderPriority = 1 }; paving.Follow(m);
+        mirror = new MultiMeshInstance3D { Multimesh = Multimesh, MaterialOverride = m, CastShadow = ShadowCastingSetting.Off, CustomAabb = CustomAabb, Visible = false }; parent.AddChild(mirror);
+    }
+    public static bool Shining; public override void _Process(double delta) { if (mirror is not null) mirror.Visible = Shining && count > 0; }
+
     public void End()
     {
         if (count > capacity) { capacity = Math.Max(256, count * 3 / 2); Multimesh.InstanceCount = capacity; }
