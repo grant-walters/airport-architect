@@ -477,7 +477,7 @@ public partial class FieldScreen : Node3D
             if (two.Count == 2)
             {
                 await Click("Schedule"); hud.PickFlight(two[0]); hud.TryTime(0, two[0].Moves[0].At + 10, false); hud.PickFlight(two[1]); hud.TryTime(1, two[1].Moves[^1].At + 10, false); hud.PickFlight(two[0]); await Frames(3);
-                Expect(hud.Moved && hud.Draft(two[1]) is not null, "two flights can be tried at once"); await Click("Reset"); Expect(!hud.Moved && hud.Draft(two[1]) is not null, "resetting one keeps the other"); await Click("Close"); Expect(!hud.Drafted.Any(), "closing drops them");
+                Expect(hud.Moved && hud.Draft(two[1]) is not null, "two flights can be tried at once"); await Click("Reset"); Expect(!hud.Moved && hud.Draft(two[1]) is not null, "resetting one keeps the other"); var was2 = two[1].State; two[1].State = TripState.Over; Expect(!hud.Drafted.Any(), "a flight that is over drops out"); two[1].State = was2; await Click("Close"); Expect(!hud.Drafted.Any(), "closing drops them");
             }
             bool pop = Sounds.RequestPop; await Click("RequestSound"); Expect(Sounds.RequestPop != pop, "the request sound switches"); await Click("RequestSound"); Expect(Sounds.RequestPop == pop, "and back");
             await Click("Money"); await Click("Close"); await Click("Office"); await Click("Build front desk"); Expect(A.Jobs.Exists(j => j.Kind == JobKind.Desk), "order the front desk"); await Click("Close");

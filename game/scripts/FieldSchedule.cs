@@ -18,7 +18,7 @@ public partial class FieldHud
     /// <summary>Times being tried for flights that aren't picked just now, so several can be shuffled at once.</summary>
     readonly Dictionary<Trip, (double first, double second)> drafts = [];
     /// <summary>The times being tried for this flight, or null if none are.</summary>
-    internal (double first, double second)? Draft(Trip t) => t == Picked ? Moved ? (TryFirst, TrySecond) : null : drafts.TryGetValue(t, out var d) ? d : null;
+    internal (double first, double second)? Draft(Trip t) => t.State == TripState.Over || t.Next is not { Started: false } ? null : t == Picked ? Moved ? (TryFirst, TrySecond) : null : drafts.TryGetValue(t, out var d) ? d : null;
     internal IEnumerable<Trip> Drafted => A.Trips.Where(t => Draft(t) is not null);
     /// <summary>Picks a flight, with what was tried for it before. Picking the same one again starts it over.</summary>
     internal void PickFlight(Trip? t)
@@ -123,7 +123,7 @@ public partial class FieldHud
         else if (asks && A.CantApprove(t) is { } no) Add(no, Ui.Bad);
         else Add(asks ? $"Request  ·  {(t.Visitor ? "stay" : "flight")} {Aerodrome.Span(TrySecond - TryFirst)}" : t.Next is { Started: true } ? "Under way" : $"Booked, {A.Whereabouts(t, t.Next ?? t.Moves[^1])}", Ui.Soft);
         if (clash is not null) Add(clash, Ui.Bad); v.AddChild(line); if (Tight(t) is { } tight) v.AddChild(Ui.Text(tight, 15, Ui.Gold));
-        v.AddChild(Ui.Text((said2.Length > 0 && !Moved ? said2 : $"{PlaneName(t.Plane)}, {(t.Visitor ? "visitor" : "local")}{(A.Cares(t) is { Length: > 0 } cares ? $"  ·  {cares}" : "")}{wanted}{(asks && t.Noes > 0 ? "  ·  1 offer left" : "")}{(t.Moves.Count > 1 && !t.Moves[0].Done ? "  ·  Shift + drag moves both times" : "")}"), 13, Ui.Soft)); said2 = "";
+        v.AddChild(Ui.Text((said2.Length > 0 && !Moved ? said2 : $"{PlaneName(t.Plane)}, {(t.Visitor ? "visitor" : "local")}{(A.Cares(t) is { Length: > 0 } cares ? $"  ·  {cares}" : "")}{wanted}{(asks && t.Noes > 0 ? "  ·  One more no and they leave" : "")}{(t.Moves.Count > 1 && !t.Moves[0].Done ? "  ·  Shift + drag moves both times" : "")}"), 13, Ui.Soft)); said2 = "";
         detail.AddChild(Card(v));
     }
     string said2 = "";

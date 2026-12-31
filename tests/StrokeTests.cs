@@ -42,6 +42,21 @@ public class StrokeTests
     }
 
     [Fact]
+    public void Scribbling_never_leaves_a_gap_or_a_tile_twice()
+    {
+        var random = new Random(7);
+        for (int n = 0; n < 2000; n++)
+        {
+            float x = 20, y = 20; var s = new Stroke(20, 20, _ => true);
+            for (int i = 0; i < 60; i++)
+            {
+                s.To(new(x += random.Next(-3, 4), y += random.Next(-3, 4))); var way = s.Tiles.ToList(); Assert.Equal(way.Count, way.Distinct().Count());
+                for (int k = 1; k < way.Count; k++) Assert.Equal(1, Math.Abs(way[k] % Grounds.W - way[k - 1] % Grounds.W) + Math.Abs(way[k] / Grounds.W - way[k - 1] / Grounds.W));
+            }
+        }
+    }
+
+    [Fact]
     public void Shift_keeps_it_straight()
     {
         var s = new Stroke(5, 5, _ => true); s.To(new(9, 9)); s.To(new(20, 8), true); Assert.Equal(16, s.Tiles.Count()); Assert.All(s.Tiles, c => Assert.Equal(5, c / Grounds.W)); s.To(new(500, -9)); Assert.All(s.Tiles, c => Assert.InRange(c, 0, Grounds.Cells - 1));

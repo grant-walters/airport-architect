@@ -93,7 +93,7 @@ public partial class FieldHud
 
     void JetWelcome()
     {
-        Head(A.FullName, "Private planes now visit. They pay far more and expect far more.");
+        Head(A.FullName, "Private planes pay far more and expect far more.");
         Line("Start here", Ui.Head, 17); Line("Build a jet stand on a taxiway and a private terminal beside a road. Without a terminal only the odd Jack Air visits.");
         Line("Comfort", Ui.Head, 17); Line("Terminal rooms raise comfort, which attracts bigger jets. See Guests for what each plane needs.");
         Line("Departures", Ui.Head, 17); Line("Jets leave when their guests are done, about 30 minutes after they call. If the runway is taken, you choose who waits.");

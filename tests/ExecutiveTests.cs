@@ -231,4 +231,12 @@ public class ExecutiveTests
         var a = Ready(1, all); a.HappyJets["waltstream-w560"] = 2; a.CouldCome.Add("waltstream-w560"); string old = a.Save().Replace("waltstream", "walterstream"); Assert.Contains("walterstream-w560", old);
         Assert.Equal(a.Save(), Aerodrome.Load(old).Save());
     }
+
+    [Fact]
+    public void Rents_in_older_saves_rise_to_the_new_prices()
+    {
+        var a = Ready(1); a.Pilots.Clear(); foreach (var (plane, hangar, rent) in new[] { ("guzzy-127", true, 100f), ("guzzy-127", false, 50), ("waltstream-w560", true, 950), ("guzzy-violation", true, 380), ("bybelcraft-jack-air", true, 240) }) a.Pilots.Add(new() { Id = a.NextId++, Name = "Pilot", Plane = plane, WantsHangar = hangar, Rent = rent });
+        string now = $"\"Version\":{Aerodrome.SaveVersion}", save = a.Save(); Assert.Contains(now, save); float[] Rents(int version) => [.. Aerodrome.Load(save.Replace(now, $"\"Version\":{version}")).Pilots.Take(5).Select(p => p.Rent)];
+        Assert.Equal([100, 50, 950, 380, 240], Rents(3)); Assert.Equal([152, 90, 1501, 749, 499], Rents(2)); Assert.Equal([304, 126, 1501, 749, 499], Rents(1));
+    }
 }

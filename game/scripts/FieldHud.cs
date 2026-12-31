@@ -89,10 +89,6 @@ public partial class FieldHud : CanvasLayer
             b.Labels = [.. v.GetChildren().OfType<Label>()]; tips[b] = tip;
             into.AddChild(b); tools.Add((b, t, k)); b.Appear(0.03f * tips.Count);
         }
-        void Group(string label)
-        {   // a heading over the cards that belong together, with a line between groups
-            if (items.GetChildCount() > 0) items.AddChild(new VSeparator()); var v = new VBoxContainer(); v.AddThemeConstantOverride("separation", 5); v.AddChild(Ui.Text(label, 13, Ui.Soft)); into = new HBoxContainer(); into.AddThemeConstantOverride("separation", 8); v.AddChild(into); items.AddChild(v);
-        }
         switch (name)
         {
             case "Taxiways & roads":
@@ -217,7 +213,7 @@ public partial class FieldHud : CanvasLayer
         {
             if (t.State != TripState.Asking) return;
             var c = A.Clashes(t); var cant = A.CantApprove(t); clash.Text = cant ?? string.Join("\n", c.Take(1).Concat(A.Tight(t) is { } tight ? [tight] : []).Distinct()); clash.Visible = clash.Text.Length > 0; yes.Disabled = cant is not null; yes.Text = c.Count > 0 && cant is null ? "Approve anyway" : "Approve"; yes.TooltipText = c.Count == 0 || cant is not null ? "" : A.Tight(t) is not null ? "Circling for more than 5 minutes costs goodwill" : t.Moves.Exists(m => A.InTheSky(t, m, m.At) is not null) ? "They wait out the weather. Costs a little goodwill" : "Someone will wait. Over 15 minutes costs goodwill";
-            if (t.Noes > 0) { clash.Visible = true; clash.Text = $"{clash.Text} 1 offer left.".Trim(); }
+            if (t.Noes > 0) { clash.Visible = true; clash.Text = $"{clash.Text} One more no and they leave.".Trim(); }
         }
         Update(); rightLive.Add(Update);
         var card = Card(v); cards.Add((card, t)); return card;
@@ -311,7 +307,7 @@ public partial class FieldHud : CanvasLayer
             ("Building", "Menu: B. Rotate: R. Move: M. Remove: X. Undo: Ctrl+Z. Put a tool away: right click. Drag to build a row. Shift + drag draws a straight road or taxiway"), ("Colors", "Green: fits. Yellow: no taxiway or road access yet. Red: doesn't fit. Blue: waiting for builders"),
             ("Runway", "Click it to pave, light or close it. Planes land and take off from left to right"), ("Schedule", "Drag a flight or request to another time, then ask the pilot. Shift + drag moves both times. The further you move it, the lower the chance"),
             ("Requests", "Gold text shows what matters most to the pilot. Change the other times first"), ("Weather", "Wind grounds small planes. Fog stops landings without a landing beam. Rain spaces landings out. Moving flights out of bad weather is free"),
-            ("Goodwill", "Rises with flights on time. Drops with ignored requests, waits over 15 minutes and cancelled flights"), ("Night", "No flights after dusk without runway lights"),
+            ("Goodwill", "Rises with flights on time. Drops with ignored requests, long waits on the ground, circling for a free spot and cancelled flights"), ("Night", "No flights after dusk without runway lights"),
         }) window.AddChild(Row(Wide(a, 15, Ui.Gold, 130), Wide(b, 15, Ui.White, Wd - 140)));
         Line("This game was created by AI.", Ui.Soft, 13);
     }
@@ -470,7 +466,7 @@ public partial class FieldHud : CanvasLayer
             Head("Mission complete: Regional Airport"); Line("The airline stage isn't connected yet. You can keep playing here.");
             window.AddChild(Ui.Button("Keep playing", () => { Close(); g.Paused = false; })); return;
         }
-        Head("Mission complete: Executive Airport"); Line("Private planes can now visit. They pay far more, but expect a terminal, larger stands, fuel trucks and runway lights. You keep everything you built.");
+        Head("Mission complete: Executive Airport"); Line("Private planes pay far more, but most of them expect a terminal, larger stands, fuel trucks and runway lights. You keep everything you built.");
         window.AddChild(Row(Ui.Main(Ui.Button("Continue", () => { A.BeginExecutive(); Open(FieldWindow.Welcome); })), Ui.Button("Not yet", () => { Close(); g.Paused = false; })));
     }
 }

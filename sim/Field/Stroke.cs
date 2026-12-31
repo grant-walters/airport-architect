@@ -36,7 +36,7 @@ public sealed class Stroke(int x, int y, Func<IReadOnlyList<int>, bool> free)
         {
             var a = path[i]; int d = Math.Abs(a.x - to.x) + Math.Abs(a.y - to.y); if (a.x != to.x && a.y != to.y || d > Wobble || last - i != d + 2) continue;
             var line = Enumerable.Range(1, d).Select(k => (a.x + Math.Sign(to.x - a.x) * k, a.y + Math.Sign(to.y - a.y) * k)).ToList();
-            if (free([.. line.Select(p => Grounds.At(p.Item1, p.Item2))])) { path.RemoveRange(i + 1, last - i); path.AddRange(line); }
+            if (free([.. line.Select(p => Grounds.At(p.Item1, p.Item2))])) { path.RemoveRange(i + 1, last - i); foreach (var p in line) Add(p); }
             return;
         }
     }

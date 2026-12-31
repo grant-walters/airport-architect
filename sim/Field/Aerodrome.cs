@@ -279,7 +279,7 @@ public sealed partial class Aerodrome
         if (f.Version > SaveVersion) throw new InvalidDataException("This airport was saved by a newer version of the game.");
         foreach (var t in f.Field.Trips.Where(t => t.State != TripState.Over)) f.Field.Measure(t);      // older saves know less about each flight
         if (f.Version < 2) foreach (var p in f.Field.Pilots.Where(p => !p.Jet)) p.Rent = MathF.Round(p.Rent * (p.WantsHangar ? 2 : 1.4f));       // rents were lower before build 9
-        if (f.Version < 3) foreach (var p in f.Field.Pilots) p.Rent = MathF.Round(p.Rent * (p.Jet ? 1.5f : p.WantsHangar ? 1.52f : 1.8f));       // and before build 10
+        if (f.Version < 3) foreach (var p in f.Field.Pilots) p.Rent = MathF.Round(p.Rent * (p.Plane switch { "bybelcraft-jack-air" => 2.08f, "guzzy-violation" => 1.97f, "waltstream-w560" => 1.58f, _ => p.WantsHangar ? 1.52f : 1.8f }));       // and before build 10
         if (f.Field.SkyLuck == 0) { f.Field.SkyLuck = f.Field.Luck | 1; f.Field.SkyFrom = f.Field.Day + FieldTuning.FirstWeatherDay - 1; }      // saved before there was weather
         f.Field.Mend(); return f.Field;
     }
