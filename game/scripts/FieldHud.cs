@@ -230,7 +230,7 @@ public partial class FieldHud : CanvasLayer
     string ChosenKey() => A.Crafts.Find(c => c.Id == g.Chosen) is { } c ? "" : A.Ground.Find(g.Chosen) is { } t ? $"{t.Pilot} {A.FuelTrucks.Count} {A.Locals.Count()} {A.Jobs.Exists(j => j.Thing?.Id == t.Id)} {(t.Hall is null ? "" : GuestsKey())}" : A.Jobs.FindIndex(j => j.Id == g.Chosen) is >= 0 and var at ? $"job {at} of {A.Jobs.Count}" : "";
     void FillChosen()
     {
-        if (g.Chosen == 0) return;
+        if (g.Chosen == 0 || g.Designing) return;
         var v = Column(326); v.AddThemeConstantOverride("separation", 4);
         if (A.Crafts.Find(c => c.Id == g.Chosen) is { } c)
         {

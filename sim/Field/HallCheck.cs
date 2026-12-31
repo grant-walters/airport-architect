@@ -105,7 +105,8 @@ public sealed class HallMap
     /// <param name="roads">The road tiles that cars can get to, if that isn't just what there is now.</param>
     public static HallReport Judge(Hall hall, Grounds g, int id, HashSet<int>? roads = null)
     {
-        var p = HallPlan.Now; roads ??= g.JoinedRoads(); var needs = new List<HallNeed>(); var holds = new Dictionary<int, int>(); if (hall.Empty) return new([new(1, "Terminal", "", false, "nowhere to wait but a shed")], 0, holds, "There is nothing inside.", [], -1, null, null);
+        var p = HallPlan.Now; roads ??= g.JoinedRoads(); var needs = new List<HallNeed>(); var holds = new Dictionary<int, int>();
+        if (hall.Empty) { var bare = new Hall(); bare.Paint("hall", 0, 0, 0, 0); return Judge(bare, g, id, roads) with { Closed = "There is nothing inside.", Map = null }; }      // everything is still to do
         var m = new HallMap(hall, g, id); var outer = hall.Fittings.Where(f => f.Def.Door && hall.Outer(f)).ToList();
         int Outside(Fitting d) { var (a, b) = d.Sides; return m.At(hall[a.x, a.y] == 0 ? a : b); }
         int Inner(Fitting d) { var (a, b) = d.Sides; return m.At(hall[a.x, a.y] == 0 ? b : a); }
