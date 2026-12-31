@@ -8,13 +8,21 @@ public sealed record Alert(string Text, Vector2? At, int Craft = 0, bool Bad = t
 public sealed partial class Aerodrome
 {
     /// <summary>"Tie-down 3" or "Small hangar 1", counted in the order they were built.</summary>
-    public string PlaceName(Thing t) => $"{t.Def.Name} {Ground.Things.Where(o => o.Kind == t.Kind).TakeWhile(o => o != t).Count() + 1}";
+    public string PlaceName(Thing t) => $"{t.Def.Name} {Ground.Things.Where(o => o.Kind == t.Kind).TakeWhile(o => o != t).Count() + 1 + Jobs.Where(j => j.Kind == JobKind.Build && j.Thing!.Kind == t.Kind).TakeWhile(j => j.Thing != t).Count(_ => !Ground.Things.Contains(t))}";
     /// <summary>Where a plane goes after a landing, or where it comes from and which runway it takes.</summary>
     public string Whereabouts(Trip t, Slot m)
     {
-        var spot = Ground.Find(t.Spot); string place = spot is null ? "" : PlaceName(spot); if (m.Landing) return place.Length > 0 ? $"to {place}" : "";
+        var spot = Spot(t.Spot); string place = spot is null ? "" : PlaceName(spot); if (m.Landing) return place.Length > 0 ? $"to {place}" : "";
         var s = Ground.Strips.Find(s => s.Id == m.Strip) ?? (Ground.Strips.Count(s => s.CantUse(t.Type) is null) == 1 ? Ground.Strips.Find(s => s.CantUse(t.Type) is null) : null);
         return $"{(place.Length > 0 ? $"from {place}, " : "")}{s?.Name ?? "first free runway"}";
+    }
+    /// <summary>A length of time: "45 min", "2 h", "3 h 35 min", or "2 days".</summary>
+    public static string Span(double minutes) { int m = (int)Math.Round(minutes); return m < 60 ? $"{m} min" : m >= 2880 ? $"{m / 1440.0:F0} days" : m % 60 == 0 ? $"{m / 60} h" : $"{m / 60} h {m % 60} min"; }
+    /// <summary>What matters most to this pilot when times are moved, or empty.</summary>
+    public string Cares(Trip t)
+    {
+        double a = t.Moves[0].Asked, b = t.Moves[^1].Asked; string T(double x) => When(x).Replace("at ", "");
+        return t.Care switch { Care.First => t.Visitor ? $"Wants to land close to {T(a)}" : $"Wants to take off close to {T(a)}", Care.Last => t.Visitor ? $"Has to leave by {T(b)}" : $"Has to be back by {T(b)}", Care.Length => t.Visitor ? $"Needs {Span(b - a)} on the ground" : $"Wants {Span(b - a)} of flying", _ => "" };
     }
     static string Lower(ThingKind k) => ThingDef.Get(k).Name.ToLowerInvariant();
 
@@ -29,6 +37,8 @@ public sealed partial class Aerodrome
             else if (c.State != CraftState.Circling && t.State == TripState.Booked && c.PumpWait >= 0) list.Add(new($"{t.Name} is waiting for fuel: {c.Why}. {Now - c.PumpWait:F0} minutes so far.", c.Pos, c.Id));
             else if (c.State != CraftState.Circling && t is { Next.Landing: false } && Now > t.Next.At + 3) list.Add(new($"{t.Name} can't leave: {c.Why}. {Now - t.Next.At:F0} minutes late.", c.Pos, c.Id));
         }
+        foreach (var j in Jobs.Where(j => j.Kind == JobKind.Build && j.Thing!.Parks)) if (Trips.Where(t => t.State == TripState.Booked && t.Spot == j.Thing!.Id && !t.Moves[0].Started).MinBy(t => t.Moves[0].At) is { } next && ReadyAt(j) > next.Moves[0].At)
+            list.Add(new($"{next.Name} lands {When(next.Moves[0].At)}, but {PlaceName(j.Thing!)} won't be ready.", j.Thing!.Center));
         if (WeatherAt(Now) is { } sky) list.Add(new(Explain(sky), null, 0, false));
         foreach (int d in new[] { Day, Day + 1 }) if (Forecast(d) is { } s && s.To > Now && Caught(s) is { Count: > 0 } hit)
             list.Add(new($"{hit.Count} booked {(hit.Count == 1 ? "flight is" : "flights are")} due in the {s.Word} {(d == Day ? "today" : "tomorrow")}. Move {(hit.Count == 1 ? "it" : "them")} in Schedule, or {(hit.Count == 1 ? "it waits" : "they wait")} until {Planner.Clock(s.To % 1440)}.", null, 0, false));
