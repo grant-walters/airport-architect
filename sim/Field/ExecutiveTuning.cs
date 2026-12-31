@@ -7,12 +7,12 @@ namespace AirportSim;
 public static class ExecutiveTuning
 {
     // Starting straight in this stage
-    public const float StartingMoney = 18_000, StartingGoodwill = 68;
+    public const float StartingMoney = 12_000, StartingGoodwill = 68;
 
     // Who comes
-    public const float JetsPerDay = 6f;           // at a goodwill of 50, on a weekday, shared between the planes that can come
+    public const float JetsPerDay = 7f;           // at a goodwill of 50, on a weekday, shared between the planes that can come
     public const float WeekendFactor = 0.7f;        // private jets are mostly for work
-    public const float CuriousShare = 0.3f;        // how much of the usual traffic tries you when comfort is one level short
+    public const float CuriousShare = 0.4f;        // how much of the usual traffic tries you when comfort is one level short
     public const float OwnersPerDay = 0.55f;        // people who would like hangar space, at a goodwill of 50
     public const int MostOwnersWaiting = 3;
 
@@ -46,5 +46,5 @@ public static class ExecutiveTuning
     public const int LitDawn = 5 * 60 + 30, LitDusk = 22 * 60, LitWorkFrom = 22 * 60 + 30, LitWorkTo = 5 * 60;
 
     // What the next stage asks for
-    public const int GoalComfort = 3, GoalJets = 60, GoalBased = 3; public const float GoalGoodwill = 80;
+    public const int GoalComfort = 4, GoalJets = 100, GoalBased = 3; public const float GoalGoodwill = 80;
 }

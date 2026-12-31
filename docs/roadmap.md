@@ -30,9 +30,10 @@ Each step should end with a version that is playable and worth keeping. If the p
 
 ## Known limits of the executive draft
 
-- Nobody has played it. An automatic player needs 12 to 17 days for it.
+- Nobody has played it. An automatic player needs 10 to 12 days for it.
 - Comfort levels, short notice, prices, what guests spend and star rules are first guesses.
-- Higher comfort pays back slowly at average goodwill: about 20 days for level 3 with the runway and stand it needs, and about 33 for level 4. `SimRunner executive payback` measures it.
+- At average goodwill, each comfort step with the stands and runway it needs pays for itself in 6 to 8 days. `SimRunner executive payback` measures it.
+- An automatic player that answers requests carelessly finishes about as fast as a careful one, so good answers may matter too little.
 - An airport can have only one private terminal.
 - The hot kitchen, more seats and catering don't change how the terminal looks.
 - Not in it yet: closing part of a runway, using a taxiway as a runway, wingtip room beside taxiways, and the choice between airlines and private planes.

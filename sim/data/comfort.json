@@ -1,16 +1,16 @@
 [
   {
     "levels": ["Shed", "Basic", "Comfortable", "Premium", "Luxury"],
-    "spend": [0, 10, 25, 45, 80],
+    "spend": [0, 30, 50, 80, 120],
     "seats": 8,
     "wage": 110,
     "rooms": [
-      { "id": "kitchen", "name": "Hot kitchen", "level": 2, "cost": 3800, "hours": 10, "wage": 120, "upkeep": 15, "seats": 0, "missing": "nothing hot to eat", "help": "Someone cooks to order, from breakfast to a late supper." },
-      { "id": "seats", "name": "More seats", "level": 2, "cost": 2200, "hours": 6, "wage": 0, "upkeep": 10, "seats": 8, "missing": "hardly anywhere to sit", "help": "Eight more places in the main room, so two groups can wait at once." },
-      { "id": "quiet", "name": "Quiet lounge", "level": 3, "cost": 8500, "hours": 18, "wage": 150, "upkeep": 25, "seats": 6, "missing": "nowhere quiet to wait", "help": "A wing of its own with a host who does nothing else." },
-      { "id": "rooms", "name": "Private rooms", "level": 4, "cost": 13000, "hours": 24, "wage": 0, "upkeep": 60, "seats": 6, "missing": "no private room for a meeting", "help": "A second wing with rooms to meet, sleep and shower." },
-      { "id": "catering", "name": "Catering", "level": 4, "cost": 5000, "hours": 8, "wage": 160, "upkeep": 20, "seats": 0, "missing": "nothing prepared for the flight", "help": "Meals packed for the plane. It needs the hot kitchen." },
-      { "id": "car", "name": "Car to the plane", "level": 4, "cost": 6500, "hours": 4, "wage": 110, "upkeep": 20, "seats": 0, "missing": "a long walk to the plane", "help": "Guests are driven between the terminal and their plane, which also saves minutes when they are in a hurry." }
+      { "id": "kitchen", "name": "Hot kitchen", "level": 2, "cost": 2400, "hours": 10, "wage": 120, "upkeep": 15, "seats": 0, "missing": "nothing hot to eat", "help": "Someone cooks to order, from breakfast to a late supper." },
+      { "id": "seats", "name": "More seats", "level": 2, "cost": 1400, "hours": 6, "wage": 0, "upkeep": 10, "seats": 8, "missing": "hardly anywhere to sit", "help": "Eight more places in the main room, so two groups can wait at once." },
+      { "id": "quiet", "name": "Quiet lounge", "level": 3, "cost": 6500, "hours": 18, "wage": 150, "upkeep": 25, "seats": 6, "missing": "nowhere quiet to wait", "help": "A wing of its own with a host who does nothing else." },
+      { "id": "rooms", "name": "Private rooms", "level": 4, "cost": 9000, "hours": 24, "wage": 0, "upkeep": 60, "seats": 6, "missing": "no private room for a meeting", "help": "A second wing with rooms to meet, sleep and shower." },
+      { "id": "catering", "name": "Catering", "level": 4, "cost": 4000, "hours": 8, "wage": 160, "upkeep": 20, "seats": 0, "missing": "nothing prepared for the flight", "help": "Meals packed for the plane. It needs the hot kitchen." },
+      { "id": "car", "name": "Car to the plane", "level": 4, "cost": 4500, "hours": 4, "wage": 110, "upkeep": 20, "seats": 0, "missing": "a long walk to the plane", "help": "Guests are driven between the terminal and their plane, which also saves minutes when they are in a hurry." }
     ]
   }
 ]
