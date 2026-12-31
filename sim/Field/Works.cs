@@ -22,7 +22,7 @@ public sealed class Work
     public string Why = "";
     [JsonIgnore] public bool Started => HoursLeft < Hours;
     [JsonIgnore] public float Progress => Hours <= 0 ? 1 : 1 - HoursLeft / Hours;
-    [JsonIgnore] public bool NeedsClosedRunway => Kind is JobKind.Pave or JobKind.Extend;
+    [JsonIgnore] public bool NeedsClosedRunway => Kind is JobKind.Pave or JobKind.Extend or JobKind.Lights;
 }
 
 public enum BuilderState { Idle, Driving, Working }
@@ -267,7 +267,7 @@ public sealed partial class Aerodrome
         if (Lightning && j.Kind is not (JobKind.Desk or JobKind.Room)) return "Waiting for the thunderstorm to pass";
         switch (j.Kind)
         {
-            case JobKind.Pave or JobKind.Extend:
+            case JobKind.Pave or JobKind.Extend or JobKind.Lights:
                 var s = Ground.Strips.Find(s => s.Id == j.Strip)!;
                 if (!s.ClosedAt(Now)) return s.Closed == Closure.Nights ? "Starts tonight, when the runway closes" : s.Closed == Closure.From ? $"Waiting for the runway to close {When(s.ClosedFrom)}" : "Waiting: the runway is open";
                 return Crafts.Exists(c => c.Strip == s.Id) ? "Waiting for the last plane to leave the runway" : null;
@@ -317,7 +317,7 @@ public sealed partial class Aerodrome
         {
             case JobKind.Build: Ground.Things.Add(j.Thing!); if (j.Thing!.Kind == ThingKind.FuelDepot) AddFuelTruck(j.Thing); break;
             case JobKind.Room: Terminal?.Rooms.Add(j.Room); break;
-            case JobKind.Lights: if (Ground.Strips.Find(s => s.Id == j.Strip) is { } lit) lit.Lit = true; break;
+            case JobKind.Lights: if (Ground.Strips.Find(s => s.Id == j.Strip) is { } lit) { lit.Lit = true; lit.Closed = Closure.Open; } break;
             case JobKind.Move:
                 var o = Ground.Find(j.Thing!.Id)!; (o.X, o.Y, o.Rot) = (j.Thing.X, j.Thing.Y, j.Thing.Rot);
                 foreach (var c in Crafts.Where(c => c.At == o.Id)) { c.Pos = ParkPoint(o, c); c.Heading = Angle(-o.Front); }

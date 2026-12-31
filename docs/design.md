@@ -85,7 +85,7 @@ The first campaign stage: people who fly for fun, by themselves or with friends.
 | Weather | Strong wind keeps small planes on the ground, fog holds up landings until the runway has a landing beam, and rain means more time between landings. The schedule shows today's and tomorrow's. Flights wait and are never lost, and moving them in time costs nothing. Thunderstorms are off, and meant as a sandbox option |
 | Goodwill | One number for the whole airfield. Flights without long waits raise it. Waits, broken promises and ignored requests lower it |
 | Building | Paid when ordered, half back when removed. Moving is free but takes time. Trucks drive to the job, two builders each, with a limit per job. For work in the shed the truck parks outside and the crew walks in |
-| Runway work | Draw a dirt or a paved runway, lengthen one, or pave a dirt one. Lengthening and paving only happen while the runway is closed: at night, or by day if the player closes it. The game lists every booked flight a closure would hit, before it closes |
+| Runway work | Draw a dirt or a paved runway, lengthen one, or pave a dirt one. Lengthening, paving and runway lights only happen while the runway is closed: at night, or by day if the player closes it. The game lists every booked flight a closure would hit, before it closes |
 | Front desk | Built in the shed. The person there approves requests that clash with nothing the moment they come in, for locals, visitors or both. Only the ones that need a decision show up |
 | Finishing the stage | Goodwill 65, 130 landings and takeoffs, four leased hangars, someone at the desk and 450 paved metres |
 

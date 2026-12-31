@@ -60,7 +60,7 @@ public sealed partial class Aerodrome
     /// </summary>
     void Mend()
     {
-        foreach (var j in Jobs) if (j.Kind == JobKind.Extend && Ground.Strips.Find(s => s.Id == j.Strip) is { Closed: Closure.Open } s) Close(s, Closure.Nights);      // before build 10 they worked beside landing planes
+        foreach (var j in Jobs) if (j.NeedsClosedRunway && Ground.Strips.Find(s => s.Id == j.Strip) is { Closed: Closure.Open } s) Close(s, Closure.Nights);      // before build 10 they worked beside landing planes
         bool Alive(int trip) => Trips.Exists(t => t.Id == trip && t.State == TripState.Booked);
         foreach (var c in Crafts) if (c.Trip != 0 && c.Pilot != 0 && c.State != CraftState.TakingOff && !Alive(c.Trip)) { c.Trip = 0; c.PumpWait = -1; }
         foreach (var p in Parties) if (WantsToFly(p) && !Alive(p.Trip)) GoHome(p);

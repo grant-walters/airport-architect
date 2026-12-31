@@ -444,7 +444,7 @@ public partial class FieldHud : CanvasLayer
         if (A.Stage >= 2 && job is null && s.AllPaved)
         {
             if (s.Lit) Line($"✓ Runway lights: open {Planner.Clock(ExecutiveTuning.LitDawn)} to {Planner.Clock(ExecutiveTuning.LitDusk)}", Ui.Good);
-            else { Line($"Closed after {Planner.Clock(FieldTuning.Dusk)}. Lights extend that to {Planner.Clock(ExecutiveTuning.LitDusk)}."); var lights = Ui.Button($"Runway lights {Ui.Money(Aerodrome.LightsPrice(s))}", () => { if (g.Did(A.OrderLights(s))) g.Say("Ordered."); }); lights.Name = "Lights"; lights.Disabled = Aerodrome.LightsPrice(s) > A.Money; window.AddChild(lights); }
+            else { Line($"Closed after {Planner.Clock(FieldTuning.Dusk)}. Lights extend that to {Planner.Clock(ExecutiveTuning.LitDusk)}. Built at night while the runway is closed."); var lights = Ui.Button($"Runway lights {Ui.Money(Aerodrome.LightsPrice(s))}", () => { if (g.Did(A.OrderLights(s))) g.Say("Ordered."); }); lights.Name = "Lights"; lights.Disabled = Aerodrome.LightsPrice(s) > A.Money; window.AddChild(lights); }
         }
         window.AddChild(new HSeparator());
         if (s.Closed == Closure.Open)

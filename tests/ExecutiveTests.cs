@@ -233,6 +233,15 @@ public class ExecutiveTests
     }
 
     [Fact]
+    public void Lights_go_in_only_while_the_runway_is_closed()
+    {
+        var a = Ready(1); var s = a.Ground.Strips[0]; a.Money = 50000; while (a.Minute < 12 * 60) a.Step(); Assert.Null(a.OrderLights(s)); var j = a.Jobs[^1]; Assert.Equal(Closure.Nights, s.Closed); Assert.False(s.ClosedAt(a.Now));
+        while (a.Minute < s.WorkFrom - 1) { a.Step(); Assert.False(j.Started); } Assert.NotEqual("", j.Why);
+        while (a.Jobs.Contains(j)) { float left = j.HoursLeft; bool shut = s.ClosedAt(a.Now); a.Step(); Assert.True(shut || j.HoursLeft == left); Assert.True(a.Now < 4000); }
+        Assert.True(s.Lit); Assert.Equal(Closure.Open, s.Closed);
+    }
+
+    [Fact]
     public void Rents_in_older_saves_rise_to_the_new_prices()
     {
         var a = Ready(1); a.Pilots.Clear(); foreach (var (plane, hangar, rent) in new[] { ("guzzy-127", true, 100f), ("guzzy-127", false, 50), ("waltstream-w560", true, 950), ("guzzy-violation", true, 380), ("bybelcraft-jack-air", true, 240) }) a.Pilots.Add(new() { Id = a.NextId++, Name = "Pilot", Plane = plane, WantsHangar = hangar, Rent = rent });

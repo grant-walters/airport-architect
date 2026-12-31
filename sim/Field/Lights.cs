@@ -24,6 +24,10 @@ public sealed partial class Aerodrome
 
     public static int LightsPrice(Strip s) => s.Length * ExecutiveTuning.LightsCost;
     public string? CantLight(Strip s) => s.Lit ? "It has lights already." : !s.AllPaved ? "Pave all of it first." : Jobs.Exists(j => j.Strip == s.Id) ? "Builders are already busy with this runway." : null;
-    /// <summary>Lights stand beside the runway, so it stays open while they go in.</summary>
-    public string? OrderLights(Strip s) => CantLight(s) ?? Order(new Work { Kind = JobKind.Lights, Strip = s.Id, Cost = LightsPrice(s), Crew = 6, Hours = s.Length * ExecutiveTuning.LightsHours });
+    /// <summary>Lights stand right beside the runway, so builders only put them in while it is closed: at night, unless the player closes it sooner.</summary>
+    public string? OrderLights(Strip s)
+    {
+        if ((CantLight(s) ?? Order(new Work { Kind = JobKind.Lights, Strip = s.Id, Cost = LightsPrice(s), Crew = 6, Hours = s.Length * ExecutiveTuning.LightsHours })) is { } no) return no;
+        if (s.Closed == Closure.Open) Close(s, Closure.Nights); return null;
+    }
 }
