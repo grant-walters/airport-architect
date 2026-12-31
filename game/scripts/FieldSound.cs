@@ -73,10 +73,12 @@ public partial class FieldSound : Node3D
     static float Hush(float speed) => speed <= 0 ? 0 : 1 / (1 + 0.3f * MathF.Log2(MathF.Max(1, speed)));
     /// <summary>All machines, against buttons and nature.</summary>
     const float Level = 0.6f;
+    /// <summary>Birds, leaves, breeze and crickets. Halved after a player found them too loud at the usual setting.</summary>
+    const float Quiet = 0.5f;
     static float Ease(float a, float b, float x) => Mathf.SmoothStep(a, b, x);
 
     /// <summary>Call it every frame. <paramref name="clock"/> is the game speed, or 0 while paused.</summary>
-    public void Hear(Aerodrome a, float dt, float clock, Vector3 camera, List<Vector2> trees, Weather weather)
+    public void Hear(Aerodrome a, float dt, float clock, Vector3 camera, List<Vector2> trees, Weather weather, List<FieldView.Rolling> rolling)
     {
         if (!ready) { if (making is { IsCompletedSuccessfully: true }) Collect(); else return; }
         if ((waited += dt) < 1 / 70f) return; dt = MathF.Min(waited, 0.1f); waited = 0;     // 60 times a second is plenty, however fast the picture
@@ -84,7 +86,7 @@ public partial class FieldSound : Node3D
         Volumes.Haze = Mathf.Lerp(Volumes.Haze, Mathf.Clamp(14000 / (1 + camera.Y / 55), 1500, 14000), 1 - MathF.Exp(-dt * 6));
         bool jumped = a.Ticks < lastTick || a.Ticks - lastTick > 200; lastTick = a.Ticks; if (jumped) { planeWas.Clear(); carWas.Clear(); }     // another day was loaded, or skipped to
         foreach (var s in sources.Values) s.Seen = false;
-        Planes(a); Vehicles(a); Crews(a, dt); sky = weather.Now; blow = weather.Wind; Country(a, dt, trees); Sky(a, dt); Follow(dt);
+        Planes(a); Vehicles(a, rolling); Crews(a, dt); sky = weather.Now; blow = weather.Wind; Country(a, dt, trees); Sky(a, dt); Follow(dt);
         // Slower fades in a fast game, where a landing is over in two seconds.
         float up = speed > 4 ? 0.3f : 0.15f, down = speed == 0 ? 0.12f : speed > 4 ? 0.5f : 0.3f;
         foreach (var (key, s) in sources.ToList())
@@ -103,7 +105,7 @@ public partial class FieldSound : Node3D
     /// <summary>A sound that plays once, at a place. Never more than about ten a second from machines, however fast the game runs.</summary>
     void Once(Channel channel, Noise n, Vector3 at, float loud, float half, float pitch = 1)
     {
-        bool machine = channel != Channel.Nature; if (machine) loud *= Level * Hush(speed); if (loud * Near(at, half) < 0.0015f || sinceShot < 0.09f && machine) return; if (machine) sinceShot = 0;
+        bool machine = channel != Channel.Nature; loud *= machine ? Level * Hush(speed) : Quiet; if (loud * Near(at, half) < (machine ? 0.0015f : 0.0008f) || sinceShot < 0.09f && machine) return; if (machine) sinceShot = 0;
         int i = nextShot++ % shots.Length; var p = shots[i]; shotFrom[i] = (loud, half); p.Bus = Volumes.Bus(channel); p.Stream = clips[n]; p.Position = at; p.VolumeDb = Db(loud * Near(at, half)); p.PitchScale = pitch * (0.98f + luck.NextSingle() * 0.04f); p.Play();
     }
     /// <summary>Keeps short sounds at their place while the camera moves.</summary>
@@ -116,7 +118,7 @@ public partial class FieldSound : Node3D
     /// <summary>A short example of one channel, about as loud as it usually is, for setting its slider.</summary>
     public static void Sample(Channel c)
     {
-        if (here is not { ready: true } f) return; var (n, loud) = c switch { Channel.Planes => (Noise.PropRun, 0.35f), Channel.Vehicles => (Noise.Pickup, 0.07f), Channel.Builders => (Noise.Hammer1, 0.09f), Channel.Weather => (Noise.Rain, 0.035f), _ => (Noise.Robin, 0.02f) };
+        if (here is not { ready: true } f) return; var (n, loud) = c switch { Channel.Planes => (Noise.PropRun, 0.35f), Channel.Vehicles => (Noise.Car, 0.05f), Channel.Builders => (Noise.Hammer1, 0.09f), Channel.Weather => (Noise.Rain, 0.035f), _ => (Noise.Robin, 0.02f * Quiet) };
         f.sample.Bus = Volumes.Bus(c); f.sample.Stream = f.clips[n]; f.sample.VolumeDb = Db(loud); f.sample.PitchScale = 1; f.sampleLeft = 1.6f; f.sample.Play();
     }
 
@@ -156,14 +158,20 @@ public partial class FieldSound : Node3D
 
     // ---- Trucks, cars and the pump ----
 
-    void Vehicles(Aerodrome a)
+    /// <summary>Gravel drives, car parks and dirt taxiways crunch. Asphalt and grass don't.</summary>
+    static bool Stony(Aerodrome a, V2 at)
     {
-        var moving = a.Trucks.Where(t => t.State == BuilderState.Driving).Select(t => (kind: 't', t.Id, t.Pos, pace: 0.6f, loud: 0.9f)).Concat(a.Cars.Where(c => c.State != CarState.Parked && c.Leg < c.Path.Length).Select(c => (kind: 'c', Id: c.Trip * 2 + (c.State == CarState.Going ? 1 : 0), c.Pos, pace: 0.8f, loud: 0.7f)))
-            .Concat(a.FuelTrucks.Where(f => f.State is FuelState.Driving or FuelState.Returning).Select(f => (kind: 'u', f.Id, f.Pos, pace: 0.35f, loud: 1.1f)));
-        foreach (var (kind, id, pos, pace, loud) in moving.OrderByDescending(m => m.loud * Near(At(m.Pos), 38)).Take(MostVehicles))
-        {   // stones under the tyres are for close by. From far off, their crackle would only be static
-            var s = Find(Channel.Vehicles, kind, id, kind == 'c' ? Noise.Car : Noise.Pickup, Noise.Gravel); s.At = At(pos); float k = Level * loud * Near(s.At, 38) * Hush(speed);
-            s.Voices[0].Want = k * (kind == 'c' ? 0.5f : 0.77f); s.Voices[1].Want = k * 0.5f * (1 - Ease(50, 170, ear.DistanceTo(s.At))); s.Voices[0].WantPitch = s.Voices[1].WantPitch = 0.7f + 0.4f * pace + (id * 29 % 7 - 3) * 0.02f;
+        var (x, y) = Grounds.CellOf(at); if (!Grounds.In(x, y) || y == Grounds.PublicRoad) return false;
+        return a.Ground[Grounds.At(x, y)] is Cover.Road or Cover.DirtTaxiway || a.Ground.ThingAt(x, y) is { Kind: ThingKind.CarPark };
+    }
+
+    void Vehicles(Aerodrome a, List<FieldView.Rolling> rolling)
+    {
+        foreach (var m in rolling.OrderByDescending(m => Near(At(m.At), 38) * (0.3f + m.Speed)).Take(MostVehicles))
+        {   // tyres and engine rise and fall with how fast it really goes. Stones are for close by: from far off, their crackle would only be static
+            var s = Find(Channel.Vehicles, 'c', m.Id, m.Car ? Noise.Car : Noise.Pickup, Noise.Gravel); s.At = At(m.At); float pace = Mathf.Clamp(m.Speed / FieldTuning.CarSpeed, 0, 1.2f), k = Level * Near(s.At, 38) * Hush(speed);
+            s.Voices[0].Want = k * (m.Car ? 0.2f : m.Tanker ? 0.34f : 0.28f) * (0.22f + 0.78f * pace); s.Voices[1].Want = !Stony(a, m.At) ? 0 : k * 0.16f * pace * (1 - Ease(50, 170, ear.DistanceTo(s.At)));
+            s.Voices[0].WantPitch = (0.78f + 0.3f * pace) * (1 + (m.Id * 29 % 7 - 3) * 0.02f); s.Voices[1].WantPitch = 0.75f + 0.3f * pace;
         }
         foreach (var c in a.Crafts.Where(c => c.State == CraftState.Pumping && c.FuelLeft > 0).OrderByDescending(c => Near(At(c.Pos), 22)).Take(MostPumps)) { var s = Find(Channel.Vehicles, 'f', c.Id, Noise.Pump); s.At = At(c.Pos); s.Voices[0].Want = Level * 0.32f * Near(s.At, 22) * Hush(speed); }
         foreach (var f in a.FuelTrucks) if (f.State == FuelState.Filling && Near(At(f.Pos), 22) > 0.05f) { var s = Find(Channel.Vehicles, 'q', f.Id, Noise.Pump); s.At = At(f.Pos); s.Voices[0].Want = Level * 0.32f * Near(s.At, 22) * Hush(speed); }
@@ -235,7 +243,7 @@ public partial class FieldSound : Node3D
     }
 
     void Nature(char kind, int key, Noise n, Vector3 at, float loud, float pitch, Channel channel = Channel.Nature)
-    { if (loud < 0.0004f) return; var s = Find(channel, kind, key, n); s.At = at; s.Slow = 5; s.Voices[0].Want = loud; s.Voices[0].WantPitch = pitch; }
+    { if (loud < 0.0004f) return; if (channel == Channel.Nature) loud *= Quiet; var s = Find(channel, kind, key, n); s.At = at; s.Slow = 5; s.Voices[0].Want = loud; s.Voices[0].WantPitch = pitch; }
 
     /// <summary>Everything here has a place: leaves in the real trees, wind over open grass, crickets in it, and birds in trees or meadows.</summary>
     void Country(Aerodrome a, float dt, List<Vector2> trees)
