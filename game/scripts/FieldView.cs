@@ -262,11 +262,12 @@ public partial class FieldView : Node3D
         // Trucks and cars
         foreach (var t in a.Trucks)
         {
-            var (at, h) = Between(t, At(t.Pos), t.Heading); cars.Add("truck", at, new(MathF.Cos(h), MathF.Sin(h)), null, 1, true, t.State != BuilderState.Idle);
+            var (at, face) = Drive(t, VehicleShape.Pickup, t.Pos, t.Heading, t.Path, t.Leg, alpha, dt); cars.Add("truck", at, face, null, 1, true, t.State != BuilderState.Idle);
             if (t.State == BuilderState.Working) { bool blink = a.Ticks / 6 % 2 == 0; if (blink) lamps.Add(at + new Vector3(0, 2.3f, 0), new("ffae2e"), 1.3f, 2.5f); }
         }
-        foreach (var c in a.Cars) { var (at, h) = Between(c, At(c.Pos, 0.02f), c.Heading); cars.Add(ThingBatch.Car(c.Paint), at, new(MathF.Cos(h), MathF.Sin(h)), CarColors[c.Paint % CarColors.Length], 1, true, c.State != CarState.Parked && Night > 0.2f); }
+        foreach (var c in a.Cars) { var (at, face) = Drive(c, VehicleShape.Car, c.Pos, c.Heading, c.Path, c.Leg, alpha, dt); cars.Add(ThingBatch.Car(c.Paint), at, face, CarColors[c.Paint % CarColors.Length], 1, true, c.State != CarState.Parked && Night > 0.2f); }
         cars.End();
+        if (drivers.Count > a.Trucks.Count + a.Cars.Count) foreach (var gone in drivers.Keys.Where(k => k is Truck t ? !a.Trucks.Contains(t) : !a.Cars.Contains((Car)k)).ToList()) drivers.Remove(gone);
         if (step) People(a);
         people.Draw(crowd, alpha, camera, dt, a.Ticks);
         // Lit windows and the pump lamp at night
@@ -278,6 +279,39 @@ public partial class FieldView : Node3D
         if (Night > 0.1f) foreach (var (at, k) in homes) if (k > 0) lamps.Add(at + new Vector3(1.2f, 2.6f, -4.6f), new("ffcf8a"), 1.4f * Night, 2);
         lamps.End();
         if (smooth.Count > 200) smooth.Clear();
+    }
+
+    sealed class FieldTrip { public required Driver Driver; public V2[] Path = []; public float Length, Was, Left; public long Tick = -1; }
+    readonly Dictionary<object, FieldTrip> drivers = [];
+    /// <summary>Trucks and cars steer round corners and back out of their places. The simulation only knows straight lines.</summary>
+    (Vector3 at, Vector2 face) Drive(object who, VehicleShape shape, V2 pos, float heading, V2[] path, int leg, float alpha, float dt)
+    {
+        var look = new V2(MathF.Cos(heading), MathF.Sin(heading));
+        if (!drivers.TryGetValue(who, out var t)) { drivers[who] = t = new FieldTrip { Driver = new(shape) }; t.Driver.Put(pos, leg < path.Length && V2.Distance(pos, path[leg]) > 0.1f && leg == 0 && who is Car { State: CarState.Coming } ? V2.Normalize(path[leg] - pos) : look); }
+        float left = 0; var p = pos; for (int i = leg; i < path.Length; i++) { left += V2.Distance(p, path[i]); p = path[i]; }
+        if (path != t.Path && left > 0.1f)
+        {
+            bool busy = t.Driver.Left > 1; var way = new List<V2> { busy ? pos : t.Driver.Middle }; way.AddRange(path.Skip(leg).SkipLast(1)); var end = path[^1] - (path.Length - leg > 1 ? path[^2] : way[0]); var g = field!.Ground;
+            var solid = g.Things.Where(x => x.Kind is ThingKind.Hangar or ThingKind.Shed or ThingKind.Pump).ToArray();      // a copy, for the planning on another core
+            bool Free(V2 q) { var (x, y) = Grounds.CellOf(q); foreach (var o in solid) if (o.Covers(x, y)) return false; return true; }
+            var space = new DriveSpace { Open = Free };
+            if (who is Car)
+            {   // cars stay on the gravel, clear of the other parked cars; builder trucks may cross the grass
+                var lots = g.Things.Where(x => x.Kind == ThingKind.CarPark).ToArray(); V2[] line = [.. way, path[^1]];
+                bool Gravel(V2 q)
+                {
+                    var (x, y) = Grounds.CellOf(q); foreach (var o in lots) if (o.Covers(x, y)) return true;
+                    for (int i = 1; i < line.Length; i++) { var d = line[i] - line[i - 1]; float k = Math.Clamp(V2.Dot(q - line[i - 1], d) / MathF.Max(d.LengthSquared(), 1e-4f), 0, 1); if (V2.Distance(q, line[i - 1] + d * k) < 3) return true; }
+                    return false;
+                }
+                space.Open = q => Free(q) && Gravel(q);
+                foreach (var c in field.Cars) if (c != who && c.State == CarState.Parked) { var f = new V2(MathF.Cos(c.Heading), MathF.Sin(c.Heading)); for (float d = -1.4f; d < 1.5f; d += 1.4f) space.Posts.Add((c.Pos + f * d, 0.95f)); }
+            }
+            t.Driver.Go(way, path[^1], [end.Length() > 0.1f ? V2.Normalize(end) : look], space, cut: busy, aside: true); t.Path = path; t.Length = t.Was = t.Left = left;
+        }
+        if (t.Tick != tick) { t.Was = t.Left; t.Left = left; t.Tick = tick; }
+        t.Driver.Advance(dt, t.Length <= 0 ? 1 : 1 - (t.Was + (t.Left - t.Was) * alpha) / t.Length);
+        var m = t.Driver.Middle; return (At(m, 0.02f), To(t.Driver.Now.Face));
     }
 
     /// <summary>Dirt thrown up behind a fast plane.</summary>

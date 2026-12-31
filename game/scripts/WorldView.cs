@@ -220,7 +220,7 @@ public partial class WorldView : Node3D
     public void Draw(Simulation? sim, float alpha, float dt)
     {
         moving.Begin(); movingGlow.Begin(); puffs.Begin(); flames.Begin(); traffic.Begin(); lamps.Begin();
-        if (sim is not null) { DrawCars(sim); DrawVehicles(sim, alpha, dt); DrawBags(sim); DrawPlanes(sim, alpha, dt); DrawFire(sim); }
+        if (sim is not null) { DrawCars(sim); DrawVehicles(sim, alpha, dt); DrawBags(sim); DrawPlanes(sim, alpha, dt); DrawFire(sim, alpha, dt); }
         else { DrawParkedTrucks(); foreach (var n in planes.Values) n.QueueFree(); planes.Clear(); }
         foreach (var (at, c, size) in fieldLamps) lamps.Add(at, c, size, 1.5f);
         if (Night > 0.05f) apron.AddLamps(lamps);
@@ -239,34 +239,55 @@ public partial class WorldView : Node3D
         }
     }
 
-    /// <summary>
-    /// How a vehicle looks while the simulation moves it in straight lines and square corners. The front eases after the simulated
-    /// point and the back wheels follow the front, so it swings round corners, and backs up when it has to turn round.
-    /// </summary>
-    sealed class Glide
-    {
-        public Vector2 Was, Now, Front, Back; public long Tick = -1;
-        public Vector2 Face => (Front - Back).Normalized();
-        public Vector2 Middle(float wheels) => Front - Face * wheels / 2;
-    }
-    readonly Dictionary<Vehicle, Glide> glides = [];
+    /// <summary>A vehicle's driver, and which trip they are on. See <see cref="Driver"/>.</summary>
+    sealed class Trip { public required Driver Driver; public Job Job; public Flight? Flight; public System.Numerics.Vector2 To; public float Length, Room = float.MaxValue, Wait; public bool Moving; }
+    readonly List<Driver> driving = []; readonly List<float> rooms = []; readonly Nearby nearby = new();
+    readonly Dictionary<object, Trip> trips = [];
 
-    Glide Drive(Simulation sim, Vehicle v, float wheels, float alpha, float dt)
+    static float Remaining(System.Numerics.Vector2 pos, List<System.Numerics.Vector2> route) { float d = 0; foreach (var p in route) { d += System.Numerics.Vector2.Distance(pos, p); pos = p; } return d; }
+
+    /// <summary>Everything that ground vehicles steer round right now.</summary>
+    DriveSpace Obstacles(Simulation sim, object me)
     {
-        var at = new Vector2(v.Pos.X, v.Pos.Y); var face = new Vector2(v.Face.X, v.Face.Y).Normalized();
-        if (!glides.TryGetValue(v, out var g) || g.Now.DistanceTo(at) > 25) glides[v] = g = new Glide { Was = at, Now = at, Front = at + face * wheels / 2, Back = at - face * wheels / 2, Tick = sim.Ticks };
-        if (g.Tick != sim.Ticks) { g.Was = g.Now; g.Now = at; g.Tick = sim.Ticks; }
-        var aim = g.Was.Lerp(g.Now, alpha) + g.Face * wheels / 2;
-        var next = g.Front.Lerp(aim, 1 - MathF.Exp(-dt * 3.2f));
-        // Turning is limited by how far it rolls, as with real wheels.
-        g.Front = next; var back = next - (next - g.Back).Normalized() * wheels;
-        g.Back = back.IsFinite() ? back : g.Back;
-        return g;
+        var space = new DriveSpace { Open = p => !(p.X is > 0 and < Layout.W && p.Y is > 0 and < Layout.H) && (paving.Depth(Surface.Apron, p.X, p.Y) > -0.8f || paving.Depth(Surface.Road, p.X, p.Y) > -0.8f || paving.Depth(Surface.Taxiway, p.X, p.Y) > -0.8f) };
+        foreach (var m in Driving.Masts(sim.Layout.Stands)) space.Posts.Add((m, 0.9f));
+        foreach (var p in sim.Planes)
+        {   // the bodies of parked planes; wings are high enough to pass under
+            if (p.Flight.Phase != FlightPhase.AtStand) continue;
+            var f = PlaneFacts.Of(p.Flight.Plan.Type.Shape); var ahead = new System.Numerics.Vector2(MathF.Cos(p.Heading), MathF.Sin(p.Heading)); float nose = PlaneView.NoseAhead(p), wide = MathF.Min(2, f.Length * 0.06f);
+            for (float d = wide; d < f.Length; d += wide * 1.5f) space.Posts.Add((p.Pos + ahead * (nose - d), wide));
+        }
+        foreach (var (who, t) in trips)
+        {
+            if (who == me || t.Driver.Left > 1) continue;
+            var d = t.Driver; for (float x = -d.Shape.Back + d.Shape.Half; x < d.Shape.Front; x += 1.6f) space.Posts.Add((d.Now.At + d.Now.Face * x, d.Shape.Half));
+        }
+        return space;
+    }
+
+    Driver Drive(Simulation sim, Vehicle v, float alpha, float dt)
+    {
+        var bay = Driving.Bay(sim.Vehicles.IndexOf(v)); System.Numerics.Vector2 Shown(System.Numerics.Vector2 p) => System.Numerics.Vector2.Distance(p, v.Home) < 3 ? bay : p;
+        void Put(Driver who) { var p = Shown(v.Pos); who.Put(p, p == bay ? new(-1, 0) : v.Face); }
+        if (!trips.TryGetValue(v, out var t)) { trips[v] = t = new Trip { Driver = new(VehicleShape.Of(v.Kind)) }; Put(t.Driver); }
+        var d = t.Driver; float left = Remaining(v.Pos, v.Route);
+        if (v.Route.Count > 0 && (!t.Moving || t.Job != v.Job || t.Flight != v.Flight || t.To != v.Route[^1]))
+        {   // a new trip
+            if (d.Left < 1 && System.Numerics.Vector2.Distance(d.Middle, v.Pos) > 30) Put(d);
+            var to = Shown(v.Route[^1]); d.Go(Driving.Lane(Shown(v.Pos), to), to, Driving.Facing(to), Obstacles(sim, v), cut: t.Moving, aside: true);
+            (t.Job, t.Flight, t.To, t.Length) = (v.Job, v.Flight, v.Route[^1], MathF.Max(left, 0.1f));
+        }
+        t.Moving = v.Route.Count > 0;
+        float done = !t.Moving ? 1 : 1 - MathF.Max(0, left - alpha * Tuning.VehicleSpeed * Tuning.Tick) / t.Length;
+        d.Advance(dt, done, v.Job == Job.Push && v.Working ? 3 : 1, t.Room);
+        return d;
     }
 
     void DrawVehicles(Simulation sim, float alpha, float dt)
     {
-        if (glides.Count > sim.Vehicles.Count) foreach (var gone in new List<Vehicle>(glides.Keys)) if (!sim.Vehicles.Contains(gone)) glides.Remove(gone);
+        if (trips.Count > sim.Vehicles.Count + sim.FireTrucks.Count) foreach (var gone in new List<object>(trips.Keys)) if (!(gone is Vehicle v ? sim.Vehicles.Contains(v) : sim.FireTrucks.Contains((FireTruck)gone))) trips.Remove(gone);
+        driving.Clear(); foreach (var t in trips.Values) driving.Add(t.Driver);
+        Driver.Rooms(driving, rooms, nearby); int next = 0; foreach (var t in trips.Values) t.Room = rooms[next++];
         foreach (var v in sim.Vehicles)
         {
             var m = v.Kind switch { VehicleKind.FuelTruck => "fuel_truck", VehicleKind.BagCart => "bag_cart", _ => "tug" };
@@ -275,12 +296,11 @@ public partial class WorldView : Node3D
             {   // the tug stays on the nose while it pushes
                 var ahead = new System.Numerics.Vector2(MathF.Cos(pushed.Heading), MathF.Sin(pushed.Heading));
                 var nose = planes.TryGetValue(pushed, out var view) ? new System.Numerics.Vector2(view.Position.X, view.Position.Z) : pushed.Pos;
-                pos = nose + ahead * (PlaneView.NoseAhead(pushed) + 1.6f); face = -ahead; v.Pos = pos; v.Face = face; glides.Remove(v);
+                pos = nose + ahead * (PlaneView.NoseAhead(pushed) + 1.6f); face = -ahead; v.Pos = pos; v.Face = face; trips.Remove(v);
             }
             else
             {
-                float wheels = v.Kind switch { VehicleKind.FuelTruck => 4.8f, VehicleKind.BagCart => 3.4f, _ => 2.9f };
-                var g = Drive(sim, v, wheels, alpha, dt); var m2 = g.Middle(wheels); var f2 = g.Face; pos = new(m2.X, m2.Y); face = new(f2.X, f2.Y);
+                var d = Drive(sim, v, alpha, dt); pos = d.Middle; face = d.Now.Face;
             }
             traffic.Add(m, new(pos.X, 0.03f, pos.Y), new(face.X, face.Y));
             for (int i = 0; i < Math.Min(8, (v.Bags + 5) / 6); i++)

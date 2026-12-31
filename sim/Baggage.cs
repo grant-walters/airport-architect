@@ -187,10 +187,11 @@ public sealed partial class Simulation
     void StepVehicles()
     {
         if (Ticks % 5 == 0) Dispatch();
+        traffic.Gather(Vehicles);
         for (int n = Vehicles.Count - 1; n >= 0; n--)
         {
             var v = Vehicles[n];
-            if (v.Route.Count > 0) { DriveOn(v); if (v.Route.Count > 0) continue; }
+            if (v.Route.Count > 0) { DriveOn(n); traffic.Moved(n, v.Pos); if (v.Route.Count > 0) continue; }
             if (v.Job == Job.None) continue;
             if (!v.Working) { v.Working = true; StartWork(v); }
             else if (v.Job is Job.Fuel or Job.UnloadPlane or Job.LoadPlane && OnFire(v.Flight!)) continue;
@@ -199,19 +200,16 @@ public sealed partial class Simulation
         if (Ticks % 50 == 0) SyncVehicles();
     }
 
-    void DriveOn(Vehicle v)
+    readonly Traffic traffic = new();
+
+    void DriveOn(int n)
     {
+        var v = Vehicles[n];
         var d = v.Route[0] - v.Pos;
         float left = d.Length(), step = Tuning.VehicleSpeed * Tuning.Tick;
         if (left <= step) { v.Pos = v.Route[0]; v.Route.RemoveAt(0); return; }
         d /= left;
-        foreach (var o in Vehicles)
-        {   // keep a gap behind whoever is driving ahead in the same direction
-            if (o == v || o.Route.Count == 0 || Vector2.Dot(o.Face, d) < 0.7f) continue;
-            var gap = o.Pos - v.Pos;
-            float ahead = Vector2.Dot(gap, d), side = MathF.Abs(gap.X * d.Y - gap.Y * d.X);
-            if (ahead > 0.1f && ahead < 6.5f && side < 1.2f) { step *= ahead < 5f ? 0 : 0.5f; break; }
-        }
+        step *= traffic.Pace(Vehicles, n, d);      // keep a gap behind whoever is driving ahead in the same direction
         v.Pos += d * step;
         v.Face = Vector2.Normalize(v.Face * 0.7f + d * 0.3f + new Vector2(1e-4f, 0));
     }
