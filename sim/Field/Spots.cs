@@ -29,12 +29,9 @@ public sealed partial class Aerodrome
         return from < Now + 60 && Stranded(s) ? "Someone is still parked there." : null;
     }
     /// <summary>Switches a booked visitor to another parking spot.</summary>
-    public string? Park(Trip t, Thing s) { if (t.Spot == s.Id) return null; if (CantPark(t, s) is { } no) return no; t.Spot = s.Id; Measure(t); return null; }
-    /// <summary>What can go wrong on the spot this visitor would have, or null.</summary>
-    public string? TightAt(Trip t, Thing s)
-    {
-        int had = t.Spot; t.Spot = s.Id; var said = Tight(t); t.Spot = had; return said;
-    }
+    public string? Park(Trip t, Thing s) { if (t.Spot == s.Id) return null; if (CantPark(t, s) is { } no) return no; t.Spot = t.Chosen = s.Id; Measure(t); return null; }
+    /// <summary>What can go wrong on this spot, or null.</summary>
+    public string? TightAt(Trip t, Thing s) => Tight(t, t.Moves[0].At, t.Moves[^1].At, s);
 
     /// <summary>Gives everyone who was promised this spot another one, if there is one.</summary>
     void Rehome(int spot)

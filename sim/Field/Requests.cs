@@ -34,6 +34,8 @@ public sealed partial class Trip
     public double Asked, Deadline;
     /// <summary>The tie-down a visitor will use, or the pilot's own place.</summary>
     public int Spot;
+    /// <summary>The spot the player picked by hand, or 0. It is kept when the time changes, also if it is tight.</summary>
+    public int Chosen;
     /// <summary>How many days in a row they'd like the same times.</summary>
     public int Days = 1;
     public bool WantsFuel, MovingIn; public Care Care;
@@ -130,12 +132,15 @@ public sealed partial class Aerodrome
         if (Ticks % 50 == 0) BreakSilence();
         foreach (var t in Asking.ToList())
         {
-            if (Clerk && (t.Jet ? AutoJets : t.Visitor ? AutoVisitors : AutoLocals) && Clashes(t).Count == 0) { Approve(t); continue; }
+            if (Desk(t)) continue;
             if (Now < t.Deadline) continue;
             End(t); Today.Ignored++; Please(t, FieldTuning.Ignored);
             Tell($"{t.Name} never got an answer and gave up.", -1);
         }
     }
+
+    /// <summary>The front desk takes a request that clashes with nothing, if it may.</summary>
+    bool Desk(Trip t) { if (!Clerk || !(t.Jet ? AutoJets : t.Visitor ? AutoVisitors : AutoLocals) || Clashes(t).Count > 0) return false; Approve(t); return true; }
 
     /// <summary>After a long quiet spell in daylight, someone at the field decides to go up, or someone nearby drops in. Never a request that couldn't be met.</summary>
     void BreakSilence()
@@ -213,7 +218,7 @@ public sealed partial class Aerodrome
         && !Trips.Exists(o => o != t && o.Spot == s.Id && Needs(o, from, to, tight)) && !(from < Now + 60 && Stranded(s)));
     }
     /// <summary>Of the places that are free if everyone is on time, the smallest that fits, and then the one that has been free for longest.</summary>
-    Thing? RiskySpot(Trip t, double from, double to) => FreeSpots(t, from, to, true).MinBy(s => (!Keeps(t, s), s.Kind, Trips.Where(o => o != t && o.Spot == s.Id && o.State == TripState.Booked && o.Moves[0].At < from).Select(GoneBy).DefaultIfEmpty(0).Max()));
+    Thing? RiskySpot(Trip t, double from, double to) => FreeSpots(t, from, to, true).MinBy(s => (!(Keeps(t, s) && t.Chosen == s.Id), s.Kind, Trips.Where(o => o != t && o.Spot == s.Id && o.State == TripState.Booked && o.Moves[0].At < from).Select(GoneBy).DefaultIfEmpty(0).Max()));
     /// <summary>Someone stands there who has no flight booked, so nobody knows when they leave.</summary>
     bool Stranded(Thing s) => Crafts.Exists(c => c.At == s.Id && Trips.Find(o => o.Id == c.Trip) is not { State: TripState.Booked });
     /// <summary>A free tie-down for a visitor between two times, or null.</summary>
@@ -221,23 +226,30 @@ public sealed partial class Aerodrome
     /// <summary>A visitor who is booked stays on the spot they have as long as it fits, because the player may have chosen it.</summary>
     static bool Keeps(Trip t, Thing s) => t.State == TripState.Booked && t.Spot == s.Id;
     /// <summary>The same, but if there is no safe one, one that is only free if everyone is on time.</summary>
-    Thing? AnySpot(Trip t, double from, double to) => FreeSpot(t, from, to) ?? RiskySpot(t, from, to) ?? Unfinished(t, from, to)?.Thing;
+    Thing? AnySpot(Trip t, double from, double to) => Picked(t, from, to) ?? FreeSpot(t, from, to) ?? RiskySpot(t, from, to) ?? Unfinished(t, from, to)?.Thing;
+    /// <summary>The spot the player picked for this booking, if it can still be had between these times.</summary>
+    Thing? Picked(Trip t, double from, double to) => t.Chosen == 0 || t.Chosen != t.Spot || t.State != TripState.Booked ? null
+        : FreeSpots(t, from, to, true).FirstOrDefault(s => s.Id == t.Chosen) ?? Jobs.Find(j => j.Kind == JobKind.Build && j.Thing!.Id == t.Chosen && WillReach(j.Thing) && !Trips.Exists(o => o != t && o.Spot == t.Chosen && Needs(o, from, to, true)))?.Thing;
 
     /// <summary>What can go wrong with parking at these times if somebody is late, or null if there is time to spare. It is allowed: the later plane waits in the air.</summary>
-    public string? Tight(Trip t, double first, double second)
+    /// <param name="on">The spot to judge. Left out, it is the one this visitor has or would get.</param>
+    public string? Tight(Trip t, double first, double second, Thing? on = null)
     {
         if (!t.Visitor || t.Next is not { } next || next.Started) return null; double to = second + Unsure(t); bool here = t.Moves[0].Done;
-        if (!here && FreeSpot(t, first, to) is null && RiskySpot(t, first, to) is null && Unfinished(t, first, to) is { } job)
-            return $"The {ParkingFor(t.Type)} is still being built, ready {When(ReadyAt(job))} at the earliest. If it isn't, {t.Name} circles and you lose goodwill.";
-        var spot = here ? Ground.Find(t.Spot) : FreeSpot(t, first, to) is null ? RiskySpot(t, first, to) : null; if (spot is null) return null;
+        if (!here && t.State == TripState.Booked) on ??= first == t.Moves[0].At && second == t.Moves[^1].At ? Spot(t.Spot) : AnySpot(t, first, to);
+        if (!here && on is null) on = AnySpot(t, first, to); var spot = here ? Ground.Find(t.Spot) : on; if (spot is null) return null;
+        bool spare = !here && FreeSpot(t, first, to, spot.Id) is not null;      // then nobody has to circle: the plane that comes later takes the other one
+        if (Jobs.Find(j => j.Kind == JobKind.Build && j.Thing == spot) is { } job)
+            return $"The {ParkingFor(t.Type)} is still being built, ready {When(ReadyAt(job))} at the earliest. If it isn't, {t.Name} {(spare ? "takes another one" : "circles and you lose goodwill")}.";
         string kind = ParkingFor(t.Type);
         if (!here && Trips.Where(o => o != t && o.Spot == spot.Id && Needs(o, first, to, false) && About(o) <= first).MaxBy(GoneBy) is { } before)
-            return StillThere(before, first) is > 0 and var odds ? $"Risky: {Odds(odds)} chance the {kind} is still taken. {before.Name} should leave about {When(About(before)).Replace("at ", "")}. If not, {t.Name} circles."
-                : $"Tight: {before.Name} leaves the {kind} {When(before.Moves[^1].At)}. If they're late, {t.Name} circles until it's free.";
+            return StillThere(before, first) is > 0 and var odds ? $"Risky: {Odds(odds)} chance the {kind} is still taken. {before.Name} should leave about {When(About(before)).Replace("at ", "")}. If not, {t.Name} {(spare ? "takes another one" : "circles")}."
+                : $"Tight: {before.Name} leaves the {kind} {When(before.Moves[^1].At)}. If they're late, {t.Name} {(spare ? "takes another one" : "circles until it's free")}.";
         if (Trips.Where(o => o != t && o.Spot == spot.Id && !o.Moves[0].Done && o.Moves[0].At >= second && Needs(o, first, to, false) && (!here || FreeSpot(o, o.Moves[0].At, GoneBy(o), spot.Id) is null)).MinBy(o => o.Moves[0].At) is { } after)
-            return StillThere(t, second, after.Moves[0].At) is > 0 and var odds2 ? $"Risky: {Odds(odds2)} chance {t.Name} is still on the {kind} when {after.Name} lands {When(after.Moves[0].At)}. If so, {after.Name} circles."
-                : $"Tight: {after.Name} lands {When(after.Moves[0].At)} for the same {kind}. If {t.Name} leaves late, they circle until it's free.";
+            return StillThere(t, second, after.Moves[0].At) is > 0 and var odds2 ? $"Risky: {Odds(odds2)} chance {t.Name} is still on the {kind} when {after.Name} lands {When(after.Moves[0].At)}. If so, {after.Name} {(Other(after) ? "takes another one" : "circles")}."
+                : $"Tight: {after.Name} lands {When(after.Moves[0].At)} for the same {kind}. If {t.Name} leaves late, they {(Other(after) ? "take another one" : "circle until it's free")}.";
         return null;
+        bool Other(Trip o) => FreeSpot(o, o.Moves[0].At, GoneBy(o), spot.Id) is not null;
     }
     public string? Tight(Trip t) => Tight(t, t.Moves[0].At, t.Moves[^1].At);
 

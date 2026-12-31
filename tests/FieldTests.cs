@@ -543,4 +543,14 @@ public class FieldTests
         Assert.Contains("Leased", a.CantPark(v, a.Ground.Things.First(x => x.Kind == ThingKind.TieDown && x.Pilot != 0))); Assert.NotNull(a.CantPark(v, a.Ground.Things.First(x => x.Kind == ThingKind.Pump)));
         while (!v.Moves[0].Done) a.Step(); Assert.Contains("parked", a.CantPark(v, other)); Assert.Equal(to.Id, a.Crafts.Find(c => c.Trip == v.Id)!.Dest is > 0 and var d ? d : v.Spot);
     }
+
+    [Fact]
+    public void A_tight_spot_picked_by_hand_is_warned_about_and_kept()
+    {
+        var a = New(); var spots = a.Ground.Things.Where(x => x.Kind == ThingKind.TieDown && x.Pilot == 0).ToList(); var t = Easy(Visit(a, 600, 700)); Assert.Null(a.Approve(t)); var mine = a.Ground.Find(t.Spot)!;
+        var u = Easy(Visit(a, 705, 800)); Assert.Null(a.Approve(u)); Assert.NotEqual(mine.Id, u.Spot); Assert.Null(a.Tight(u)); Assert.Contains(t.Name, a.TightAt(u, mine)); Assert.Contains("another", a.TightAt(u, mine));
+        Assert.Null(a.Park(u, mine)); Assert.Contains(t.Name, a.Tight(u)); Assert.True(a.Propose(u, 710, 800).Item1); Assert.Equal(mine.Id, u.Spot); Assert.Contains(t.Name, a.Tight(u));      // a new time keeps it
+        Assert.True(a.Propose(u, 660, 760).Item1); Assert.NotEqual(mine.Id, u.Spot); Assert.Null(a.Tight(u));      // unless it no longer fits
+        a.Money = 5000; Assert.Null(a.OrderThing(ThingKind.TieDown, 55, 16, 0)); var site = a.Jobs[^1].Thing!; if (a.CantPark(u, site) is null) { Assert.Contains("being built", a.TightAt(u, site)); Assert.Null(a.Park(u, site)); Assert.Contains("being built", a.Tight(u)); }
+    }
 }
