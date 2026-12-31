@@ -84,6 +84,10 @@ The first campaign stage is its own simulation, in `sim/Field/`. It runs without
 | `FieldModels.cs` | Hands out one model at a time, for previews and pictures |
 | `Scatter.cs` | Trees, grass and other things that never move, in squares so that what is far away or out of view costs little |
 | `PlanView.cs` | What is only planned: the grid, previews made from the real models, blueprints of ordered work, outlines |
+| `Stretch.cs` | The area being dragged out, in both games: edges on springs, its lengths, and what letting go looks like |
+| `Ui.cs` | The shared look: colors, typeface, frosted panels, buttons, and how panels come and go |
+| `Sounds.cs` | Building and button sounds, made from sine waves when the game starts, so there are no sound files |
+| `DemoHand.cs` | A visible mouse for filming: `--demo` with Godot's `--write-movie` |
 | `Pictures.cs` | Icons, and the pictures on the build menu, taken from the real models when the menu opens |
 | `GameScreen.cs` | Runs the day, building tools, undo |
 | `WorldView.cs` | Ground, building, vehicles, bags |

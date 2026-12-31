@@ -5,7 +5,8 @@ uniform float cell = 9.0;
 uniform vec2 origin;
 uniform vec2 focus;
 uniform float reach = 120.0;
-uniform vec4 tint : source_color = vec4(1.0, 1.0, 1.0, 0.22);
+uniform float shown = 1.0;
+uniform vec4 tint : source_color = vec4(1.0, 1.0, 1.0, 0.16);
 varying vec3 at;
 void vertex() { at = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 float line(vec2 p, float wide) {
@@ -17,5 +18,5 @@ void fragment() {
 	vec2 p = (at.xz - origin) / cell;
 	float near = 1.0 - smoothstep(reach * 0.25, reach, distance(at.xz, focus));
 	ALBEDO = tint.rgb;
-	ALPHA = max(line(p, 0.006), line(p / 5.0, 0.003) * 1.5) * tint.a * (0.25 + 0.75 * near);
+	ALPHA = max(line(p, 0.006), line(p / 5.0, 0.003) * 1.5) * tint.a * (0.18 + 0.82 * near) * shown * (1.0 - smoothstep(700.0 * shown, 700.0 * shown + 60.0, distance(at.xz, focus)));
 }

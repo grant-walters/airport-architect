@@ -12,7 +12,7 @@ public partial class Hud : CanvasLayer
     readonly GameScreen g;
     Control root = null!;
     Label clock = null!, stats = null!, message = null!, pay = null!, hint = null!;
-    PanelContainer hintBox = null!, bottom = null!;
+    PanelContainer hintBox = null!, messageBox = null!, shelf = null!; VBoxContainer bottom = null!;
     ScrollContainer leftScroll = null!, rightScroll = null!;
     Button go = null!, pause = null!, undo = null!, redo = null!;
     readonly List<(Button b, (float speed, bool quietOnly) s)> speeds = [];
@@ -38,12 +38,12 @@ public partial class Hud : CanvasLayer
 
         // Top bar
         var top = Panel(Control.LayoutPreset.TopWide, 8, 8, -8, 0); var bar = new HBoxContainer(); bar.AddThemeConstantOverride("separation", 8); top.AddChild(bar);
-        clock = Ui.Text("", 24, Ui.Gold); clock.CustomMinimumSize = new(g.Career is null ? 110 : 160, 0); bar.AddChild(clock);
+        clock = Ui.Text("", 24, Ui.Head); clock.CustomMinimumSize = new(g.Career is null ? 110 : 160, 0); bar.AddChild(clock);
         go = Ui.Button("Start the day", () => { if (g.Sim is null) g.StartDay(); else g.EndDay(); }); go.Visible = g.Career is null; bar.AddChild(go);
         pause = Ui.Button("Pause", () => g.Paused = !g.Paused, true); pause.TooltipText = "Space"; bar.AddChild(pause);
         foreach (var s in GameScreen.Speeds)
         {
-            var b = Ui.Button($"{s.speed}×", () => g.SetSpeed(s.speed), true); b.TooltipText = $"Key {speeds.Count + 1}" + (s.quietOnly ? ". For quiet hours. It slows down by itself when something happens" : ""); bar.AddChild(b); speeds.Add((b, s));
+            var b = Ui.Button($"{s.speed}×", () => g.SetSpeed(s.speed), true); b.TooltipText = $"Key {speeds.Count + 1}" + (s.quietOnly ? ". For quiet hours. It slows down by itself when something happens" : ""); b.Slim(); bar.AddChild(b); speeds.Add((b, s));
         }
         bar.AddChild(new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill });
         var strip = Panel(Control.LayoutPreset.CenterTop, 0, 62, 0, 0); strip.GrowHorizontal = Control.GrowDirection.Both; stats = Ui.Text("", 16, Ui.White); var line = new HBoxContainer(); line.AddThemeConstantOverride("separation", 10); strip.AddChild(line); pay = Ui.Text("", 16, Ui.Good); line.AddChild(pay); line.AddChild(stats);
@@ -51,23 +51,24 @@ public partial class Hud : CanvasLayer
         foreach (var (name, tip) in new[] { ("Normal view", ""), ("Secure areas", "Blue is public, green is past security, red is a gap between them"), ("Crowding", "Crowds and noise lower mood, and walls stop them"), ("Cleanliness", "Brown is dirty"), ("Sign cover", "Green: people can see a sign. Orange: they walk slower") })
         { view.AddItem(name); view.SetItemTooltip(view.ItemCount - 1, tip); }
         view.ItemSelected += n => g.World.Mode = (Overlay)(int)n; bar.AddChild(view);
-        bar.AddChild(Ui.Button("Flights", () => Toggle(Window.Flights)));
-        if (g.Career is not null) { bar.AddChild(Ui.Button("Offers", () => Toggle(Window.Offers))); bar.AddChild(Ui.Button("Grants", () => Toggle(Window.Grants))); bar.AddChild(Ui.Button("Money", () => Toggle(Window.Money))); bar.AddChild(Ui.Button("Airport", () => Toggle(Window.Airport))); }
-         bar.AddChild(Ui.Button("Results", () => Toggle(Window.Review))); bar.AddChild(Ui.Button("Help", () => Toggle(Window.Help))); bar.AddChild(Ui.Button("Menu", ToggleMenu));
+        bar.AddChild(Ui.Button("Flights", () => Toggle(Window.Flights)).Slim());
+        if (g.Career is not null) { bar.AddChild(Ui.Button("Offers", () => Toggle(Window.Offers)).Slim()); bar.AddChild(Ui.Button("Grants", () => Toggle(Window.Grants)).Slim()); bar.AddChild(Ui.Button("Money", () => Toggle(Window.Money)).Slim()); bar.AddChild(Ui.Button("Airport", () => Toggle(Window.Airport)).Slim()); }
+         bar.AddChild(Ui.Button("Results", () => Toggle(Window.Review)).Slim()); bar.AddChild(Ui.Button("Help", () => Toggle(Window.Help)).Slim()); bar.AddChild(Ui.Button("Menu", ToggleMenu).Slim());
 
         // Build bar: categories below, what is in the open one above
-        bottom = Panel(Control.LayoutPreset.BottomWide, 8, 0, -8, -8); bottom.GrowVertical = Control.GrowDirection.Begin;
-        var stack = new VBoxContainer(); stack.AddThemeConstantOverride("separation", 7); bottom.AddChild(stack);
-        items = new HFlowContainer(); items.AddThemeConstantOverride("h_separation", 5); items.AddThemeConstantOverride("v_separation", 5); stack.AddChild(items);
-        var row = new HBoxContainer(); row.AddThemeConstantOverride("separation", 5); stack.AddChild(row);
-        void Always(string name, string tip, Tool t) { var b = Ui.Button(name, () => g.PickTool(t), true); b.TooltipText = tip; row.AddChild(b); tools.Add((b, t, default)); }
+        bottom = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore }; bottom.AddThemeConstantOverride("separation", 8); root.AddChild(bottom); bottom.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.CenterBottom); bottom.OffsetTop = bottom.OffsetBottom = -12; bottom.GrowHorizontal = Control.GrowDirection.Both; bottom.GrowVertical = Control.GrowDirection.Begin;
+        shelf = Ui.Glass(new PanelContainer { Visible = false, SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter }); bottom.AddChild(shelf); items = new HFlowContainer { CustomMinimumSize = new(1040, 0), Alignment = FlowContainer.AlignmentMode.Center }; items.AddThemeConstantOverride("h_separation", 6); items.AddThemeConstantOverride("v_separation", 6); shelf.AddChild(items);
+        var dock = Ui.Glass(new PanelContainer { SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter }); bottom.AddChild(dock); var row = new HBoxContainer(); row.AddThemeConstantOverride("separation", 5); dock.AddChild(row);
+        var sizes = new SizeTags(g.Hand, () => g.Camera.Cam); sizes.SetAnchorsPreset(Control.LayoutPreset.FullRect); root.AddChild(sizes); root.MoveChild(sizes, 0);
+        static SoftButton Dock(string s, Action go) { var b = Ui.Button(s, go, true); b.Rest = new(1, 1, 1, 0); b.CustomMinimumSize = new(0, 38); return b; }
+        void Always(string name, string tip, Tool t) { var b = Dock(name, () => g.PickTool(t)); b.TooltipText = tip; row.AddChild(b); tools.Add((b, t, default)); }
         Always("Select", "Click a plane, vehicle, person or object to see what it is doing", Tool.Select);
         Always("Move", "Pick up something you have built and put it elsewhere, for free. Key M", Tool.Move);
         Always("Remove", "Click or drag. Key X. You get the full price back", Tool.Bulldoze);
         row.AddChild(new VSeparator());
         foreach (string name in new[] { "Building", "Passengers", "Gates and bags", "Airfield", "Vehicles", "Staff", "Ready-made" })
-        { string n = name; var b = Ui.Button(n, () => OpenCategory(category == n ? "" : n), true); row.AddChild(b); categories.Add((b, n)); }
-        row.AddChild(new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill });
+        { string n = name; var b = Dock(n, () => OpenCategory(category == n ? "" : n)); row.AddChild(b); categories.Add((b, n)); }
+        row.AddChild(new VSeparator());
         undo = Ui.Button("Undo", g.Undo); undo.TooltipText = "Ctrl+Z"; redo = Ui.Button("Redo", g.Redo); redo.TooltipText = "Ctrl+Y"; row.AddChild(undo); row.AddChild(redo);
         always = tools.Count; OpenCategory("Building");
 
@@ -75,7 +76,7 @@ public partial class Hud : CanvasLayer
         rightBox = Panel(Control.LayoutPreset.TopRight, 0, 66, -8, 0); rightBox.GrowHorizontal = Control.GrowDirection.Begin; rightScroll = Side(rightBox, right = new VBoxContainer { CustomMinimumSize = new(370, 0) });
         hintBox = new PanelContainer { MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false }; hint = Ui.Text("", 16); hintBox.AddChild(hint); root.AddChild(hintBox);
         windowBox = Panel(Control.LayoutPreset.Center, 0, 0, 0, 0); windowBox.GrowHorizontal = Control.GrowDirection.Both; windowBox.GrowVertical = Control.GrowDirection.Both; window = new VBoxContainer { CustomMinimumSize = new(640, 0) }; window.AddThemeConstantOverride("separation", 7); windowBox.AddChild(window); windowBox.Visible = false;
-        message = Ui.Text("", 18, Ui.Gold); message.SetAnchorsPreset(Control.LayoutPreset.CenterTop); message.Position = new(0, 106); message.GrowHorizontal = Control.GrowDirection.Both; message.LabelSettings.OutlineSize = 6; message.LabelSettings.OutlineColor = new("0b1218"); root.AddChild(message);
+        message = Ui.Text("", 16); messageBox = Panel(Control.LayoutPreset.CenterTop, 0, 112, 0, 0); messageBox.GrowHorizontal = Control.GrowDirection.Both; messageBox.MouseFilter = Control.MouseFilterEnum.Ignore; messageBox.AddChild(message); messageBox.Visible = false;
         if (Main.Args.Count == 0 && g.Career is null && !Saves.Exists) Toggle(Window.Help);
     }
 
@@ -87,7 +88,7 @@ public partial class Hud : CanvasLayer
     /// <summary>A side panel is as tall as what's in it, but never reaches the build menu. Longer lists scroll.</summary>
     void Fit(PanelContainer box, ScrollContainer scroll, VBoxContainer inside)
     {
-        float room = root.Size.Y - 66 - bottom.Size.Y - 34, want = inside.GetCombinedMinimumSize().Y, h = MathF.Max(40, MathF.Min(room, want));
+        float room = root.Size.Y - 66 - bottom.Size.Y - 42, want = inside.GetCombinedMinimumSize().Y, h = MathF.Max(40, MathF.Min(room, want));
         float w = inside.CustomMinimumSize.X + (want > room ? 12 : 0);
         if (scroll.CustomMinimumSize != new Vector2(w, h)) { scroll.CustomMinimumSize = new(w, h); box.ResetSize(); }
     }
@@ -96,9 +97,9 @@ public partial class Hud : CanvasLayer
 
     public void OpenCategory(string name)
     {
-        category = name; Ui.Clear(items); tools.RemoveRange(always, tools.Count - always); counts.Clear();
-        items.Visible = name.Length > 0; Callable.From(() => { bottom.OffsetTop = bottom.OffsetBottom = -8; bottom.OffsetLeft = 8; bottom.OffsetRight = -8; }).CallDeferred(); if (name.Length == 0) return;
-        void Pick(string label, string price, string tip, Tool t, Kind k = default) { var b = Ui.Button($"{label}  {price}", () => g.PickTool(t, k), true); b.TooltipText = tip; items.AddChild(b); tools.Add((b, t, k)); }
+        category = name; Ui.Reveal(shelf, name.Length > 0, new(0, 26), 0.24f); tools.RemoveRange(always, tools.Count - always); counts.Clear();
+        if (name.Length == 0) return; Ui.Clear(items); Callable.From(() => { items.CustomMinimumSize = new(MathF.Min(1040, items.GetChildren().OfType<Control>().Sum(c => c.GetCombinedMinimumSize().X + 6)), 0); shelf.ResetSize(); bottom.ResetSize(); }).CallDeferred();
+        void Pick(string label, string price, string tip, Tool t, Kind k = default) { var b = Ui.Button($"{label}  {price}", () => g.PickTool(t, k), true); b.TooltipText = tip; items.AddChild(b); tools.Add((b, t, k)); b.CustomMinimumSize = new(0, 36); b.Lift = 2; b.Appear(0.02f * items.GetChildCount()); }
         void Things(params Kind[] kinds)
         {
             foreach (var k in kinds) { var d = new PlacedObject { Kind = k }.Def; Pick(d.Name, $"${d.Cost:N0}", d.Help + (d.WagePerHour > 0 ? $"\nStaff cost ${d.WagePerHour:N0} an hour." : "") + "\nR turns it", Tool.Object, k); }
@@ -170,7 +171,7 @@ public partial class Hud : CanvasLayer
 
     PanelContainer Panel(Control.LayoutPreset p, float l, float t, float r, float b)
     {
-        var c = new PanelContainer(); root.AddChild(c); c.SetAnchorsPreset(p);
+        var c = Ui.Glass(new PanelContainer()); root.AddChild(c); c.SetAnchorsPreset(p);
         c.OffsetLeft = l; c.OffsetTop = t; c.OffsetRight = r; c.OffsetBottom = b;
         return c;
     }
@@ -188,13 +189,13 @@ public partial class Hud : CanvasLayer
         foreach (var (b, t, k) in tools) b.SetPressedNoSignal(g.Tool == t && (t != Tool.Object || g.Kind == k));
         if (view.Selected != (int)g.World.Mode) view.Selected = (int)g.World.Mode;
         undo.Disabled = !g.CanUndo; redo.Disabled = !g.CanRedo;
-        message.Text = Time.GetTicksMsec() / 1000.0 < g.MessageUntil ? g.Message : g.Work.WaitingForRunway ? "Building waits until no plane is moving" : g.Work.Any ? "Planned. It gets built when you unpause" : "";
+        string say = Time.GetTicksMsec() / 1000.0 < g.MessageUntil ? g.Message : g.Work.WaitingForRunway ? "Building waits until no plane is moving" : g.Work.Any ? "Planned. It gets built when you unpause" : ""; if (say.Length > 0 && message.Text != say) { message.Text = say; messageBox.ResetSize(); } Ui.Reveal(messageBox, say.Length > 0, new(0, -14));
         pay.Text = Time.GetTicksMsec() / 1000.0 < g.PayUntil ? g.Pay : "";
         hintBox.Visible = g.Hint.Length > 0 && open == Window.None;
         if (hintBox.Visible)
         {
             if (hint.Text != g.Hint) { hint.Text = g.Hint; hintBox.ResetSize(); }
-            hint.LabelSettings.FontColor = g.HintBad ? Ui.Bad : Ui.Good;
+            hint.LabelSettings.FontColor = g.HintSoft ? Ui.White : g.HintBad ? Ui.Bad : Ui.Good;
             var at = root.GetLocalMousePosition() + new Vector2(22, 18); hintBox.Position = new(MathF.Min(at.X, root.Size.X - hintBox.Size.X - 8), at.Y);
         }
         Fit(leftBox, leftScroll, left); Fit(rightBox, rightScroll, right);
@@ -264,10 +265,10 @@ public partial class Hud : CanvasLayer
         if (g.Work.Any)
         {   // what the plan would leave broken, before it is built
             var bad = g.Issues.Where(i => i.Blocks && !sim.Broken.Exists(b => b.Text == i.Text)).ToList();
-            if (bad.Count > 0) rows.Add(new("Once your plan is built", Ui.Gold, null, 18));
+            if (bad.Count > 0) rows.Add(new("Once your plan is built", Ui.Head, null, 18));
             foreach (var i in bad.Take(5)) rows.Add(new(i.Text, Ui.White, Fly(i.At)));
         }
-        rows.Add(new("Flights", Ui.Gold, null, 18));
+        rows.Add(new("Flights", Ui.Head, null, 18));
         var today = sim.Flights.Where(f => !f.Dropped && (f.Phase != FlightPhase.Gone || f.TookOffAt > sim.Time - 60)).OrderBy(f => f.Phase == FlightPhase.Expected ? f.Plan.Arrives : 0).ThenBy(f => f.Plan.Departs).ToList();
         if (today.Count == 0) rows.Add(new(g.Career is null ? "All gone." : g.Career.Contracts.Count == 0 ? "None yet. Look in Offers." : "No more today.", Ui.Soft));
         foreach (var f in today)
@@ -287,16 +288,16 @@ public partial class Hud : CanvasLayer
         if (g.Sim is { } sim && g.SelectedFlight >= 0)
         {
             var f = sim.Flights[g.SelectedFlight];
-            rows.Add(new($"{f.Plan.Code} to {f.Plan.City}", Ui.Gold, null, 20));
+            rows.Add(new($"{f.Plan.Code} to {f.Plan.City}", Ui.Head, null, 20));
             rows.Add(new($"{f.Plan.Owner.Name}, {f.Plan.Type.Name}, {f.Plan.Seats} seats. {sim.Status(f)}.", Ui.Soft));
             foreach (var (name, p, detail) in sim.Checklist(f)) rows.Add(new($"{name}: {detail}", p >= 1 ? Ui.Good : Ui.White, null, 15, Mathf.Clamp(p, 0, 1)));
             bool late = f.PushedAt < 0 ? sim.Minute > f.Plan.Departs : !f.OnTime;
-            rows.Add(new(late ? "Why is it late?" : "How is it going?", Ui.Gold, null, 18));
+            rows.Add(new(late ? "Why is it late?" : "How is it going?", Ui.Head, null, 18));
             int n = 0;
             foreach (var link in sim.Why(f)) rows.Add(new((n++ == 0 || !late ? "" : "because: ") + link.Text, n == 1 ? Ui.White : Ui.Soft, Fly(link.At, link.FlightIndex == f.Index ? -1 : link.FlightIndex, link.ObjectId)));
             if (f.PushedAt < 0 && f.Expected > 0)
             {
-                rows.Add(new("Where its passengers are", Ui.Gold, null, 18));
+                rows.Add(new("Where its passengers are", Ui.Head, null, 18));
                 foreach (var (label, count, at, id) in sim.Whereabouts(f).Take(6)) rows.Add(new($"{count} {label}", Ui.Soft, Fly(at)));
             }
             return rows;
@@ -304,14 +305,14 @@ public partial class Hud : CanvasLayer
         if (g.Sim is { } crowd && g.SelectedPerson >= 0 && crowd.Crowd.Mode[g.SelectedPerson] != Move.None)
         {
             var (who, about, flight) = crowd.DescribePerson(g.SelectedPerson);
-            rows.Add(new(who, Ui.Gold, null, 20));
+            rows.Add(new(who, Ui.Head, null, 20));
             foreach (string t in about) rows.Add(new(t, Ui.White));
             if (flight >= 0) rows.Add(new($"See {crowd.Flights[flight].Plan.Code}", Ui.Soft, Fly(null, flight)));
             return rows;
         }
         if (g.SelectedObject != 0 && g.Layout.Find(g.SelectedObject) is { } o)
         {
-            rows.Add(new(o.Def.Name, Ui.Gold, null, 20));
+            rows.Add(new(o.Def.Name, Ui.Head, null, 20));
             rows.Add(new(o.Def.Help, Ui.Soft));
             if (g.Sim is { } s && s.Layout.Find(o.Id) is { } live) foreach (var t in s.Describe(live)) rows.Add(new(t, Ui.White));
             if (o.Def.WagePerHour > 0) rows.Add(new($"${o.Def.WagePerHour * (o.Kind == Kind.SortRoom ? o.Workers : 1):N0} an hour" + (o.Open ? "" : ", closed"), Ui.Soft));
@@ -329,7 +330,7 @@ public partial class Hud : CanvasLayer
         }
         if (g.Career is { Mode: GameMode.Campaign } c)
         {
-            rows.Add(new("Objectives", Ui.Gold, null, 18));
+            rows.Add(new("Objectives", Ui.Head, null, 18));
             foreach (var gr in Grant.All.Where(x => c.ActiveGrants.Contains(x.Id)))
             {
                 float p = c.Progress(gr);
@@ -346,7 +347,7 @@ public partial class Hud : CanvasLayer
 
     // ---- Windows ----
 
-    public bool CloseWindows() { bool was = open != Window.None; open = Window.None; nowLine = null; if (windowBox is not null) windowBox.Visible = false; if (was) Refresh(true); return was; }
+    public bool CloseWindows() { bool was = open != Window.None; open = Window.None; nowLine = null; if (windowBox is not null) Ui.Reveal(windowBox, false, new(0, 10), 0.2f, 0, 0.98f); if (was) Refresh(true); return was; }
     public void ToggleMenu() => Toggle(Window.Menu);
     public void ShowFlights() { CloseWindows(); Toggle(Window.Flights); }
     public void ShowReview() { CloseWindows(); Toggle(Window.Review); }
@@ -361,14 +362,14 @@ public partial class Hud : CanvasLayer
             case Window.Grants: Grants(); break; case Window.Money: MoneyPage(); break; case Window.Airport: AirportPage(); break; case Window.Welcome: Welcome(); break;
             case Window.Flights: Flights(); break; case Window.Review: Results(); break; case Window.Menu: MenuPage(); break; case Window.Help: Help(); break; }
         window.AddChild(Ui.Button("Close", () => CloseWindows()));
-        windowBox.Visible = true; windowBox.ResetSize(); Callable.From(() => windowBox.ResetSize()).CallDeferred(); Refresh(true);
+        Ui.Reveal(windowBox, true, new(0, 14), 0.22f, 0, 0.97f); windowBox.ResetSize(); Callable.From(() => windowBox.ResetSize()).CallDeferred(); Refresh(true);
     }
 
     void Again(Window w) { open = Window.None; Toggle(w); }
 
     void Flights()
     {
-        window.AddChild(Ui.Text("Flight plan", 26, Ui.Gold));
+        window.AddChild(Ui.Text("Flight plan", 26, Ui.Head));
         window.AddChild(Ui.Text(g.Sim is null ? "Each plane needs its stand for an hour. Move flights apart to spread the rush, or drop ones you can't handle." : "The plan is fixed while the airport is running.", 15, Ui.Soft));
         var all = Planner.StandardDay(); bool edit = g.Sim is null;
         void Change(int number, Func<FlightPlan, FlightPlan?> f)
@@ -409,18 +410,18 @@ public partial class Hud : CanvasLayer
         if (g.Career is not null) { Report(); return; }
         if (g.Sim is null)
         {
-            window.AddChild(Ui.Text("Results", 26, Ui.Gold));
+            window.AddChild(Ui.Text("Results", 26, Ui.Head));
             var past = Saves.Results();
             window.AddChild(Ui.Text(past.Count == 0 ? "No finished days yet." : $"Best day {Ui.Money(past.Max())}. Last five: {string.Join(", ", past.TakeLast(5).Select(Ui.Money))}", 16, Ui.Soft));
             return;
         }
         var r = g.Sim.MakeReview(); var res = Saves.Results();
-        window.AddChild(Ui.Text(g.Sim.Finished ? $"Morning review: grade {r.Grade}" : "So far today", 26, Ui.Gold));
+        window.AddChild(Ui.Text(g.Sim.Finished ? $"Morning review: grade {r.Grade}" : "So far today", 26, Ui.Head));
         window.AddChild(Ui.Text($"{r.OnTime} of {r.Flights} flights on time.  {r.Boarded:N0} of {r.Passengers:N0} passengers flew.  {r.Missed} missed a flight.  Average mood {r.MoodAverage:F0} of 100.", 16));
         window.AddChild(Ui.Text($"Result {Ui.Money(r.Result)}", 22, r.Result >= 0 ? Ui.Good : Ui.Bad));
         window.AddChild(Ui.Text(MoneyLine(r), 15, Ui.Soft));
-        if (g.Sim.Finished && res.Count > 1) { float before = res.Take(res.Count - 1).Max(); window.AddChild(Ui.Text(r.Result > before ? $"New best, up {Ui.Money(r.Result - before)}." : $"Your best is {Ui.Money(before)}.", 17, Ui.Gold)); }
-        window.AddChild(Ui.Text("What went wrong, most expensive first", 18, Ui.Gold));
+        if (g.Sim.Finished && res.Count > 1) { float before = res.Take(res.Count - 1).Max(); window.AddChild(Ui.Text(r.Result > before ? $"New best, up {Ui.Money(r.Result - before)}." : $"Your best is {Ui.Money(before)}.", 17, Ui.Head)); }
+        window.AddChild(Ui.Text("What went wrong, most expensive first", 18, Ui.Head));
         if (r.Lines.Count == 0) window.AddChild(Ui.Text("Nothing worth mentioning.", 15, Ui.Good));
         foreach (var l in r.Lines.Take(8)) { var line = l; window.AddChild(Ui.LinkText($"{Ui.Money(l.Cost)}   {l.Text}", Ui.White, l.At is null ? null : () => { CloseWindows(); Fly(line.At, line.FlightIndex)?.Invoke(); }, 700)); }
         if (g.Sim.Finished) window.AddChild(Ui.Button("Change the airport and play the same morning again", g.EndDay));
@@ -430,7 +431,7 @@ public partial class Hud : CanvasLayer
 
     void MenuPage()
     {
-        window.AddChild(Ui.Text("Menu", 26, Ui.Gold));
+        window.AddChild(Ui.Text("Menu", 26, Ui.Head)); window.AddChild(Sounds.Switch());
         window.AddChild(Ui.Button("Save this airport", () => { g.Save(); g.Say("Saved."); CloseWindows(); }));
         window.AddChild(Ui.Button("Save and go to the title screen", () => { g.Save(); g.Main.ShowMenu(); }));
         window.AddChild(Ui.Button("Go to the title screen without saving", () => g.Main.ShowMenu()));
@@ -439,7 +440,7 @@ public partial class Hud : CanvasLayer
 
     void Help()
     {
-        window.AddChild(Ui.Text("Get every flight out on time", 26, Ui.Gold));
+        window.AddChild(Ui.Text("Get every flight out on time", 26, Ui.Head));
         foreach (var s in new[]
         {
             "A plane leaves when its passengers, its bags and the plane itself are all ready. When one runs late, click it and read why. Each reason is a link to the place.",
