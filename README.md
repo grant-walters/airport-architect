@@ -8,7 +8,7 @@ Airport Architect is a game about designing and running an airport. You draw the
 
 ## Where it stands
 
-This is the **eighth playtest build**. It is early: expect plain shapes, rough edges and numbers that still need balancing. The name is a working title.
+This is the **ninth playtest build**. It is early: expect plain shapes, rough edges and numbers that still need balancing. The name is a working title.
 
 The campaign is being rebuilt from the start. Its first stage is a recreational airfield, and that is as far as it goes for now:
 
