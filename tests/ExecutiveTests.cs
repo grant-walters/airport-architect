@@ -1,0 +1,142 @@
+using System.Numerics;
+using AirportSim;
+using Xunit;
+
+/// <summary>The second stage: private jets, comfort, short notice, fuel trucks, jet hangars and lights.</summary>
+public class ExecutiveTests
+{
+    static Aerodrome New(int seed = 1) => Aerodrome.NewExecutive("Port Merrow", "PMR", seed);
+    static IEnumerable<int> Row(int x0, int x1, int y) => Enumerable.Range(x0, x1 - x0 + 1).Select(x => Grounds.At(x, y));
+    static Thing Put(Aerodrome a, ThingKind k, int x, int y, int rot = 0) { var t = new Thing { Id = a.NextId++, Kind = k, X = x, Y = y, Rot = rot }; a.Ground.Things.Add(t); return t; }
+    /// <summary>With everything a jet needs already standing, and a terminal with these rooms.</summary>
+    static Aerodrome Ready(int seed, params string[] rooms)
+    {
+        var a = New(seed); foreach (int c in Row(72, 94, 15)) a.Ground[c] = Cover.Taxiway; foreach (int c in Row(53, 80, 25)) a.Ground[c] = Cover.Road; for (int y = 12; y <= 14; y++) a.Ground[Grounds.At(94, y)] = Cover.Taxiway;
+        var s = a.Ground.Strips[0]; s.Length = FieldPlane.Get("walterstream-w560").NeedsSections(true); s.Paved = [.. Enumerable.Repeat((byte)1, s.Length)];
+        Put(a, ThingKind.JetStand, 73, 16); Put(a, ThingKind.JetStand, 76, 16); Put(a, ThingKind.JetStand, 79, 16); Put(a, ThingKind.JetHangar, 85, 16); Put(a, ThingKind.LargeStand, 91, 16);
+        Put(a, ThingKind.Terminal, 75, 23).Rooms.AddRange(rooms); a.BuyFuelTruck(Put(a, ThingKind.FuelDepot, 70, 23, 2)); return a;
+    }
+    static readonly string[] all = [.. ComfortPlan.Now.Rooms.Select(r => r.Id)];
+    static FieldPlane Jack => FieldPlane.Get("bybelcraft-jack-air"); static FieldPlane Violation => FieldPlane.Get("guzzy-violation"); static FieldPlane Big => FieldPlane.Get("walterstream-w560");
+
+    [Fact]
+    public void Starts_like_a_finished_first_stage()
+    {
+        var a = New(); Assert.Equal(2, a.Stage); Assert.True(a.Ground.Strips[0].AllPaved); Assert.All(a.Ground.Things, t => Assert.Null(a.Ground.Lacks(t))); Assert.True(a.Locals.Count() >= 5);
+        Assert.Equal(0, a.Comfort); Assert.All(Aerodrome.Jets, p => Assert.False(a.Wish(p).Comes)); Assert.DoesNotContain(a.JetCalls, c => c.Pilot == 0);
+        Assert.Equal(1, Aerodrome.New("Port Merrow", "PMR", 1).Stage);
+    }
+
+    [Fact]
+    public void Comfort_decides_who_comes_and_says_what_is_missing()
+    {
+        var a = Ready(1); Assert.Equal(1, a.Comfort); Assert.True(a.Wish(Jack).Comes); Assert.True(a.Wish(Violation) is { Comes: true, Curious: true }); Assert.Contains("comfort", Assert.Single(a.Wish(Big).Lacks));
+        a.Terminal!.Rooms.AddRange(["kitchen", "seats"]); Assert.Equal(2, a.Comfort); Assert.False(a.Wish(Violation).Curious);
+        a.Terminal.Rooms.Add("quiet"); Assert.Equal(3, a.Comfort); Assert.True(a.Wish(Big).Curious);
+        a.SetOpen(ComfortPlan.Room("kitchen"), false); Assert.Equal(1, a.Comfort); Assert.Equal("nothing hot to eat", a.Misses(2));
+        a.Terminal.Rooms.Clear(); a.Terminal.Rooms.AddRange(all); a.Terminal.Shut.Clear(); Assert.Equal(ComfortPlan.Top, a.Comfort);
+        a.CrowdedUntil = a.Now + 10; Assert.Equal(ComfortPlan.Top - 1, a.Comfort); Assert.Equal("nowhere left to sit", a.Misses(ComfortPlan.Top));
+    }
+
+    [Fact]
+    public void Rooms_take_builders_and_come_in_order()
+    {
+        var a = Ready(1); Assert.NotNull(a.OrderRoom(ComfortPlan.Room("catering"))); a.Money = 20000; Assert.Null(a.OrderRoom(ComfortPlan.Room("kitchen"))); Assert.NotNull(a.OrderRoom(ComfortPlan.Room("kitchen"))); Assert.Equal(1, a.Comfort);
+        while (a.Jobs.Count > 0) { a.Step(); Assert.True(a.Now < 4000); }
+        Assert.Contains("kitchen", a.Terminal!.Rooms); Assert.Null(a.CantAddRoom(ComfortPlan.Room("catering")));
+    }
+
+    [Fact]
+    public void A_visit_lands_is_fueled_waits_and_is_reviewed()
+    {
+        var a = Ready(1, all); bool lounge = false, filling = false, ride = false; Trip? t = null; float before = 0;
+        while (t is not { State: TripState.Over } || !t.Moves[1].Done)
+        {
+            a.Step(); Assert.True(a.Now < 1440 * 4, "no jet came and left again"); foreach (var x in a.Impatient.ToList()) a.LetWait(x);
+            if (t is null && a.Asking.FirstOrDefault(x => x.Jet && x.Visitor && x.WantsFuel && a.Clashes(x).Count == 0) is { } y && a.Approve(y) is null) { t = y; before = a.Today.Sums[(int)MoneyKind.Fuel]; }
+            if (t is null) continue; lounge |= a.InLounge > 0; ride |= a.Rides.Count > 0; filling |= a.FuelTrucks.Exists(f => f.State == FuelState.Filling);
+        }
+        Assert.True(lounge && filling && ride, $"lounge {lounge}, fuel {filling}, car {ride}"); var note = Assert.Single(a.Reviews); Assert.Equal(t.Name, note.Name); Assert.InRange(note.Stars, 4, 5); Assert.Equal(2, a.JetFlights);
+    }
+
+    [Fact]
+    public void An_impatient_jet_can_go_first_and_others_move()
+    {
+        int seen = 0;
+        for (int seed = 1; seed <= 3 && seen < 2; seed++)
+        {
+            var a = Ready(seed, all); var p = new FieldPlayer(a);
+            while (a.Now < 1440 * 6 && seen < 2)
+            {
+                a.Step(); p.Think();
+                foreach (var t in a.Impatient.ToList())
+                {
+                    var others = a.InFrontOf(t); Assert.NotEmpty(others); Assert.True(t.Next!.At > t.Wanted); float liked = a.Goodwill;
+                    if (a.LetFirst(t) is { } no) { Assert.True(t.Next.At > t.Wanted, no); a.LetWait(t); continue; }
+                    seen++; Assert.Equal(t.Wanted, t.Next.At); Assert.True(a.Goodwill < liked); Assert.All(others, o => Assert.True(o.move.At > t.Wanted)); Assert.DoesNotContain(t, a.Impatient);
+                }
+            }
+        }
+        Assert.True(seen >= 2);
+    }
+
+    [Fact]
+    public void A_jet_hangar_holds_three_or_one_big_and_one_small()
+    {
+        var a = Ready(1, all); var h = a.Ground.Things.First(t => t.Kind == ThingKind.JetHangar); int id = 9000; Pilot Own(FieldPlane p, int bay) { var o = new Pilot { Id = id++, Name = "Someone", Plane = p.Id, Home = h.Id, Bay = bay }; a.Pilots.Add(o); return o; }
+        int first = a.FreeBay(h, Big); Assert.InRange(first, 0, 1); Own(Big, first); Assert.Equal(-1, a.FreeBay(h, Big)); int left = a.FreeBay(h, Violation); Assert.InRange(left, 0, 2); Own(Violation, left); Assert.Equal(-1, a.FreeBay(h, Jack));
+    }
+
+    [Fact]
+    public void Lights_stretch_the_day()
+    {
+        var a = Ready(1); var s = a.Ground.Strips[0]; int dusk = a.Dusk; Assert.True(s.DarkAt(21 * 60)); a.Money = 50000; Assert.Null(a.OrderLights(s)); while (a.Jobs.Count > 0) { a.Step(); Assert.True(a.Now < 4000); }
+        Assert.True(s.Lit); Assert.True(a.Dusk > dusk); Assert.False(s.DarkAt(21 * 60)); Assert.NotNull(a.CantLight(s));
+    }
+
+    [Theory, InlineData(1), InlineData(2), InlineData(4)]
+    public void Jets_never_share_the_runway_or_run_into_each_other(int seed)
+    {
+        var a = Ready(seed, all); var p = new ExecutivePlayer(a) { OnlyDesk = true }; double stuck = 0; int jets = 0; a.Ground.Strips[0].Lit = true;
+        while (a.Now < 1440 * 6)
+        {
+            a.Step(); p.Think(); if (a.Ticks % 5 != 0) continue;
+            foreach (var s in a.Ground.Strips) Assert.True(a.Crafts.Count(c => c.Strip == s.Id) + a.Trucks.Count(t => t.Strip == s.Id) <= 1);
+            foreach (var c in a.Crafts) { if (c.Moves && c.Type.Size > 0) jets++; foreach (var d in a.Crafts) if (c.Id < d.Id && c.Height <= 0 && d.Height <= 0 && (c.Moves || d.Moves) && Vector2.Distance(c.Pos, d.Pos) < 7) Assert.Fail($"{Planner.Clock(a.Minute)} {c.Plane} {c.State} at {c.Pos} touches {d.Plane} {d.State} at {d.Pos}"); }
+            stuck = Math.Max(stuck, a.Trips.Where(t => t.State == TripState.Booked && t.Next is { Guess: false }).Select(t => a.Now - t.Next!.At).DefaultIfEmpty().Max());
+        }
+        Assert.True(jets > 100); Assert.True(a.JetFlights > 20, $"{a.JetFlights} flights"); Assert.True(stuck < 90, $"someone waited {stuck:F0} minutes");
+    }
+
+    [Fact]
+    public void Saving_in_the_middle_changes_nothing()
+    {
+        var a = Ready(3, all); var p = new ExecutivePlayer(a) { OnlyDesk = true }; while (a.Now < 1440 * 2 + 700) { a.Step(); p.Think(); }
+        var b = Aerodrome.Load(a.Save()); for (int i = 0; i < 60000; i++) { a.Step(); b.Step(); }
+        Assert.Equal(a.Money, b.Money); Assert.Equal(a.Goodwill, b.Goodwill); Assert.Equal(a.Reviews.Count, b.Reviews.Count); Assert.Equal(a.Crafts.Select(c => c.Pos), b.Crafts.Select(c => c.Pos)); Assert.Equal(a.FuelTrucks.Select(c => c.Pos), b.FuelTrucks.Select(c => c.Pos));
+    }
+
+    [Fact]
+    public void An_automatic_player_finishes_the_stage()
+    {
+        var a = New(3); var p = new ExecutivePlayer(a); bool done = false; while (!done && a.Now < 1440 * 21) { a.Step(); p.Think(); if (a.Ticks % 600 == 0) done = a.NextStage().All(r => r.Done); }
+        Assert.True(done, string.Join(", ", a.NextStage().Where(r => !r.Done).Select(r => $"{r.Text}: {r.Detail}"))); Assert.True(a.Day >= 8, $"done on day {a.Day}, which is too quick");
+    }
+
+    [Fact]
+    public void A_room_closed_during_the_day_is_paid_for_that_day()
+    {
+        var a = Aerodrome.NewExecutive("Test", "TST"); float before = a.WagesPerDay;
+        var t = new Thing { Id = a.NextId++, Kind = ThingKind.Terminal, X = 75, Y = 23 }; a.Ground.Things.Add(t); t.Rooms.Add("kitchen"); float open = a.WagesPerDay; Assert.True(open > before);
+        var kitchen = ComfortPlan.Room("kitchen"); a.SetOpen(kitchen, false); Assert.Equal(open, a.WagesPerDay);
+        int day = a.Day; while (a.Day == day) a.Step(); Assert.Equal(open - kitchen.Wage, a.WagesPerDay, 2);
+    }
+
+    [Fact]
+    public void Guests_spend_more_when_the_terminal_is_better()
+    {
+        var spend = ComfortPlan.Now.Spend; Assert.Equal(ComfortPlan.Top + 1, spend.Count); Assert.Equal(spend.Order(), spend);
+        float Earned(int steps) { var a = Aerodrome.NewExecutive("Test", "TST"); a.Money = 200_000; var p = new ExecutivePlayer(a) { Steps = steps }; while (a.Day < 5) { a.Step(); p.Think(); } Assert.True(a.JetFlights > 4); return a.Books.Sum(b => b.Sums[(int)MoneyKind.VisitorParking]); }
+        Assert.True(Earned(10) > Earned(3));
+    }
+}

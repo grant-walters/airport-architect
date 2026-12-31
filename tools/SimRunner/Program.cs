@@ -10,6 +10,7 @@ if (args.FirstOrDefault() == "fingerprint") { Bench.Fingerprint(args.Contains("f
 if (args.FirstOrDefault() == "bench") { if (args.Length == 1) Bench.Run(); if (!args.Contains("vehicles")) FieldBench.Run(); if (!args.Contains("field")) Town.Run(); return; }
 if (args is ["busyfield", var count, var file]) { var big = FieldBench.Big(int.Parse(count)); while (big.Now < 1440 + 9 * 60) big.Step(); File.WriteAllText(file, big.Save()); return; }
 if (args.FirstOrDefault() == "field") { FieldRun.Go(args); return; }
+if (args.FirstOrDefault() == "executive") { ExecutiveRun.Go(args); return; }
 if (args.FirstOrDefault() == "tight") { TightRun.Go(args); return; }
 if (args.FirstOrDefault() == "pace") { PaceRun.Go(args); return; }
 if (args.FirstOrDefault() == "campaign") { Campaign(args.Contains("-v"), [.. args.Skip(1).Where(a => a != "-v").Select(int.Parse)]); return; }

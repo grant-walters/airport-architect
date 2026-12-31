@@ -7,7 +7,7 @@ Each step should end with a version that is playable and worth keeping. If the p
 | Prototype | One runway, four stands, a terminal you draw, one busy morning | Built |
 | 1. Small airport | Private airfield and regional stages, money, grants, airline offers, fire station, basic sandbox | Built and playtested once. Being reworked after it |
 | 1b. Recreational airfield | A smaller, livelier start: a dirt strip, landing requests through the day, hangars and tie-downs, runways drawn in tiles, builders who take time | Played once. Scheduling and taxiing rebuilt from what the playtest showed |
-| 1c. Executive airport | Private planes, a lounge, runway lights, closing part of a runway. Then the airline stages are moved onto the same foundation | After that playtest |
+| 1c. Executive airport | Private planes, a lounge, runway lights, closing part of a runway. Then the airline stages are moved onto the same foundation | First draft built, not played yet |
 | 2. Busy airport | Multiple floors, piers and bridges, basement belts, tag sorting, vehicle depots, weather for the airline stages, basic threats | |
 | 3. International | Passport control, second runway, serious attacks, flight map | |
 | 4. Hub | Connections, trains, automated baggage, full campaign | |
@@ -27,7 +27,17 @@ Each step should end with a version that is playable and worth keeping. If the p
 - The sounds are made by code and balanced by measuring. The second version, with quieter nature, hasn't been judged by ear yet.
 - Runways can't cross, and nor can roads and taxiways.
 - Closing only part of a runway, and using a taxiway as a temporary one, wait for the next stage.
-- The next stage isn't built, so an airfield that reaches it just carries on.
+
+## Known limits of the executive draft
+
+- Nobody has played it. An automatic player needs 10 to 12 days for it.
+- Comfort levels, short notice, prices, what guests spend and star rules are first guesses.
+- At average goodwill, each comfort step with the stands and runway it needs pays for itself in 6 to 8 days. `SimRunner executive payback` measures it.
+- An automatic player that answers requests carelessly finishes about as fast as a careful one, so good answers may matter too little.
+- An airport can have only one private terminal.
+- The hot kitchen, more seats and catering don't change how the terminal looks.
+- Not in it yet: closing part of a runway, using a taxiway as a runway, wingtip room beside taxiways, and the choice between airlines and private planes.
+- The stage after it isn't built, so an airport that reaches it just carries on.
 
 ## Known limits of the airline stages
 

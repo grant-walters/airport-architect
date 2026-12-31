@@ -4,7 +4,7 @@ namespace AirportSim;
 /// Plays the airfield by itself, for checking the money and for tests. It answers requests the way a sensible beginner would and
 /// buys the next useful thing when it can.
 /// </summary>
-public sealed class FieldPlayer(Aerodrome a, bool careful = true, bool runwayFirst = false)
+public sealed class FieldPlayer(Aerodrome a, bool careful = true, bool builds = true, bool runwayFirst = false)
 {
     public readonly List<string> Log = [], Refused = [];
     /// <summary>Days on which each step of the plan was ordered.</summary>
@@ -26,7 +26,7 @@ public sealed class FieldPlayer(Aerodrome a, bool careful = true, bool runwayFir
             var p = a.Waiting.Where(p => a.CantLease(p, home) is null && (home.Kind == ThingKind.TieDown || p.WantsHangar)).MaxBy(p => p.Rent + p.Keen * 60);
             if (p is not null) a.Lease(p, home);
         }
-        if (a.Jobs.Count == 0) Build();
+        if (builds && a.Jobs.Count == 0) Build();
     }
 
     void Did(string what) { Log.Add($"day {a.Day} {Planner.Clock(a.Minute)}  {what}, ${a.Money:N0} left"); step++; }

@@ -22,6 +22,7 @@ dotnet build game
 dotnet run --project tools/SimRunner -c Release -- campaign 1 14      # seed, days; an automatic beginner plays
 dotnet run --project tools/SimRunner -c Release -- field 1 14         # the recreational airfield, same idea
 dotnet run --project tools/SimRunner -c Release -- tight              # a crowded small field: who waits, and for what
+dotnet run --project tools/SimRunner -c Release -- executive 1 14     # the executive stage, same idea
 dotnet run --project tools/SimRunner -c Release -- fingerprint        # for speed work: every line must match before and after; also: fingerprint field
 dotnet run --project tools/SimRunner -c Release -- bench              # where the time goes; also: bench field, bench vehicles
 godot --path game -- --play starter --until 06:50 --shot out.png

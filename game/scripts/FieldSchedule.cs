@@ -29,7 +29,7 @@ public partial class FieldHud
     internal void TryTime(int half, double at, bool both)
     {
         if (Picked is not { } t) return; double step = FieldTuning.SlotStep; at = Math.Round(at / step) * step; bool two = t.Moves.Count > 1;
-        double Day(double x) { double d = Math.Floor(x / 1440) * 1440; return d + Math.Clamp(x - d, FieldTuning.Dawn, FieldTuning.Dusk); }
+        double Day(double x) { double d = Math.Floor(x / 1440) * 1440; return d + Math.Clamp(x - d, A.Dawn, A.Dusk); }
         double soonest = Math.Ceiling((A.Now + FieldTuning.MoveNotice) / step) * step; at = Math.Max(Day(at), soonest); double was = half == 0 ? TryFirst : TrySecond;
         if (!two) TryFirst = TrySecond = at;
         else if (both && !t.Moves[0].Done) { double by = at - was; if (TryFirst + by < soonest) by = soonest - TryFirst; TryFirst = Day(TryFirst + by); TrySecond = Math.Max(TryFirst + FieldTuning.ShortestStay, Day(TrySecond + by)); }
@@ -38,15 +38,15 @@ public partial class FieldHud
         else { TrySecond = Math.Max(at, soonest + FieldTuning.ShortestStay); TryFirst = Math.Min(TryFirst, TrySecond - FieldTuning.ShortestStay); }
         if ((half == 0 ? TryFirst : TrySecond) != was) Sounds.Play(Sound.Tick); FillDetail();
     }
-    internal static bool CanMove(Trip t, int half) => t.State != TripState.Over && t.Moves[half] is { Done: false, Started: false } && t.Next is { Started: false };
+    internal static bool CanMove(Trip t, int half) => t.State != TripState.Over && t.Moves[half] is { Done: false, Started: false } && !(t.Moves[half].Guess && t.Moves[0].Done) && t.Next is { Started: false };
 
     /// <summary>All there is to say about one landing or takeoff.</summary>
     internal string About(Trip t, Slot m)
     {
         string C(double x) => Planner.Clock(x % 1440); string where = A.Whereabouts(t, m); bool asks = t.State == TripState.Asking;
-        string what = m.Done || m.Started && m.From > 0 ? $"{(m.Landing ? "landed" : "took off")} at {C(m.Landing && m.From > 0 ? m.From + m.Lead : m.From > 0 ? m.From : m.At)}" : $"{(asks ? m.Landing ? "asks to land" : "asks to take off" : m.Landing ? "lands" : "takes off")} at {C(m.At)}";
+        string what = m.Done || m.Started && m.From > 0 ? $"{(m.Landing ? "landed" : "took off")} at {C(m.Landing && m.From > 0 ? m.From + m.Lead : m.From > 0 ? m.From : m.At)}" : m.Guess ? $"{(asks ? "would leave" : "leaves")} about {C(m.At)}. The guests call when they are done" : $"{(asks ? m.Landing ? "asks to land" : "asks to take off" : m.Landing ? "lands" : "takes off")} at {C(m.At)}";
         if (m.Started && !m.Done && m.From == 0) what += m.Landing ? ", on the way in" : ", on the way to the runway";
-        string taken = m.To > 0 ? $"Runway taken {C(m.From)} to {C(m.To)}" : $"Needs the runway {C(m.At - m.Lead)} to {C(m.At + m.Takes)}{(m.Landing ? ", from the final approach on" : "")}";
+        string taken = m.Guess ? "Nothing holds the runway for it yet" : m.To > 0 ? $"Runway taken {C(m.From)} to {C(m.To)}" : $"Needs the runway {C(m.At - m.Lead)} to {C(m.At + m.Takes)}{(m.Landing ? ", from the final approach on" : "")}";
         var other = t.Moves.Find(x => x != m); string then = other is null ? "" : $"\n{(other.Landing ? t.Visitor ? "Landed" : "Back" : t.Moves[0] == other ? "Took off" : "Leaves")} {(other.Done || t.Moves[0] != other ? "" : "planned ")}{Moment(other.At, m.At)}";
         if (m.HeldBy.Length > 0) then += $"\nMoved from {C(m.HeldFrom)} by the {m.HeldBy}"; else if (!m.Done && !m.Started && A.InTheSky(t, m, m.At) is { } sky) then += "\n" + sky;
         return $"{t.Name} {what}\n{PlaneName(t.Plane)}, {(t.Visitor ? "visitor" : t.MovingIn ? "moving in" : "based here")}{(where.Length > 0 ? ", " + where : "")}\n{taken}{then}";
@@ -56,7 +56,7 @@ public partial class FieldHud
     {
         Head("Schedule"); int wide = Wide2; chart = new FieldChart(this, A) { CustomMinimumSize = new(wide - 14, 100) };
         var a = Ui.Button("Today", () => { tomorrow = false; windowKey = ""; Refresh(); }, true); var b = Ui.Button("Tomorrow", () => { tomorrow = true; windowKey = ""; Refresh(); }, true); a.SetPressedNoSignal(!tomorrow); b.SetPressedNoSignal(tomorrow);
-        var day = Ui.Button("All 24 hours", () => { fullDay = !fullDay; windowKey = ""; Refresh(); }, true); day.SetPressedNoSignal(fullDay); day.TooltipText = "Nobody flies in the dark yet, but builders work at night";
+        var day = Ui.Button("All 24 hours", () => { fullDay = !fullDay; windowKey = ""; Refresh(); }, true); day.SetPressedNoSignal(fullDay); day.TooltipText = "Nobody flies in the dark, but builders work at night";
         var legend = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, Alignment = BoxContainer.AlignmentMode.End }; legend.AddThemeConstantOverride("separation", 6);
         foreach (var (c, s) in new[] { (Lands, "Landing"), (Leaves, "Takeoff"), (new Color(1, 1, 1, 0.35f), "Request"), (Ui.Bad, "Both need the runway") }) { legend.AddChild(new ColorRect { Color = c, CustomMinimumSize = new(12, 12), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter }); legend.AddChild(Ui.Text(s + "  ", 13, Ui.Soft)); }
         window.AddChild(Row(a, b, day, legend));
@@ -93,7 +93,7 @@ public partial class FieldHud
         if (Picked is not { } t) { detail.AddChild(Card(Fixed("Point at a bar to see whose it is. Drag one, a flight or a request, to try another time. Nothing changes until you ask the pilot, and a no costs you nothing."))); return; }
         bool asks = t.State == TripState.Asking; var v = Column(Wide2 - 24); v.AddThemeConstantOverride("separation", 5); var cant = Moved ? A.CantPropose(t, TryFirst, TrySecond) : null;
         var name = Ui.Text(t.Name, 18, Ui.Head); name.CustomMinimumSize = new(170, 0); var top = Row(name); top.AddThemeConstantOverride("separation", 14);
-        for (int i = 0; i < t.Moves.Count; i++) { int half = i; top.AddChild(Stepper(t.Moves[i].Done ? t.Moves[i].Landing ? "Landed" : "Took off" : t.Moves[i].Landing ? "Lands" : "Takes off", () => Moment(half == 0 ? TryFirst : TrySecond, half == 0 ? A.Now : TryFirst), by => TryTime(half, (half == 0 ? TryFirst : TrySecond) + by * FieldTuning.SlotStep, false), [], CanMove(t, i))); }
+        for (int i = 0; i < t.Moves.Count; i++) { int half = i; top.AddChild(Stepper(t.Moves[i].Done ? t.Moves[i].Landing ? "Landed" : "Took off" : t.Moves[i].Landing ? "Lands" : t.Moves[i].Guess ? "Leaves about" : "Takes off", () => Moment(half == 0 ? TryFirst : TrySecond, half == 0 ? A.Now : TryFirst), by => TryTime(half, (half == 0 ? TryFirst : TrySecond) + by * FieldTuning.SlotStep, false), [], CanMove(t, i))); }
         top.AddChild(new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill }); v.AddChild(top);
         void Say(string s) { g.Say(s); said2 = s; }
         if (Moved)
@@ -131,7 +131,7 @@ public partial class FieldHud
             var row = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore }; row.SetAnchorsPreset(Control.LayoutPreset.FullRect); row.OffsetLeft = 8; b.AddChild(row);
             void Cell(string s, float w, Color c) { var l = Ui.Text(s, 15, c); l.CustomMinimumSize = new(w, 0); l.ClipText = true; l.VerticalAlignment = VerticalAlignment.Center; l.SizeFlagsVertical = Control.SizeFlags.ExpandFill; l.MouseFilter = Control.MouseFilterEnum.Ignore; row.AddChild(l); }
             string real = m.Done ? Planner.Clock((m.Landing ? m.From + m.Lead : m.From) % 1440) : ""; if (m.From == 0) real = "";
-            Cell(Planner.Clock(m.At % 1440), 58, Ui.White); Cell(m.Done ? m.Landing ? "Landed" : "Took off" : m.Landing ? "Lands" : "Takes off", 84, m.Landing ? Lands : Leaves); Cell(t.Name, 180, Ui.White); Cell(AircraftType.Get(t.Plane).Model, 90, Ui.Soft); Cell(A.Whereabouts(t, m), 330, Ui.White);
+            Cell(Planner.Clock(m.At % 1440), 58, Ui.White); Cell(m.Done ? m.Landing ? "Landed" : "Took off" : m.Landing ? "Lands" : m.Guess ? "About" : "Takes off", 84, m.Landing ? Lands : Leaves); Cell(t.Name, 180, Ui.White); Cell(AircraftType.Get(t.Plane).Model, 90, Ui.Soft); Cell(A.Whereabouts(t, m), 330, Ui.White);
             Cell(off ? $"Called off: {t.Off}" : real.Length > 0 ? $"at {real}" : m.Started ? "under way" : m.HeldBy.Length > 0 ? $"moved from {Planner.Clock(m.HeldFrom % 1440)} by the {m.HeldBy}" : !m.Done && A.InTheSky(t, m, m.At) is not null ? "in bad weather, will wait" : t.MovingIn ? "moving in" : "", 300, off ? Ui.Bad : m.HeldBy.Length > 0 || !m.Done && !m.Started && A.InTheSky(t, m, m.At) is not null ? Ui.Gold : Ui.Soft); if (over) row.Modulate = new(1, 1, 1, 0.5f); flights.AddChild(b);
         }
         if (fresh && past > 2) { var s = flightScroll!; Callable.From(() => { if (IsInstanceValid(s)) s.ScrollVertical = (past - 2) * 29; }).CallDeferred(); }
@@ -145,7 +145,7 @@ public partial class FieldChart : Control
     readonly List<(Rect2 r, Trip? t, int half, Func<string> text)> hits = []; (int half, double grab)? drag; bool pressed;
     public FieldChart() : this(null!, null!) { }
     public FieldChart(FieldHud h, Aerodrome a) { this.h = h; this.a = a; }
-    double From => h.FullDay ? 0 : 6 * 60; double To => h.FullDay ? 1440 : 20 * 60;
+    double From => h.FullDay ? 0 : Math.Min(6 * 60, a.Dawn - 30); double To => h.FullDay ? 1440 : Math.Max(20 * 60, a.Dusk + 30);
     public float Need() => Top + RowH + Tall * (a.Ground.Strips.Count > 1 ? 1 : 0) + Tall * a.Ground.Strips.Count + Tall + RowH * a.Ground.Things.Count(t => t.Parks) + 8;
     float X(double minute) => Left + (Size.X - Left - 6) * (float)Math.Clamp((minute - h.ShownDay - From) / (To - From), 0, 1);
     double At(float x) => h.ShownDay + From + (x - Left) / (Size.X - Left - 6) * (To - From);
@@ -179,8 +179,8 @@ public partial class FieldChart : Control
     {
         hits.Clear(); var font = Ui.Font; double day = h.ShownDay; float y = Top; Color land = new("7fb8ee"), go = new("eec07a"), closed = new("8a3b34");
         DrawRect(new(Left, y, Size.X - Left - 6, Size.Y - y - 6), Ui.Well);
-        foreach (var (f, t) in new[] { (From, (double)FieldTuning.Dawn), (FieldTuning.Dusk, To) }) DrawRect(new(X(day + f), y, X(day + t) - X(day + f), Size.Y - y - 6), new(0.16f, 0.2f, 0.36f, 0.6f));
-        for (int q = (int)From / 60; q <= To / 60; q++) { float x = X(day + q * 60); DrawLine(new(x, y), new(x, Size.Y - 6), new(1, 1, 1, q % 2 == 0 ? 0.09f : 0.04f)); if (q % 2 == 0 || !h.FullDay) DrawString(font, new(x - 8, 15), $"{q}", HorizontalAlignment.Left, -1, 13, Ui.Soft); }
+        foreach (var (f, t) in new[] { (From, (double)a.Dawn), (a.Dusk, To) }) DrawRect(new(X(day + f), y, X(day + t) - X(day + f), Size.Y - y - 6), new(0.16f, 0.2f, 0.36f, 0.6f));
+        for (int q = (int)Math.Ceiling(From / 60); q <= To / 60; q++) { float x = X(day + q * 60); DrawLine(new(x, y), new(x, Size.Y - 6), new(1, 1, 1, q % 2 == 0 ? 0.09f : 0.04f)); if (q % 2 == 0 || !h.FullDay) DrawString(font, new(x - 8, 15), $"{q}", HorizontalAlignment.Left, -1, 13, Ui.Soft); }
         void Name(string s, float tall) => DrawString(font, new(0, y + tall / 2 + 5), s, HorizontalAlignment.Left, Left - 6, 13, Ui.Soft);
         bool Seen(double f, double t) => t > day + From && f < day + To;
         void Plain(double f, double t, Color c, string s, Func<string> text) { if (!Seen(f, t)) return; var r = new Rect2(X(f), y + 3, MathF.Max(3, X(t) - X(f)), RowH - 6); DrawRect(r, c); hits.Add((r, null, 0, text)); if (r.Size.X > 30) DrawString(font, new(r.Position.X + 5, y + 16), s, HorizontalAlignment.Left, r.Size.X - 7, 12, Ui.Ink); }
@@ -193,6 +193,7 @@ public partial class FieldChart : Control
         Rect2? Move(Trip t, Slot m, double at, float height, bool ghost)
         {
             double f = m.From > 0 ? m.From : at - m.Lead, e = m.To > 0 ? m.To : m.From > 0 ? Math.Max(a.Now, at + m.Takes) : at + m.Takes; if (!Seen(f, e)) return null; var c = m.Landing ? land : go; bool asks = t.State == TripState.Asking;
+            if (m.Guess) { var q = new Rect2(X(f), y + 4, MathF.Max(5, X(e) - X(f)), height); for (float d = 0; d < height; d += 6) DrawRect(new(q.Position.X, q.Position.Y + d, q.Size.X, 3), c with { A = ghost ? 0.2f : 0.55f }); if ((t == h.Pointed || t == h.Picked) && !ghost) DrawRect(q.Grow(2), Colors.White, false, 1); return q; }
             var r = new Rect2(X(f), y + 4, MathF.Max(4, X(e) - X(f)), height); float dim = m.Done ? 0.32f : ghost ? 0.35f : 1, mid = X(at);
             if (asks) { DrawRect(r, c with { A = 0.28f * dim }); DrawRect(r, Colors.White with { A = 0.75f * dim }, false, 1); }
             else { if (m.Landing && !m.Done && mid > r.Position.X) { DrawRect(new(r.Position, mid - r.Position.X, height), c with { A = 0.5f * dim }); DrawRect(new(mid, r.Position.Y, r.End.X - mid, height), c with { A = dim }); } else DrawRect(r, c with { A = dim }); }
@@ -222,11 +223,11 @@ public partial class FieldChart : Control
         tags.Clear(); bool several = a.Ground.Strips.Count > 1;
         void Overlaps()
         {   // where more flights need a runway than there are
-            var all = a.Trips.Where(t => t.State == TripState.Booked).SelectMany(t => t.Moves.Where(m => !m.Done).Select((m) => (f: At2(t, m) - m.Lead, e: At2(t, m) + m.Takes, wet: a.WetGap(m, At2(t, m)), m.Landing))).OrderBy(x => x.f).ToList(); int runways = a.Ground.Strips.Count;
+            var all = a.Trips.Where(t => t.State == TripState.Booked).SelectMany(t => t.Moves.Where(m => !m.Done && !m.Guess).Select((m) => (f: At2(t, m) - m.Lead, e: At2(t, m) + m.Takes, wet: a.WetGap(m, At2(t, m)), m.Landing))).OrderBy(x => x.f).ToList(); int runways = a.Ground.Strips.Count;
             for (int i = 0; i < all.Count; i++) { var later = all.Skip(i + 1).Where(x => x.f < all[i].e + (x.Landing ? all[i].wet : 0)).ToList(); if (later.Count < runways || runways == 0) continue; double f = later[runways - 1].f, e = Math.Max(f, Math.Min(all[i].e + all[i].wet, later[runways - 1].e)); if (Seen(f, e)) DrawRect(new(X(f), y + Tall - 7, MathF.Max(3, X(e) - X(f)), 4), Ui.Bad); }
         }
         double At2(Trip t, Slot m) => t == h.Picked && h.Moved ? m == t.Moves[0] ? h.TryFirst : h.TrySecond : m.At;
-        void Shut(Strip s) { if (s.Closed == Closure.From) Plain(Math.Max(s.ClosedFrom, day), day + 1440, closed, "closed", () => $"{s.Name} is closed"); if (s.Closed == Closure.Nights) { Plain(day, day + FieldTuning.NightWorkTo, closed, "work", () => "Builders work on the runway"); Plain(day + FieldTuning.NightWorkFrom, day + 1440, closed, "work", () => "Builders work on the runway"); } }
+        void Shut(Strip s) { if (s.Closed == Closure.From) Plain(Math.Max(s.ClosedFrom, day), day + 1440, closed, "closed", () => $"{s.Name} is closed"); if (s.Closed == Closure.Nights) { Plain(day, day + s.WorkTo, closed, "work", () => "Builders work on the runway"); Plain(day + s.WorkFrom, day + 1440, closed, "work", () => "Builders work on the runway"); } }
         // Planes pick a free runway when the time comes, so with several runways the flights get a row of their own.
         if (several) { Name("Flights", Tall); Lane(false); Overlaps(); y += Tall; }
         foreach (var s in a.Ground.Strips) { Name(s.Name, Tall); Shut(s); if (!several) { Lane(false); Overlaps(); } y += Tall; }
@@ -257,7 +258,7 @@ public partial class FieldChart : Control
 /// <summary>Today at a glance, always in view: when the runway is taken, what is being asked for, and where in the day it is. A click opens the schedule.</summary>
 public partial class TodayStrip : Control
 {
-    readonly Aerodrome a; readonly FieldHud h; readonly Action open; public Trip? Look; const float From = 6 * 60, To = 20 * 60;
+    readonly Aerodrome a; readonly FieldHud h; readonly Action open; public Trip? Look; float From => Math.Min(6 * 60, a.Dawn - 30); float To => Math.Max(20 * 60, a.Dusk + 30);
     readonly List<(Rect2 r, Trip t, Slot m)> hits = []; (Rect2 r, Spell s)? sky;
     public TodayStrip() : this(null!, null!, () => { }) { }
     public TodayStrip(FieldHud h, Aerodrome a, Action open) { this.h = h; this.a = a; this.open = open; MouseDefaultCursorShape = CursorShape.PointingHand; }
@@ -279,13 +280,13 @@ public partial class TodayStrip : Control
     {
         if (Size.X < 100) return; hits.Clear(); var font = Ui.Font; double day = Math.Floor(a.Now / 1440) * 1440; const float pad = 10; float w = Size.X - pad * 2; float X(double at) => pad + w * (float)Math.Clamp((at - day - From) / (To - From), 0, 1);
         DrawStyleBox(Ui.Theme.GetStylebox("panel", "PanelContainer"), new(0, 0, Size.X, Size.Y)); DrawRect(new(pad, 18, w, 15), Ui.Well);
-        foreach (var (f, t) in new[] { (From, (float)FieldTuning.Dawn), (FieldTuning.Dusk, To) }) DrawRect(new(X(day + f), 18, X(day + t) - X(day + f), 15), new(0.2f, 0.25f, 0.45f, 0.7f));
+        foreach (var (f, t) in new[] { (From, (float)a.Dawn), (a.Dusk, To) }) DrawRect(new(X(day + f), 18, X(day + t) - X(day + f), 15), new(0.2f, 0.25f, 0.45f, 0.7f));
         sky = null; if (a.Forecast(a.Day) is { } s) { var r = new Rect2(X(s.From), 17, X(s.To) - X(s.From), 22); var c = FieldChart.Tone(s.Kind); sky = (r, s); DrawRect(new(r.Position.X, 18, r.Size.X, 15), c with { A = 0.4f }); DrawRect(new(r.Position.X, 35, r.Size.X, 3), c); }
-        for (int h = 6; h <= 20; h += 1) { float x = X(day + h * 60); DrawLine(new(x, 18), new(x, 33), new(1, 1, 1, 0.10f)); if (h % 2 == 0) DrawString(font, new(Math.Clamp(x - 8, 4, Size.X - 22), 14), $"{h}", HorizontalAlignment.Left, -1, 12, Ui.Soft); }
+        for (int h = (int)MathF.Ceiling(From / 60); h <= To / 60; h += 1) { float x = X(day + h * 60); DrawLine(new(x, 18), new(x, 33), new(1, 1, 1, 0.10f)); if (h % 2 == 0) DrawString(font, new(Math.Clamp(x - 8, 4, Size.X - 22), 14), $"{h}", HorizontalAlignment.Left, -1, 12, Ui.Soft); }
         if (a.Ground.Strips.TrueForAll(s => s.ClosedAt(a.Now) && s.Closed == Closure.From)) DrawRect(new(X(a.Now), 18, X(day + To) - X(a.Now), 15), new("8a3b34"));
         foreach (var t in a.Trips) foreach (var m in t.Moves)
         {
-            if (t.State == TripState.Over && !m.Done) continue; double f = m.From > 0 ? m.From : m.At - m.Lead, e = m.To > 0 ? m.To : m.At + m.Takes;
+            if (t.State == TripState.Over && !m.Done || m.Guess) continue; double f = m.From > 0 ? m.From : m.At - m.Lead, e = m.To > 0 ? m.To : m.At + m.Takes;
             if (e < day + From || f > day + To) continue; var c = m.Landing ? new Color("7fb8ee") : new Color("eec07a"); var r = new Rect2(X(f), 19, MathF.Max(4, X(e) - X(f)), 13); hits.Add((r, t, m)); bool lit = t == Look;
             if (t.State != TripState.Asking) { DrawRect(r, m.Done ? c with { A = 0.3f } : c); if (lit) DrawRect(r.Grow(2), Colors.White, false, 2); } else { DrawRect(r, lit ? Colors.White : new(1, 1, 1, 0.18f)); DrawRect(r.Grow(lit ? 2 : 0), Colors.White, false, lit ? 2 : 1); }
         }

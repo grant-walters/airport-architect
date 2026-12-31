@@ -36,8 +36,8 @@ public partial class FieldView : Node3D
         Plan = new PlanView(); AddChild(Plan);
         paving = new Paving { Inner = 6, Outer = 3 }; AddChild(paving);
         day = new Daylight(); AddChild(day); lamps = LightPoints.Make(this); lamps.Mirror(this, paving); lights = AirfieldLights.Make(this, paving); pools = LightPools.Make(this);
-         cars = ThingBatch.Make(this); things = ThingBatch.Make(this); sites = ThingBatch.Make(this); country = new Scatter(300); AddChild(country); grass = new Scatter(90, 330, false); AddChild(grass); wires = new Scatter(90, 170, false); AddChild(wires);
-        people = new PeopleView(400) { HardHat = i => builders.Contains(i), Look = i => looks.TryGetValue(i, out var l) ? (l.shirt, false, l.bag) : (Colors.White, false, false) }; AddChild(people);
+         cars = ThingBatch.Make(this); roofs = ThingBatch.Make(this); things = ThingBatch.Make(this); sites = ThingBatch.Make(this); country = new Scatter(300); AddChild(country); grass = new Scatter(90, 330, false); AddChild(grass); wires = new Scatter(90, 170, false); AddChild(wires);
+        people = new PeopleView(400) { HardHat = i => builders.Contains(i), Look = i => looks.TryGetValue(i, out var l) ? (l.shirt, sits.Contains(i), l.bag) : (Colors.White, false, false) }; AddChild(people);
         sign = new Label3D { PixelSize = 0.016f, FontSize = 90, OutlineSize = 0, Modulate = new("fff3d0"), Shaded = false, DoubleSided = false }; AddChild(sign);
         roadside = new Label3D { PixelSize = 0.006f, FontSize = 90, OutlineSize = 0, Modulate = new("fff3d0"), Shaded = true, DoubleSided = false }; AddChild(roadside);
         sign.AddChild(new MeshInstance3D { Mesh = new BoxMesh(), MaterialOverride = new StandardMaterial3D { AlbedoColor = new("35586a") } });
@@ -69,8 +69,8 @@ public partial class FieldView : Node3D
                 var m = Grounds.Mid(c); int n = 0; for (int r = 0; r < 4; r++) { var d = Grounds.Dir(r); int nx = x + (int)d.X, ny = y + (int)d.Y; if (Grounds.In(nx, ny) && (g.Taxiable(Grounds.At(nx, ny)) || g.StripAt(nx, ny) is not null)) { paving.Line(m.X, m.Y, m.X + d.X * 4.5f, m.Y + d.Y * 4.5f, 0.22f, yellow); n++; } }
             }
         }
-        foreach (var s in g.Strips) DrawStrip(s, chalk, white, track);
-        foreach (var t in g.Things) DrawThing(a, t, chalk);
+        foreach (var s in g.Strips) { DrawStrip(s, chalk, white, track); }
+        foreach (var t in g.Things) { DrawThing(a, t, chalk); DrawJetThing(a, t, white, yellow); }
         DrawFence(a); DrawLights(a); DrawBeams(a);
         Put("sock", g.Strips.Count > 0 ? At(g.Strips[0].Section(0) + new V2(g.Strips[0].Upright ? -24 : 10, g.Strips[0].Upright ? 10 : -26)) : new(0, 0, -200), new(0, -1));
         things.End(); stage = -1;
@@ -97,12 +97,12 @@ public partial class FieldView : Node3D
         }
         int lane = Enumerable.Range(0, Grounds.W).FirstOrDefault(x => g[Grounds.At(x, Grounds.PublicRoad - 1)] == Cover.Road, -1); float gate = Grounds.X0 + (lane + 0.5f) * Cell;
         if (lane >= 0) lights.Street(new(gate + 6.5f, RoadZ + 5.2f), new(0, -1));
-        if (HasLights)
+        if (HasLights || g.Strips.Exists(s => s.Lit))
         {
             if (lane >= 0) lights.Beacon(new(gate + 27, RoadZ + 14));
             foreach (var s in g.Strips)
             {
-                bool paved = s.AllPaved; float half = s.Wide * Cell / 2 + 1.4f;
+                if (!s.Lit && !HasLights) continue; bool paved = s.AllPaved; float half = s.Wide * Cell / 2 + 1.4f;
                 lights.Runway(To(s.Start), To(s.Along), s.Length * Cell, half, 27, paved, paved ? 4 : 0, (at, side) => { int i = Math.Clamp((int)(at / Cell), 0, s.Length - 1); return Joins(s, i, side) || i > 0 && Joins(s, i - 1, side); },
                     p => { var (x, y) = Grounds.CellOf(new(p.X, p.Y)); return Grounds.In(x, y) && y < Grounds.PublicRoad && Bare(x, y); });
             }
@@ -337,7 +337,7 @@ public partial class FieldView : Node3D
         }
         // Trucks and cars, which stop for people and planes on the move
         driving.Clear(); foreach (var t in drivers.Values) driving.Add(t.Driver);
-        crossers.Clear(); foreach (var p in a.Parties) if (p.State is not (PartyState.Driving or PartyState.Aboard)) crossers.Add(new(p.Pos, 0.9f, 8));
+        crossers.Clear(); foreach (var p in a.Parties) if (p.State is not (PartyState.Driving or PartyState.Aboard or PartyState.Lounge)) crossers.Add(new(p.Pos, 0.9f, 8));
         foreach (var c in a.Crafts) if (c.State == CraftState.Taxiing) { var f = new V2(MathF.Cos(c.Heading), MathF.Sin(c.Heading)); for (float d = -4; d < 9; d += 3) crossers.Add(new(c.Pos + f * d, 2.5f, 25)); }
         giveWay.Decide(dt, driving, crossers);
         foreach (var t in a.Trucks)
@@ -346,8 +346,8 @@ public partial class FieldView : Node3D
             if (t.State == BuilderState.Working) { bool blink = a.Ticks / 6 % 2 == 0; if (blink) lamps.Add(at + new Vector3(0, 2.3f, 0), new("ffae2e"), 1.3f, 2.5f); }
         }
         foreach (var c in a.Cars) { var (at, face) = Drive(c, VehicleShape.Car, c.Pos, c.Heading, c.Path, c.Leg, alpha, dt); cars.Add(ThingBatch.Car(c.Paint), at, face, CarColors[c.Paint % CarColors.Length], 1, true, c.State != CarState.Parked && Night > 0.2f); if (c.State != CarState.Parked) Beams(at, face, 2.2f); }
-        cars.End();
-        if (drivers.Count > a.Trucks.Count + a.Cars.Count) foreach (var gone in drivers.Keys.Where(k => k is Truck t ? !a.Trucks.Contains(t) : !a.Cars.Contains((Car)k)).ToList()) drivers.Remove(gone);
+        DrawJets(a, alpha, dt, camera, selected, Between); cars.End();
+        if (drivers.Count > a.Trucks.Count + a.Cars.Count + a.FuelTrucks.Count + a.Rides.Count) foreach (var gone in drivers.Keys.Where(k => k switch { Truck t => !a.Trucks.Contains(t), FuelTruck t => !a.FuelTrucks.Contains(t), Ride r => !a.Rides.Contains(r), _ => !a.Cars.Contains((Car)k) }).ToList()) drivers.Remove(gone);
         if (step) People(a);
         people.Draw(crowd, alpha, camera, dt, a.Ticks);
         if (Night > 0.1f) foreach (var (at, k) in homes) if (k > 0) lamps.Add(at + new Vector3(1.2f, 2.6f, -4.6f), new("ffcf8a"), 1.4f * Night, 2);
@@ -361,12 +361,12 @@ public partial class FieldView : Node3D
     (Vector3 at, Vector2 face) Drive(object who, VehicleShape shape, V2 pos, float heading, V2[] path, int leg, float alpha, float dt)
     {
         var look = new V2(MathF.Cos(heading), MathF.Sin(heading));
-        if (!drivers.TryGetValue(who, out var t)) { drivers[who] = t = new FieldTrip { Driver = new(shape) }; t.Driver.Put(pos, leg < path.Length && V2.Distance(pos, path[leg]) > 0.1f && leg == 0 && who is Car { State: CarState.Coming } ? V2.Normalize(path[leg] - pos) : look); }
+        if (!drivers.TryGetValue(who, out var t)) { drivers[who] = t = new FieldTrip { Driver = new(shape) }; t.Driver.Put(pos, leg < path.Length && V2.Distance(pos, path[leg]) > 0.1f && leg == 0 && who is Car { State: CarState.Coming } or Ride { State: RideState.Coming } ? V2.Normalize(path[leg] - pos) : look); }
         float left = 0; var p = pos; for (int i = leg; i < path.Length; i++) { left += V2.Distance(p, path[i]); p = path[i]; }
         if (path != t.Path && left > 0.1f)
         {
             bool busy = t.Driver.Left > 1; var way = new List<V2> { busy ? pos : t.Driver.Middle }; way.AddRange(path.Skip(leg).SkipLast(1)); var end = path[^1] - (path.Length - leg > 1 ? path[^2] : way[0]); var g = field!.Ground;
-            var solid = g.Things.Where(x => x.Kind is ThingKind.Hangar or ThingKind.Shed or ThingKind.Pump).ToArray();      // a copy, for the planning on another core
+            var solid = g.Things.Where(x => x.Kind is ThingKind.Hangar or ThingKind.Shed or ThingKind.Pump or ThingKind.JetHangar or ThingKind.Terminal).ToArray();      // a copy, for the planning on another core
             bool Free(V2 q) { var (x, y) = Grounds.CellOf(q); foreach (var o in solid) if (o.Covers(x, y)) return false; return true; }
             var space = new DriveSpace { Open = Free };
             if (who is Car)
@@ -414,18 +414,19 @@ public partial class FieldView : Node3D
         seen.Clear();
         foreach (var p in a.Parties)
         {
-            if (p.State is PartyState.Driving or PartyState.Aboard) continue;
+            if (p.State is PartyState.Driving or PartyState.Aboard || p.Cart) continue; if (p.State == PartyState.Lounge) { for (int i = 0; i < p.Size; i++) Lounger(a, p, i); continue; }
             for (int i = 0; i < p.Size; i++)
             {   // friends follow a step or two behind
                 var f = new V2(MathF.Cos(p.Heading), MathF.Sin(p.Heading)); var side = new V2(-f.Y, f.X);
                 Person((long)p.Trip * 32 + i, p.Pos - f * (i * 0.75f) + side * (i % 2 == 0 ? 0.35f : -0.5f), FieldTuning.Walk, f, PeopleView.Palette[(p.Trip * 7 + i * 5) % PeopleView.Palette.Length], i == 0 && p.Trip % 2 == 0);
             }
         }
+        SeatsLeft(a);
         foreach (var t in a.Trucks)
         {
             if (t.State != BuilderState.Working || a.Jobs.Find(j => j.Id == t.Job) is not { } j) continue;
             float all = V2.Distance(t.Pos, t.Site) / FieldTuning.Walk, k = all < 0.1f ? 1 : Math.Clamp(1 - t.WalkLeft / all, 0, 1);
-            if (j.Kind == JobKind.Desk && k >= 1) continue;     // indoors
+            if (j.Kind is JobKind.Desk or JobKind.Room && k >= 1) continue;     // indoors
             for (int i = 0; i < FieldTuning.BuildersPerTruck; i++)
             {   // once there, they move about the site
                 float spin = (float)a.Time * 0.11f + i * 2.6f + t.Id; bool big = j.Thing is not null; var work = new V2(MathF.Cos(spin), MathF.Sin(spin * 1.3f)) * (big ? 5.5f : 2.6f); bool walk = k < 1 || MathF.Sin((float)a.Time * 0.5f + i * 2) > 0;

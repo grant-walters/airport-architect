@@ -49,6 +49,7 @@ public static class FieldTuning
     public const float WaitedOut = -0.25f;          // goodwill for a flight that had to wait for the weather. Moving it in time costs nothing
     public const int HoldNotice = 60;               // minutes before a flight at which its pilot gives up on flying through it
     public const int ForecastToday = 6 * 60 + 5, ForecastAhead = 17 * 60;
+    public const double WeatherMargin = 2, TurnBackWithin = 10;     // minutes to spare for a plane that sets off before bad weather, and how long one caught at the runway looks for a way back
     public const int BeamCost = 900; public const float BeamHours = 6;
 
     // Goodwill, 0 to 100

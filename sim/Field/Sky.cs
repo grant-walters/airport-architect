@@ -59,7 +59,7 @@ public sealed partial class Aerodrome
     public double WetGap(Slot m, double at) => m.Landing && WeatherAt(at)?.Kind == SkyKind.Rain ? FieldTuning.WetGap : 0;
 
     /// <summary>Booked landings and takeoffs that this weather would hold up.</summary>
-    public List<(Trip t, Slot m)> Caught(Spell s) => [.. Trips.Where(t => t.State == TripState.Booked).SelectMany(t => t.Moves.Where(m => !m.Done && !m.Started && s.Covers(m.At) && Stops(t.Type, m.Landing, m.At) is not null).Select(m => (t, m)))];
+    public List<(Trip t, Slot m)> Caught(Spell s) => [.. Trips.Where(t => t.State == TripState.Booked).SelectMany(t => t.Moves.Where(m => !m.Done && !m.Started && !m.Guess && s.Covers(m.At) && Stops(t.Type, m.Landing, m.At) is not null).Select(m => (t, m)))];
 
     /// <summary>What a spell means for flying, in plain words.</summary>
     public string Explain(Spell s)
@@ -68,7 +68,7 @@ public sealed partial class Aerodrome
         if (s.Kind == SkyKind.Storm) return $"Thunderstorm {when}. Nobody lands, takes off, fuels or builds outside while lightning is close.";
         if (s.Kind == SkyKind.Rain) return $"Rain {when}. The runway gets slippery, so landings need {FieldTuning.WetGap:F0} more minutes between them.";
         if (s.Kind == SkyKind.Fog) return $"Fog {when}. " + (Ground.Strips.Exists(r => r.Beam) ? "The landing beam guides planes down, so they can still land." : "Nobody can land before it lifts. Takeoffs are fine.");
-        var small = FieldPlane.All.Where(p => p.Wind < s.Knots && p.Local + p.Visitor > 0).Select(p => p.Type.Name).ToList();
+        var small = FieldPlane.All.Where(p => p.Wind < s.Knots && (p.Local + p.Visitor > 0 || Stage >= 2 && p.Calls > 0)).Select(p => p.Type.Name).ToList();
         return $"Strong wind {when}, {s.Knots} knots. " + (small.Count == 0 ? "Planes here can take it." : $"Too much for the {string.Join(" and the ", small)}, which can't land or take off.");
     }
 
@@ -87,17 +87,40 @@ public sealed partial class Aerodrome
     // ---- Waiting it out ----
 
     /// <summary>A flight that is due, or late and caught, in weather it can't fly in gets the first time afterwards that fits, today or in the days after.</summary>
-    void WaitOut(Trip t, Slot m, Spell s)
+    void WaitOut(Trip t, Slot m, Spell s) => WaitOut(t, m, s, s.To, $"of the {s.Word}");
+    void WaitOut(Trip t, Slot m, Spell s, double end, string why)
     {
-        double was = m.At; bool here = t.Visitor && !m.Landing; var (first, second) = After(t, s.To);
+        double was = m.At; bool here = t.Visitor && !m.Landing; var (first, second) = After(t, end);
         if (!m.Landing) foreach (var x in Parties) if (x.Trip == t.Id) GoHome(x);
-        foreach (var (x, at) in new[] { (t.Moves[0], first), (t.Moves[^1], second) }) if (!x.Done && x.At != at) { x.At = at; x.Wanted = null; }
+        foreach (var (x, at) in new[] { (t.Moves[0], first), (t.Moves[^1], second) }) if (!x.Done && x.At != at) { Agreed(t, x, at); x.At = at; x.Wanted = null; }
         m.HeldBy = s.Word; m.HeldFrom = was;
-        if (t.Visitor && !t.Moves[0].Done && FreeSpot(t, first, second) is { } spot) t.Spot = spot.Id;
-        if (here && DayOf(m.At) > DayOf(was)) Earn(MoneyKind.VisitorParking, FieldTuning.VisitorNight * (DayOf(m.At) - DayOf(was)));
+        if (t.Visitor && !t.Moves[0].Done && FreeSpot(t, first, second + Unsure(t)) is { } spot) t.Spot = spot.Id;
+        if (here && DayOf(m.At) > DayOf(was)) Earn(MoneyKind.VisitorParking, NightFee(t) * (DayOf(m.At) - DayOf(was)));
         if (!t.MovingIn) Please(t, FieldTuning.WaitedOut);
         Measure(t);
-        Tell($"{t.Name} can't {(m.Landing ? "land" : "take off")} at {Planner.Clock(was % 1440)} because of the {s.Word}, and will {(m.Landing ? "land" : "leave")} {When(m.At)} instead.", 0, Ground.Find(t.Spot)?.Center);
+        Tell($"{t.Name} can't {(m.Landing ? "land" : "take off")} at {Planner.Clock(was % 1440)} because {why}, and will {(m.Landing ? "land" : "leave")} {When(m.At)} instead.", 0, Ground.Find(t.Spot)?.Center);
+        if (!here) return;
+        // Whoever has its spot next gets another one, or comes later if there is none.
+        for (int i = 0; i < 9 && MakeRoom(t, m.At, true) is { } next; i++)
+        {
+            if (next.Moves[0].Started) { StaysOn(t, m.At); return; }
+            WaitOut(next, next.Moves[0], s, m.At + 10, $"{t.Name} is still on the only spot for it, held up by the {s.Word}");
+        }
+    }
+
+    /// <summary>
+    /// The weather turned while this plane was on its way to the runway, so it goes back to its parking place and waits there.
+    /// False if there is no way back just now, because others are behind it.
+    /// </summary>
+    bool TurnBack(Craft c, Spell s)
+    {
+        if (Trips.Find(t => t.Id == c.Trip) is not { State: TripState.Booked, Next: { Landing: false } m } t || Ground.Find(c.Pilot != 0 ? Pilots.Find(p => p.Id == c.Pilot)?.Home ?? 0 : t.Spot) is not { } home || !PlaceFree(home, c)) return false;
+        if (c.Hold < 0 || c.Hold >= c.Route.Count || IsSection(c.Route[c.Hold]) || Doors(home) is not { Count: > 0 } doors || FindRoute([c.Route[c.Hold]], doors.Contains) is not { } r) return false;
+        var crossed = r.Where(IsSection).Select(StripOf).Distinct().ToList(); if (crossed.Exists(x => x.Id != c.Strip && !StripFree(x))) return false;
+        var wide = Widen(r, null, home); if (InTheWay(wide, c, wide.Count - 1, false, 5, -1, crossed.Count > 0 ? crossed[0].Id : 0) is not null) return false;
+        var pts = new List<System.Numerics.Vector2> { c.Pos }; AddRoute(pts, r, 1); pts.Add(DoorPoint(home, c)); pts.Add(ParkPoint(home, c));
+        c.Strip = crossed.Count > 0 ? crossed[0].Id : 0; Follow(c, pts, wide, home.Id, 7); c.State = CraftState.Taxiing; c.Hold = -1; c.Runway = 0; c.Why = ""; c.TurnedBack = true; m.Started = false;
+        WaitOut(t, m, s); return true;
     }
 
     (double first, double second) After(Trip t, double end)
@@ -107,14 +130,14 @@ public sealed partial class Aerodrome
         bool Busy(double f, double e) => t.Pilot != 0 && Trips.Exists(o => o != t && o.Pilot == t.Pilot && o.State == TripState.Booked && o.Moves[0].At < e + 20 && f < o.Moves[^1].At + 20);
         for (int day = 0; day < 4; day++)
         {
-            double from = Round(Math.Max(day == 0 ? end : midnight + day * 1440 + FieldTuning.Dawn + 30, Now + FieldTuning.MoveNotice)), dusk = midnight + day * 1440 + FieldTuning.Dusk;
+            double from = Round(Math.Max(day == 0 ? end : midnight + day * 1440 + FieldTuning.Dawn + 30, Now + FieldTuning.MoveNotice)), dusk = midnight + day * 1440 + Dusk;
             for (double x = from; x <= dusk; x += FieldTuning.SlotStep)
             {
                 if (one) { if (Clash(t, t.Moves[^1], x) is null) return (t.Moves[0].Done ? a : x, x); continue; }
                 if (Clash(t, t.Moves[0], x) is not null) continue;
                 double back = t.Visitor && b - x >= FieldTuning.ShortestStay ? b : x + stay; if (stay < 1440 && back > dusk) back = Math.Floor(dusk / FieldTuning.SlotStep) * FieldTuning.SlotStep;      // a shorter flight, to be down by dusk
                 for (int d = 0; d <= 60; d += FieldTuning.SlotStep) foreach (double y in d == 0 ? new[] { back } : [back + d, back - d])
-                    if (y >= x + FieldTuning.ShortestStay && Clash(t, t.Moves[^1], y) is null && !Busy(x, y) && (!t.Visitor || FreeSpot(t, x, y) is not null)) return (x, y);
+                    if (y >= x + FieldTuning.ShortestStay && Clash(t, t.Moves[^1], y) is null && !Busy(x, y) && (!t.Visitor || FreeSpot(t, x, y + Unsure(t)) is not null)) return (x, y);
             }
         }
         return one ? (t.Moves[0].Done ? a : end, end) : (end, Math.Max(b, end + FieldTuning.ShortestStay));       // hardly ever: go right after it, and wait in line
@@ -127,7 +150,7 @@ public sealed partial class Aerodrome
     (double later, double earlier) Excuse(Trip t)
     {
         double later = 0, earlier = 0;
-        foreach (var m in t.Moves) if (!m.Done && Stops(t.Type, m.Landing, m.Asked) is { } s) { later = Math.Max(later, s.To - m.Asked); earlier = Math.Max(earlier, m.Asked - s.From + FieldTuning.SlotStep); }
+        foreach (var m in t.Moves) if (!m.Done && !m.Guess && Stops(t.Type, m.Landing, m.Asked) is { } s) { later = Math.Max(later, s.To - m.Asked); earlier = Math.Max(earlier, m.Asked - s.From + FieldTuning.SlotStep); }
         return (later, earlier);
     }
 

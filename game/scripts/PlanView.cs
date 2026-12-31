@@ -81,10 +81,11 @@ public partial class PlanView : Node3D
     {
         var c = Tint(fit); var f = t.Front; var size = scaled ?? Vector3.One; float w = t.W * Cell, h = t.H * Cell, turn = turned ?? MathF.Atan2(-f.X, -f.Y); var center = t.Center + shift;
         Plate(Around(center, (w - 0.5f) * size.X, (h - 0.5f) * size.Z), c with { A = strength }, fit == Fit.Ordered ? 0.16f : 0.22f);
-        string? model = t.Kind switch { ThingKind.Hangar => "hangar", ThingKind.TieDown => "tie", ThingKind.Pump => "pump", ThingKind.Bench => "bench", ThingKind.Shed => "shed", _ => null };
+        string? model = t.Kind switch { ThingKind.Hangar => "hangar", ThingKind.TieDown => "tie", ThingKind.Pump => "pump", ThingKind.Bench => "bench", ThingKind.Shed => "shed", ThingKind.JetHangar => "jet_hangar", ThingKind.FuelDepot => "fuel_depot", ThingKind.Terminal => "terminal", _ => null };
         if (model is not null) Model(model, At(center, 0.03f + up), turn, fit, size);
         if (t.Kind == ThingKind.CarPark) for (int i = 0; i <= 4; i++) foreach (float z in new[] { -4.8f, 4.8f }) Box(center + new V2(-8.4f + i * 4.2f, z) * size.X, 0.2f, 5.2f * size.Z, c with { A = 0.9f * strength });
-        if (t.Def.Needs.Length == 0) return;
+        if (t.Kind == ThingKind.Terminal) Model("terminal_roof", At(center, 0.03f + up), turn, fit, size);
+        if (t.Def.Needs.Length == 0) return; if (t.Def.Needs == "road behind") { f = -f; turn += MathF.PI; }
         // An arrow just outside the open side, nudging toward what it needs
         float nudge = fit == Fit.Ordered ? 0 : 0.5f * MathF.Sin((float)(clock * 6 % Math.Tau)); var tip = center + f * ((t.Rot % 2 == 0 ? h : w) / 2 + 2.6f + nudge);
         if (usedArrows == arrows.Count) { var n = new MeshInstance3D { Mesh = arrow ??= Arrow(), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off }; AddChild(n); arrows.Add(n); }

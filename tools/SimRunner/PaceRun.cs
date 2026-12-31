@@ -10,7 +10,7 @@ static class PaceRun
         int starts = args.Skip(1).Where(a => a[0] != '-').Select(int.Parse).FirstOrDefault(24); bool first = args.Contains("-runway"); var r = new (double ordered, double paved, double done)[starts];
         Parallel.For(0, starts, i =>
         {
-            var a = Aerodrome.New("Port Merrow", "PMR", i + 1); a.ClearSkies = args.Contains("-clear"); a.Thunderstorms = args.Contains("-storms"); var p = new FieldPlayer(a, true, first); double ordered = 0, paved = 0;
+            var a = Aerodrome.New("Port Merrow", "PMR", i + 1); a.ClearSkies = args.Contains("-clear"); a.Thunderstorms = args.Contains("-storms"); var p = new FieldPlayer(a, runwayFirst: first); double ordered = 0, paved = 0;
             while (a.Day < 25 && !(first && paved > 0)) { a.Step(); p.Think(); if (ordered == 0 && a.Jobs.Exists(j => j.Kind == JobKind.Pave)) ordered = a.Now; if (paved == 0 && a.Ground.Strips[0].AllPaved) paved = a.Now; if (a.Ticks % 600 == 0 && a.NextStage().All(q => q.Done)) break; }
             r[i] = (ordered, paved, a.Now);
         });
