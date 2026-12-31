@@ -151,7 +151,7 @@ public sealed partial class Aerodrome
         t.Ahead = first - Now > 5 * 60; t.Deadline = Now + AnswerTime(first - Now, ExecutiveTuning.AnswerMinutes);
         t.Moves.Add(new Slot { Landing = owner is null, At = first }); t.Moves.Add(new Slot { Landing = owner is not null, At = second, Guess = owner is null });
         if (owner is null) t.CallAt = second + Between(-ExecutiveTuning.EarlierBy, ExecutiveTuning.LaterBy) - ExecutiveTuning.NoticeLeast; else t.Wanted = first;
-        Measure(t); Trips.Add(t); Today.Requests++; LastAsked = Now;
+        Measure(t); Trips.Add(t); Today.Requests++; LastAsked = Now; Desk(t);
     }
 
     /// <summary>What one night costs a visitor.</summary>
