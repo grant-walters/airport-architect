@@ -161,7 +161,7 @@ public partial class Main : Node
         {
             campaign.SetPressedNoSignal(mode == 0); later.SetPressedNoSignal(mode == 1); sandbox.SetPressedNoSignal(mode == 2); jets.SetPressedNoSignal(mode == 3); options.Visible = mode == 2;
             about.Text = mode == 0 ? "Start with a dirt strip, a shed and two local pilots, and make it a place people want to fly to. This is the first stage, and the first jets come later."
-                : mode == 3 ? "Skip the first stage. Start with its paved runway, its pilots, a front desk and $18,000, on the day private jets begin to call. This is a first draft."
+                : mode == 3 ? $"Skip the first stage. Start with its paved runway, its pilots, a front desk and {Ui.Money(AirportSim.ExecutiveTuning.StartingMoney)}, on the day private jets begin to call. This is a first draft."
                 : mode == 1 ? "The airport from build 4: a small office with two stands, then airlines. It will be reworked to follow on from the campaign." : "The airport from build 4, with what you like switched on.";
             ShowTitle();
         }
