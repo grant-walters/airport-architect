@@ -6,7 +6,8 @@ Each step should end with a version that is playable and worth keeping. If the p
 | --- | --- | --- |
 | Prototype | One runway, four stands, a terminal you draw, one busy morning | Built |
 | 1. Small airport | Private airfield and regional stages, money, grants, airline offers, fire station, basic sandbox | Built and playtested once. Being reworked after it |
-| 1b. Recreational airfield | A smaller, livelier start: a dirt strip, landing requests through the day, hangars and tie-downs, runways drawn in tiles, builders who take time | Next |
+| 1b. Recreational airfield | A smaller, livelier start: a dirt strip, landing requests through the day, hangars and tie-downs, runways drawn in tiles, builders who take time | Built, waiting for its first playtest |
+| 1c. Executive airport | Private planes, a lounge, runway lights, closing part of a runway. Then the airline stages are moved onto the same foundation | After that playtest |
 | 2. Busy airport | Multiple floors, piers and bridges, basement belts, tag sorting, vehicle depots, weather, basic threats | |
 | 3. International | Passport control, second runway, serious attacks, flight map | |
 | 4. Hub | Connections, trains, automated baggage, full campaign | |
@@ -14,12 +15,20 @@ Each step should end with a version that is playable and worth keeping. If the p
 
 ## What step 1 left for later
 
-- Hangars and overnight parking for private planes. The local pilots are one customer for now.
-- Drawing your own runway and taxiways. The runway has two lengths and a fixed place.
+- The airline stages still use a fixed runway, instant building and the older day-by-day simulation.
 - Choosing where car parks go. They fill one area, a row at a time.
 - The number balance has been checked only with an automatic player, not with people.
 
-## Known limits
+## Known limits of the recreational airfield
+
+- Checked only with an automatic player, which needs 11 to 13 days for the stage. The aim is 8 to 12.
+- The automatic player sometimes went more than two hours of game time between requests, over a minute at 10×.
+- Planes always land and take off in the same direction. There is no wind.
+- Runways can't cross, and nor can roads and taxiways.
+- Closing only part of a runway, and using a taxiway as a temporary one, wait for the next stage.
+- The next stage isn't built, so an airfield that reaches it just carries on.
+
+## Known limits of the airline stages
 
 - Building takes no time yet. Orders already wait in a queue (`Construction.cs`), so build times and crews can be added there.
 - Longer or shorter runways wait until no plane is moving. Runways can't be closed on purpose yet.

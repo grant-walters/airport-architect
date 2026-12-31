@@ -5,7 +5,7 @@ using Godot;
 
 namespace AirportGame;
 
-public enum Surface { Runway, Taxiway, Apron, Road }
+public enum Surface { Runway, Taxiway, Apron, Road, Dirt, Gravel }
 
 /// <summary>
 /// The ground and everything paved on it. Surfaces are filled in on a grid of 1 metre squares, in any shape, and the shader
@@ -15,11 +15,14 @@ public partial class Paving : Node3D
 {
     // The part of the world that can be paved, in metres.
     const int X0 = -440, Z0 = -240, W = 1200, H = 380;
-    readonly bool[][] filled = [new bool[W * H], new bool[W * H], new bool[W * H], new bool[W * H]];
+    readonly bool[][] filled = [new bool[W * H], new bool[W * H], new bool[W * H], new bool[W * H], new bool[W * H], new bool[W * H]];
+    /// <summary>How rounded taxiway corners are, inside and outside. A taxiway has to be wider than twice the second.</summary>
+    public float Inner = 15, Outer = 10;
+    Task<(byte[] edges, byte[]? soil)>? working; bool again;
     readonly ShaderMaterial ground = new() { Shader = GD.Load<Shader>("res://shaders/ground.gdshader") };
     readonly MeshInstance3D paint = new() { CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
     readonly List<Vector3> at = []; readonly List<Color> colors = []; readonly List<int> order = [];
-    readonly float[][] depth = [[], [], [], []];
+    readonly float[][] depth = [[], [], [], [], [], []];
 
     public override void _Ready()
     {
@@ -101,20 +104,46 @@ public partial class Paving : Node3D
         }
     }
 
-    public void End()
+    public void End() { Show(Work(filled)); Paint(); }
+
+    /// <summary>Like End, but works out the edges on other cores, so building a tile at a time never makes the picture stutter.</summary>
+    public void EndSoon() { Paint(); if (working is not null) { again = true; return; } var copy = Array.ConvertAll(filled, f => (bool[])f.Clone()); working = Task.Run(() => Work(copy)); }
+    public override void _Process(double delta)
+    {
+        if (working is not { IsCompleted: true } done) return;
+        working = null; Show(done.Result); if (again) { again = false; EndSoon(); }
+    }
+
+    (byte[], byte[]?) Work(bool[][] filled)
     {
         // Taxiway corners are rounded together with what they join, so planes get a curve onto the runway and the apron.
-        var joined = new bool[W * H];
+        var joined = new bool[W * H]; bool earth = Array.IndexOf(filled[4], true) >= 0 || Array.IndexOf(filled[5], true) >= 0;
         for (int i = 0; i < joined.Length; i++) joined[i] = filled[0][i] | filled[1][i] | filled[2][i];
         Parallel.Invoke(
             () => depth[0] = Edges(filled[0]),
-            () => depth[1] = Round(joined, 15, 10),
+            () => depth[1] = Array.IndexOf(filled[1], true) < 0 && earth ? Edges(filled[1]) : Round(joined, Inner, Outer),
             () => depth[2] = Round(filled[2], 0, 3),
-            () => depth[3] = Round(filled[3], 2, 3));
-        var data = new Half[W * H * 4];
-        Parallel.For(0, H, z => { for (int i = z * W; i < z * W + W; i++) for (int k = 0; k < 4; k++) data[i * 4 + k] = (Half)Math.Clamp(depth[k][i], -40, 40); });
-        ground.SetShaderParameter("edges", ImageTexture.CreateFromImage(Image.CreateFromData(W, H, false, Image.Format.Rgbah, System.Runtime.InteropServices.MemoryMarshal.AsBytes<Half>(data).ToArray())));
+            () => depth[3] = Round(filled[3], 2, 3),
+            () => { if (earth) depth[4] = Round(filled[4], 6, 3.5f); },
+            () => { if (earth) depth[5] = Round(filled[5], 5, 2.5f); });
+        byte[] Pack(int from, int n)
+        {
+            var data = new Half[W * H * n];
+            Parallel.For(0, H, z => { for (int i = z * W; i < z * W + W; i++) for (int k = 0; k < n; k++) data[i * n + k] = (Half)Math.Clamp(depth[from + k][i], -40, 40); });
+            return System.Runtime.InteropServices.MemoryMarshal.AsBytes<Half>(data).ToArray();
+        }
+        return (Pack(0, 4), earth ? Pack(4, 2) : null);
+    }
 
+    void Show((byte[] edges, byte[]? soil) d)
+    {
+        ground.SetShaderParameter("edges", ImageTexture.CreateFromImage(Image.CreateFromData(W, H, false, Image.Format.Rgbah, d.edges)));
+        ground.SetShaderParameter("earthy", d.soil is not null);
+        if (d.soil is not null) ground.SetShaderParameter("soil", ImageTexture.CreateFromImage(Image.CreateFromData(W, H, false, Image.Format.Rgh, d.soil)));
+    }
+
+    void Paint()
+    {
         var mesh = new ArrayMesh();
         if (at.Count > 0)
         {

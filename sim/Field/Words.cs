@@ -1,0 +1,55 @@
+using System.Numerics;
+
+namespace AirportSim;
+
+/// <summary>Something that needs the player, and where to look.</summary>
+public sealed record Alert(string Text, Vector2? At, int Craft = 0, bool Bad = true);
+
+public sealed partial class Aerodrome
+{
+    static string Lower(ThingKind k) => ThingDef.Get(k).Name.ToLowerInvariant();
+
+    /// <summary>What is going wrong right now, worst first, in plain words.</summary>
+    public List<Alert> Alerts()
+    {
+        var list = new List<Alert>();
+        foreach (var c in Crafts.Where(c => c.Why.Length > 0).OrderBy(c => c.WaitFrom))
+        {
+            var t = Trips.Find(t => t.Id == c.Trip); if (t is null) continue; double late = Now - c.WaitFrom;
+            if (c.State == CraftState.Circling && late > 1) list.Add(new($"{t.Name} is circling: {c.Why}. {late:F0} minutes so far.", null, c.Id));
+            else if (c.State != CraftState.Circling && t.State == TripState.Booked && c.PumpWait >= 0) list.Add(new($"{t.Name} is waiting for fuel: {c.Why}. {Now - c.PumpWait:F0} minutes so far.", c.Pos, c.Id));
+            else if (c.State != CraftState.Circling && t is { Next.Landing: false } && Now > t.Next.At + 3) list.Add(new($"{t.Name} can't leave: {c.Why}. {Now - t.Next.At:F0} minutes late.", c.Pos, c.Id));
+        }
+        foreach (var t in Ground.Things) if (Ground.Lacks(t) is { } why) list.Add(new($"{t.Def.Name}: {why}", t.Center));
+        if (!Ground.Things.Exists(t => t.Kind == ThingKind.Pump)) list.Add(new("There is no fuel pump, so nobody can buy fuel.", null));
+        foreach (var s in Ground.Strips.Where(s => s.ClosedAt(Now))) list.Add(new(s.Closed == Closure.Nights ? $"{s.Name} is closed for the night." : $"{s.Name} is closed.", s.Section(s.Length / 2), 0, false));
+        foreach (var s in Ground.Strips.Where(s => s.Closed != Closure.Open && !Jobs.Exists(j => j.Strip == s.Id))) list.Add(new($"{s.Name} is still set to close, and no work is planned on it.", s.Section(s.Length / 2)));
+        foreach (var j in Jobs.Where(j => j.Why == "The truck can't get there")) list.Add(new($"{JobTitle(j)}: the truck can't get there.", SiteOf(j)));
+        foreach (bool hangar in new[] { true, false })
+        {
+            int n = Waiting.Count(p => p.WantsHangar == hangar); if (n == 0) continue; string what = hangar ? "hangar" : "tie-down"; bool free = FreeHomes.Any(h => h.Kind == (hangar ? ThingKind.Hangar : ThingKind.TieDown));
+            list.Add(new($"{n} {(n == 1 ? "pilot wants" : "pilots want")} to lease a {what}{(free ? ", and one is free. See Pilots." : hangar ? ". Build one and lease it in Pilots." : ", and none is free.")}", null, 0, false));
+        }
+        if (Money < 0) list.Add(new($"You owe ${-Money:N0}. Nothing can be built until that's paid.", null));
+        return list;
+    }
+
+    public string Describe(Craft c)
+    {
+        var t = Trips.Find(t => t.Id == c.Trip); string to = c.Dest != 0 && Ground.Find(c.Dest) is { } d ? Lower(d.Kind) : "runway";
+        string next = t is { State: TripState.Booked, Next: { } n } ? $" {(n.Landing ? "Back" : "Leaves")} {When(n.At)}." : "";
+        string why = c.Why.Length > 0 && t is { State: TripState.Booked } ? $" Waiting: {c.Why}." : "";
+        return c.State switch
+        {
+            CraftState.Away => "Away flying." + next, CraftState.Circling => c.Why.Length > 0 ? $"Circling: {c.Why}." : "On the way in.",
+            CraftState.Landing => c.Height > 0 ? "Landing." : "Slowing down on the runway.",
+            CraftState.Taxiing => c.Strip != 0 ? $"Rolling along the runway to the {to}. Nobody else can use it until it's clear." : c.Dest == 0 ? "Taxiing out to the runway." : $"Taxiing to the {to}.",
+            CraftState.Pumping => c.FuelLeft > 0 ? $"Filling up. {MathF.Ceiling(c.FuelLeft):F0} minutes left." : "Finished at the pump." + why + next,
+            CraftState.Holding => $"Ready to go, waiting for the runway{(c.Why.Length > 0 ? $": {c.Why}" : "")}.", CraftState.TakingOff => c.Height > 0 ? "Taking off." : "On the runway, about to go.",
+            _ => "Parked." + why + next,
+        };
+    }
+
+    public string Describe(Truck t) => Jobs.Find(j => j.Id == t.Job) is { } j ? $"{(t.State == BuilderState.Driving ? "On the way to: " : "Working on: ")}{JobTitle(j)}." : t.State == BuilderState.Driving ? "Heading back to the shed." : "Waiting for work.";
+    public string Describe(Party p) => Trips.Find(t => t.Id == p.Trip) is not { } t ? "Heading home." : p.State switch { PartyState.ToPlane => $"{t.Name}{(p.Size > 1 ? $" and {p.Size - 1} {(p.Size == 2 ? "friend" : "friends")}" : "")}, walking to the plane.", PartyState.Leaving => $"{t.Name}{(p.Size > 1 ? " and company" : "")}, done flying.", _ => $"{t.Name}, getting ready." };
+}
