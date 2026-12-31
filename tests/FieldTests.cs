@@ -229,6 +229,7 @@ public class FieldTests
         var moving = a.Crafts.Where(c => c.Moves && c.Height < 1).ToList();
         for (int i = 0; i < moving.Count; i++) for (int k = i + 1; k < moving.Count; k++) Assert.True(Vector2.Distance(moving[i].Pos, moving[k].Pos) > 8.9f, $"{Planner.Clock(a.Minute)}: {Where(moving[i])} / {Where(moving[k])}");
         foreach (var s in a.Ground.Strips) Assert.True(a.Crafts.Count(c => c.Strip == s.Id) <= 1);
+        foreach (var c in a.Crafts.Where(c => c.State == CraftState.TakingOff && c.Speed < 1)) if (a.Ground.Strips.Find(s => s.Id == c.Strip) is { } from) Assert.False(from.DarkAt(a.Minute + 15) && from.DarkAt(a.Minute - 15), Where(c));
     }
 
     [Fact]
@@ -374,5 +375,14 @@ public class FieldTests
         var first = Visit(a, 600, 660); var second = Visit(a, 720, 780); Assert.Null(a.Approve(first)); Assert.Null(a.Approve(second)); while (!first.Moves[0].Done || a.Now < 612) a.Step();
         Assert.Contains(second.Name, a.CantPropose(first, 600, 780)); Assert.False(a.Propose(first, 600, 780).yes); Assert.Equal(660, first.Moves[1].At); Assert.Null(a.CantPropose(first, 600, 690));
         a.Ground.Things.Add(free[1]); Assert.True(a.Propose(first, 600, 780).yes); Assert.Equal(780, first.Moves[1].At); Assert.Equal(free[1].Id, second.Spot); Assert.Equal(free[0].Id, first.Spot);
+    }
+
+    [Fact]
+    public void A_plane_caught_by_the_dark_at_the_runway_waits_for_morning()
+    {
+        var a = TightRun.Field(); a.Coming.Clear(); a.Trips.Clear(); var v = Visit(a, 1000, 1090); Assert.Null(a.Approve(v)); void Quietly() { foreach (var x in a.Asking.ToList()) a.Decline(x); a.Coming.Clear(); }
+        while (!a.Crafts.Exists(c => c.Trip == v.Id && c.State == CraftState.Holding)) { a.Step(); Quietly(); Assert.Equal(1, a.Day); if (a.Crafts.Exists(c => c.Trip == v.Id && c.State == CraftState.Taxiing) && v.Moves[1].Started) a.Close(a.Ground.Strips[0], Closure.From); }
+        Until(a, 1300, null, Quietly); a.Close(a.Ground.Strips[0], Closure.Open); Until(a, 1400, null, Quietly); Assert.False(v.Moves[1].Done); Assert.True(a.Quiet); Assert.Contains("morning", a.Crafts.Find(c => c.Trip == v.Id)!.Why);
+        Until(a, 1440 + FieldTuning.Dawn + 30, null, Quietly); Assert.True(v.Moves[1].Done); Assert.True(v.Moves[1].From % 1440 > FieldTuning.Dawn - 11);
     }
 }

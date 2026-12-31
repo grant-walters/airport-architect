@@ -10,18 +10,19 @@ public sealed partial class Aerodrome
     /// Before a visitor stays longer: gives everyone booked on the same spot until then another one. Returns the first who can't get one, or null.
     /// Nothing changes unless it is for real.
     /// </summary>
-    Trip? MakeRoom(Trip t, double until, bool really)
+    Trip? MakeRoom(Trip t, double until, bool really, List<Trip>? all = null)
     {
         if (!t.Visitor) return null; Trip? stuck = null; var was = new List<(Trip o, int spot)>();
         foreach (var o in Trips.Where(o => o != t && o.State == TripState.Booked && o.Spot == t.Spot && !o.Moves[0].Done && o.Moves[0].At - 10 < until).OrderBy(o => o.Moves[0].At).ToList())
-            if (FreeSpot(o, o.Moves[0].At, GoneBy(o), t.Spot) is { } other) { was.Add((o, o.Spot)); o.Spot = other.Id; if (really) Measure(o); } else stuck ??= o;
+            if (FreeSpot(o, o.Moves[0].At, GoneBy(o), t.Spot) is { } other) { was.Add((o, o.Spot)); o.Spot = other.Id; if (really) Measure(o); } else { stuck ??= o; all?.Add(o); }
         if (!really) foreach (var (o, spot) in was) o.Spot = spot;
         return stuck;
     }
     /// <summary>A visitor stays longer than planned, whatever that does to the bookings after it.</summary>
     void StaysOn(Trip t, double until)
     {
-        if (MakeRoom(t, until, true) is { } late) Tell($"{late.Name} may find no free spot at {Planner.Clock(late.Moves[0].At % 1440)}, because {t.Name} is still here.", -1);
+        var late = new List<Trip>(); MakeRoom(t, until, true, late);
+        foreach (var o in late) Tell($"{o.Name} may find no free spot {When(o.Moves[0].At)}, because {t.Name} is still here.", -1);
     }
     static string Outstays(Trip o) => $"{o.Name} is booked on that spot from {Planner.Clock(o.Moves[0].At % 1440)}, and no other is free.";
 
