@@ -59,9 +59,9 @@ public sealed partial class Aerodrome
     public string? CantAddRoom(TerminalRoom r)
     {
         if (Terminal is not { } t) return "Build a private terminal first.";
-        if (t.Rooms.Contains(r.Id)) return "It's already there.";
-        if (Jobs.Exists(j => j.Kind == JobKind.Room && j.Room == r.Id)) return "It's on the builders' list.";
-        if (r.Id == "catering" && !t.Rooms.Contains("kitchen")) return "It needs the hot kitchen first.";
+        if (t.Rooms.Contains(r.Id)) return "Already built.";
+        if (Jobs.Exists(j => j.Kind == JobKind.Room && j.Room == r.Id)) return "Already ordered.";
+        if (r.Id == "catering" && !t.Rooms.Contains("kitchen")) return "Needs the hot kitchen.";
         return null;
     }
     public string? OrderRoom(TerminalRoom r) => CantAddRoom(r) ?? Order(new Work { Kind = JobKind.Room, Room = r.Id, Cost = r.Cost, Hours = r.Hours, Crew = 6 });
@@ -71,7 +71,7 @@ public sealed partial class Aerodrome
     {
         if (InLounge > Seats && Terminal is not null) standing += Tuning.Tick / Tuning.SecondsPerGameMinute; else standing = 0;
         if (standing < ExecutiveTuning.CrowdedAfter) return;
-        if (!Crowded) Tell($"There aren't enough seats in the terminal: {InLounge} guests for {Seats}. Until guests forget it, comfort counts one level lower.", -1, Terminal!.Center);
+        if (!Crowded) Tell($"Terminal overcrowded: {InLounge} guests, {Seats} seats. Comfort drops 1 level for a while.", -1, Terminal!.Center);
         CrowdedUntil = Now + ExecutiveTuning.CrowdedFor;
     }
 

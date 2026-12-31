@@ -235,7 +235,7 @@ public sealed partial class Aerodrome
         JetFlights++; double late = Now - (m.Landing ? m.At : Math.Min(m.At, t.Wanted)) - (m.Landing ? 0 : 6);
         if (m.Landing)
         {
-            if (t.Type.Jet && !JetLanded) { JetLanded = true; Tell("Your first private jet has landed. You can now call this an executive airport, under Menu.", 1); }
+            if (t.Type.Jet && !JetLanded) { JetLanded = true; Tell("Your first private jet has landed. You can now use the title Executive Airport (see Office).", 1); }
             t.LateLanding = (float)late; if (t.Visitor) return;
         }
         int stars = 5; string? worst = null; void Off(int n, string why) { stars -= n; worst ??= why; }
@@ -297,13 +297,13 @@ public sealed partial class Aerodrome
     void JetAlerts(List<Alert> list)
     {
         if (Stage < 2) return;
-        foreach (var t in Impatient.Reverse()) list.Insert(0, new($"{t.Name} wants to leave at {Planner.Clock(t.Wanted % 1440)}, but someone else has the runway. Decide on the right.", Ground.Find(t.Spot)?.Center, t.Craft));
-        if (Terminal is null) list.Add(new("There is no private terminal, so jet guests wait in the shed. Few of them put up with that.", null, 0, false));
+        foreach (var t in Impatient.Reverse()) list.Insert(0, new($"{t.Name} wants to leave at {Planner.Clock(t.Wanted % 1440)}, but the runway is taken.", Ground.Find(t.Spot)?.Center, t.Craft));
+        if (Terminal is null) list.Add(new("No private terminal: only the odd Jack Air will visit.", null, 0, false));
         else if (Crowded) list.Add(new($"Guests say the terminal is too full, so comfort counts as {Comfort} instead of {BuiltComfort} until {When(CrowdedUntil)}.", Terminal.Center));
-        if (FuelTrucks.Count == 0 && Trips.Exists(t => t.State == TripState.Booked && t.Type.Jet && t.WantsFuel)) list.Add(new("Jets expect a fuel truck to come to them, and you have none. Build a fuel depot.", null));
+        if (FuelTrucks.Count == 0 && Trips.Exists(t => t.State == TripState.Booked && t.Type.Jet && t.WantsFuel)) list.Add(new("No fuel trucks: jets can't refuel. Build a fuel depot.", null));
         foreach (var p in Locals.Where(p => p.LeavesOn > 0)) list.Add(new($"{p.Name} leaves {(p.LeavesOn - Day <= 0 ? "tonight" : p.LeavesOn - Day == 1 ? "tomorrow night" : $"in {p.LeavesOn - Day} days")}: there is {Misses(p.Type.Expects) ?? "nothing wrong any more"}.", Ground.Find(p.Home)?.Center));
         int n = Waiting.Count(p => p.Jet); bool free = Waiting.Any(p => p.Jet && Ground.Things.Exists(h => h.Kind == ThingKind.JetHangar && CantLease(p, h) is null));
-        if (n > 0) list.Add(new($"{n} jet {(n == 1 ? "owner wants" : "owners want")} hangar space{(free ? ", and there is room. See Pilots." : ". It takes a jet hangar with room for them.")}", null, 0, false));
+        if (n > 0) list.Add(new($"{n} jet {(n == 1 ? "owner wants" : "owners want")} hangar space{(free ? ". There is room." : ".")}", null, 0, false));
     }
 
     List<Requirement> AfterExecutive()
@@ -311,12 +311,12 @@ public sealed partial class Aerodrome
         string best = Jets.MaxBy(p => p.Expects)!.Id; int happy = HappyJets.GetValueOrDefault(best), based = Locals.Count(p => p.Jet);
         return
         [
-            new($"A {AircraftType.Get(best).Model} leaves happy", happy > 0, happy > 0 ? "It did" : "Not yet. See Guests for what it needs"),
-            new($"Comfort {ExecutiveTuning.GoalComfort}, {LevelName(ExecutiveTuning.GoalComfort).ToLowerInvariant()}", BuiltComfort >= ExecutiveTuning.GoalComfort, $"It's {BuiltComfort}, {LevelName(BuiltComfort).ToLowerInvariant()}"),
-            new("Flights by jets and the Jack Air", JetFlights >= ExecutiveTuning.GoalJets, $"{Math.Min(JetFlights, ExecutiveTuning.GoalJets)} of {ExecutiveTuning.GoalJets}"),
-            new("Jets based here", based >= ExecutiveTuning.GoalBased, $"{based} of {ExecutiveTuning.GoalBased}"),
-            new("Runway lights", Ground.Strips.Exists(s => s.Lit), Ground.Strips.Exists(s => s.Lit) ? "On every evening" : "None yet. Click the runway"),
-            new("Pilots and guests speak well of you", Goodwill >= ExecutiveTuning.GoalGoodwill, $"Goodwill {Goodwill:F0} of {ExecutiveTuning.GoalGoodwill:F0}"),
+            new($"Happy {AircraftType.Get(best).Model} visit", happy > 0, $"{Math.Min(happy, 1)} / 1"),
+            new("Terminal comfort", BuiltComfort >= ExecutiveTuning.GoalComfort, $"{Math.Min(BuiltComfort, ExecutiveTuning.GoalComfort)} / {ExecutiveTuning.GoalComfort}"),
+            new("Private plane flights", JetFlights >= ExecutiveTuning.GoalJets, $"{Math.Min(JetFlights, ExecutiveTuning.GoalJets)} / {ExecutiveTuning.GoalJets}"),
+            new("Jets based here", based >= ExecutiveTuning.GoalBased, $"{based} / {ExecutiveTuning.GoalBased}"),
+            new("Runway lights", Ground.Strips.Exists(s => s.Lit), $"{(Ground.Strips.Exists(s => s.Lit) ? 1 : 0)} / 1"),
+            new("Goodwill", Goodwill >= ExecutiveTuning.GoalGoodwill, $"{MathF.Floor(Goodwill):F0} / {ExecutiveTuning.GoalGoodwill:F0}"),
         ];
     }
 }

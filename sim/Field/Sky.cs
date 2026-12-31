@@ -78,7 +78,7 @@ public sealed partial class Aerodrome
         void Say(int day, string name)
         {
             if (Forecast(day) is not { } s) return; int n = Caught(s).Count;
-            Tell($"{name}: {char.ToLower(Explain(s)[0])}{Explain(s)[1..]}{(n == 0 ? "" : n == 1 ? " One booked flight is in it." : $" {n} booked flights are in it.")}");
+            Tell($"{name}: {char.ToLower(Explain(s)[0])}{Explain(s)[1..]}{(n == 0 ? "" : n == 1 ? " 1 flight affected." : $" {n} flights affected.")}");
         }
         if (ToldToday < Day && Minute >= FieldTuning.ForecastToday) { ToldToday = Day; Say(Day, "Today"); }
         if (ToldAhead < Day && Minute >= FieldTuning.ForecastAhead) { ToldAhead = Day; Say(Day + 1, "Tomorrow"); }
@@ -98,7 +98,7 @@ public sealed partial class Aerodrome
         if (here && DayOf(m.At) > DayOf(was)) Earn(MoneyKind.VisitorParking, NightFee(t) * (DayOf(m.At) - DayOf(was)));
         if (!t.MovingIn) Please(t, FieldTuning.WaitedOut);
         Measure(t);
-        Tell($"{t.Name} can't {(m.Landing ? "land" : "take off")} at {Planner.Clock(was % 1440)} because {why}, and will {(m.Landing ? "land" : "leave")} {When(m.At)} instead.", 0, Ground.Find(t.Spot)?.Center);
+        Tell($"{t.Name} {(m.Landing ? "lands" : "leaves")} {When(m.At)} instead of {Planner.Clock(was % 1440)}: {why}.", 0, Ground.Find(t.Spot)?.Center);
         if (!here) return;
         // Whoever has its spot next gets another one, or comes later if there is none.
         for (int i = 0; i < 9 && MakeRoom(t, m.At, true, tight: false) is { } next; i++)

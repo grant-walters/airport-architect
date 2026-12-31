@@ -24,7 +24,7 @@ public partial class FieldScreen
         await click("Guests"); var room = ComfortPlan.Now.Rooms.First(r => r.Cost > 0 && r.Wage > 0 && A.CantAddRoom(r) is null); await click("Room" + room.Id); expect(A.Jobs.Exists(j => j.Kind == JobKind.Room && j.Room == room.Id), $"order a room: {room.Name}");
         Until(() => A.Jobs.Count == 0); hud.Refresh(); await click("Room" + room.Id); expect(!A.Terminal!.Open(room.Id), "close it"); await click("Room" + room.Id); expect(A.Terminal!.Open(room.Id), "open it again"); await click("Close");
 
-        Chosen = A.Ground.Things.First(t => t.Kind == ThingKind.FuelDepot).Id; int trucks = A.FuelTrucks.Count; await click("Buy a fuel truck"); expect(A.FuelTrucks.Count == trucks + 1, "buy a fuel truck"); Chosen = 0;
+        Chosen = A.Ground.Things.First(t => t.Kind == ThingKind.FuelDepot).Id; int trucks = A.FuelTrucks.Count; await click("Buy fuel truck"); expect(A.FuelTrucks.Count == trucks + 1, "buy a fuel truck"); Chosen = 0;
         Camera.Set(new(120, 0, -140), 0, 60, 120); await Frames(3); await drag(tile(62, 10), tile(62, 10)); await click("Lights"); expect(A.Jobs.Exists(j => j.Kind == JobKind.Lights), "order runway lights"); await click("Close");
         double dusk = A.Dusk; Until(() => A.Jobs.Count == 0); expect(A.Dusk > dusk, "lights make the day longer");
 
@@ -34,7 +34,7 @@ public partial class FieldScreen
         {
             for (int i = 0; i < 1_200_000 && !A.Impatient.Any(); i++) { A.Step(); if (!A.Impatient.Any()) player.Think(); }
             var t = A.Impatient.FirstOrDefault(); if (t is null) { expect(false, "a jet wants to leave while the runway is taken"); break; }
-            double was = t.Next!.At; await Frames(30); await click(first ? "Let them go first" : "Let them wait"); expect(!A.Impatient.Contains(t) && (first ? t.Next!.At < was : t.Next!.At == was), first ? "let a jet go first" : "let a jet wait");
+            double was = t.Next!.At; await Frames(30); await click(first ? "Let go first" : "Wait"); expect(!A.Impatient.Contains(t) && (first ? t.Next!.At < was : t.Next!.At == was), first ? "let a jet go first" : "let a jet wait");
         }
         Save(); var again = Aerodrome.Load(Saves.ReadAirport(slot, false)); expect(again.Save() == A.Save(), "save and load");
     }

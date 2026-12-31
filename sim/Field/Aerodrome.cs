@@ -153,14 +153,14 @@ public sealed partial class Aerodrome
         {
             Earn(MoneyKind.Rent, p.Rent);
             if (p.Until >= Day - 1) continue;
-            if (p.Mood >= FieldTuning.RenewMood) { p.Until = Day - 1 + FieldTuning.LeaseDays; Tell($"{p.Name} renewed for {FieldTuning.LeaseDays} more days.", 1); }
+            if (p.Mood >= FieldTuning.RenewMood) { p.Until = Day - 1 + FieldTuning.LeaseDays; Tell($"{p.Name} renewed their lease for {FieldTuning.LeaseDays} days.", 1); }
             else { Tell($"{p.Name} was unhappy and didn't renew.", -1); Leave(p); }
         }
         Earn(MoneyKind.Wages, -WagesPerDay); Terminal?.Worked.Clear(); Earn(MoneyKind.Upkeep, -UpkeepPerDay);
         // Good news travels slowly. Without flights, people forget either way.
         Goodwill += (50 - Goodwill) * 0.03f;
         Today.Goodwill = Goodwill;
-        foreach (var p in Waiting.Where(p => p.Until < Day).ToList()) { Tell($"{p.Name} got tired of waiting for a {(p.WantsHangar ? "hangar" : "tie-down")} and went elsewhere.", 0); Pilots.Remove(p); }
+        foreach (var p in Waiting.Where(p => p.Until < Day).ToList()) { Tell($"{p.Name} stopped waiting for a {(p.WantsHangar ? "hangar" : "tie-down")}.", 0); Pilots.Remove(p); }
         Books.Add(new DayBook { Day = Day, Goodwill = Goodwill }); if (Books.Count > 60) Books.RemoveAt(0);
         Trips.RemoveAll(t => t.State is TripState.Over);
         int most = 2 + (int)(Goodwill / 16) + Waiting.Count(p => p.Jet);
@@ -168,7 +168,7 @@ public sealed partial class Aerodrome
         {   // people already in a tie-down ask for a hangar first
             var here = Locals.Where(p => !p.WantsHangar && p.Keen > 0.6f && Ground.Find(p.Home)?.Kind == ThingKind.TieDown).ToList();
             var a = MakePilot(Dice() < 0.65 || here.Count > 3);
-            Tell($"{a.Name} would like to lease a {(a.WantsHangar ? "hangar" : "tie-down")} for ${a.Rent:N0} a day.", 1);
+            Tell($"{a.Name} wants to lease a {(a.WantsHangar ? "hangar" : "tie-down")} for ${a.Rent:N0}/day.", 1);
         }
         JetMidnight(); PlanDay(first: false);
     }
@@ -195,7 +195,7 @@ public sealed partial class Aerodrome
     /// <summary>Null if this pilot can have this place, or why not.</summary>
     public string? CantLease(Pilot p, Thing home)
     {
-        if (Going(home)) return "Builders are about to take it away.";
+        if (Going(home)) return "It's being removed.";
         if (CantLeaseJet(p, home, out string? jet)) return jet;
         if (home.Pilot != 0) return "Someone else leases it.";
         if (p.WantsHangar && home.Kind != ThingKind.Hangar) return $"{p.Name} wants a hangar.";
@@ -242,7 +242,7 @@ public sealed partial class Aerodrome
     [JsonIgnore] public Thing Shed => Ground.Things.Find(t => t.Kind == ThingKind.Shed)!;
     public string? Hire(bool on)
     {
-        if (on && !Shed.Desk) return "The shed needs a front desk first.";
+        if (on && !Shed.Desk) return "Build a front desk first.";
         Clerk = on; if (!on) AutoLocals = AutoVisitors = false; else AutoLocals = true;
         return null;
     }
@@ -253,14 +253,14 @@ public sealed partial class Aerodrome
     public List<Requirement> NextStage()
     {
         if (Stage >= 2) return AfterExecutive();
-        int hangars = Locals.Count(p => Ground.Find(p.Home)?.Kind == ThingKind.Hangar); var best = Ground.Strips.Where(s => s.AllPaved).Select(s => s.Length).DefaultIfEmpty(0).Max(); int longest = Ground.Strips.Count == 0 ? 0 : Ground.Strips.Max(s => s.Length);
+        int hangars = Locals.Count(p => Ground.Find(p.Home)?.Kind == ThingKind.Hangar); var best = Ground.Strips.Where(s => s.AllPaved).Select(s => s.Length).DefaultIfEmpty(0).Max();
         return
         [
-            new("Pilots speak well of you", Goodwill >= FieldTuning.GoalGoodwill, $"Goodwill {Goodwill:F0} of {FieldTuning.GoalGoodwill:F0}"),
-            new("Experience", Handled >= FieldTuning.GoalFlights, $"{Math.Min(Handled, FieldTuning.GoalFlights)} of {FieldTuning.GoalFlights} landings and takeoffs"),
-            new("Hangars leased", hangars >= FieldTuning.GoalHangars, $"{hangars} of {FieldTuning.GoalHangars}"),
-            new("Someone at the front desk", Clerk, Clerk ? "Hired" : Shed.Desk ? "Hire someone under Office" : "Build a front desk in the shed"),
-            new($"A paved runway of {FieldTuning.GoalRunway * Grounds.Cell:F0} metres", best >= FieldTuning.GoalRunway, best > 0 ? $"{best * Grounds.Cell:F0} metres paved" : $"{longest * Grounds.Cell:F0} metres, not all paved"),
+            new("Goodwill", Goodwill >= FieldTuning.GoalGoodwill, $"{MathF.Floor(Goodwill):F0} / {FieldTuning.GoalGoodwill:F0}"),
+            new("Landings and takeoffs", Handled >= FieldTuning.GoalFlights, $"{Math.Min(Handled, FieldTuning.GoalFlights)} / {FieldTuning.GoalFlights}"),
+            new("Hangars leased", hangars >= FieldTuning.GoalHangars, $"{hangars} / {FieldTuning.GoalHangars}"),
+            new("Front desk clerk", Clerk, $"{(Clerk ? 1 : 0)} / 1"),
+            new("Paved runway", best >= FieldTuning.GoalRunway, $"{best * Grounds.Cell:F0} / {FieldTuning.GoalRunway * Grounds.Cell:F0} m"),
         ];
     }
     public bool StageDone;

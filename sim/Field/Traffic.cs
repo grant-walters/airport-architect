@@ -353,7 +353,7 @@ public sealed partial class Aerodrome
         double at = Math.Floor(Now / 1440 + (Minute > 360 ? 1 : 0)) * 1440 + FieldTuning.Dawn + 45;
         while (Clash(t, m, at) is not null && at % 1440 < Dusk) at += FieldTuning.SlotStep;
         m.At = at; m.Wanted = null; m.Started = false; c.State = CraftState.Away;
-        Tell($"{t.Name} couldn't land and spent the night elsewhere. They'll be back {When(at)}.", -1);
+        Tell($"{t.Name} couldn't land and spent the night elsewhere. Back {When(at)}.", -1);
     }
 
     // ---- Leaving a parking place ----
@@ -523,9 +523,9 @@ public sealed partial class Aerodrome
         {   // the longer the wait for a parking spot, the worse, up to what it costs when they give up and fly elsewhere. If the whole delay is worse, that counts instead
             float wait = (float)m.SpotWait, long1 = FieldTuning.LateAfter, cost = wait < long1 ? FieldTuning.LongWait * (wait - FieldTuning.SpotPatience) / (long1 - FieldTuning.SpotPatience) : FieldTuning.LongWait + (FieldTuning.Diverted - FieldTuning.LongWait) * Math.Min(1, (wait - long1) / (FieldTuning.GiveUpAfter - long1));
             Please(t, late > long1 ? Math.Min(cost, FieldTuning.LongWait) : cost);
-            Tell(late > wait + 5 ? $"{t.Name} waited {late:F0} minutes to land, {wait:F0} of them for a free {ParkingFor(t.Type)}." : $"{t.Name} circled {wait:F0} minutes until a {ParkingFor(t.Type)} was free.", -1);
+            Tell(late > wait + 5 ? $"{t.Name} landed {late:F0} min late, {wait:F0} min of it waiting for a free {ParkingFor(t.Type)}." : $"{t.Name} circled {wait:F0} min for a free {ParkingFor(t.Type)}.", -1);
         }
-        else if (late > FieldTuning.LateAfter) { Please(t, FieldTuning.LongWait); Tell($"{t.Name} waited {late:F0} minutes to {(m.Landing ? "land" : "take off")}.", -1); }
+        else if (late > FieldTuning.LateAfter) { Please(t, FieldTuning.LongWait); Tell($"{t.Name} {(m.Landing ? "landed" : "took off")} {late:F0} min late.", -1); }
         else Please(t, FieldTuning.GoodFlight + benches * FieldTuning.Bench);
     }
 

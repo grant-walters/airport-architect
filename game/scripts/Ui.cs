@@ -33,6 +33,13 @@ public static class Ui
             t.SetColor("font_color", kind, White); t.SetColor("font_hover_color", kind, White); t.SetColor("font_disabled_color", kind, new(1, 1, 1, 0.28f)); t.SetColor("icon_disabled_color", kind, new(1, 1, 1, 0.28f));
         }
         foreach (var s in new[] { "font_pressed_color", "font_hover_pressed_color", "icon_pressed_color", "icon_hover_pressed_color" }) t.SetColor(s, "Button", Ink);
+        // Switches: the theme that comes with the engine flashes bright and dark boxes behind them.
+        foreach (var kind in new[] { "CheckBox", "CheckButton" })
+        {
+            foreach (var s in new[] { "normal", "pressed", "disabled", "focus" }) t.SetStylebox(s, kind, Box(new(1, 1, 1, 0), 6, 5)); foreach (var s in new[] { "hover", "hover_pressed" }) t.SetStylebox(s, kind, Box(new(1, 1, 1, 0.07f), 6, 5));
+            foreach (var s in new[] { "font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color" }) t.SetColor(s, kind, White);
+        }
+        t.SetStylebox("hover_pressed", "OptionButton", Box(new(1, 1, 1, 0.18f))); foreach (var s in new[] { "font_pressed_color", "font_hover_pressed_color", "font_focus_color" }) t.SetColor(s, "OptionButton", White); t.SetColor("font_hover_color", "PopupMenu", White);
         t.SetStylebox("normal", "LineEdit", Box(Well, 12, 8)); t.SetStylebox("focus", "LineEdit", Edged(Box(Well, 12, 8), 0.5f, 0)); t.SetFontSize("font_size", "LineEdit", 18);
         t.SetStylebox("hover", "PopupMenu", Box(new(1, 1, 1, 0.12f), 4, 3, 6)); t.SetColor("font_disabled_color", "PopupMenu", Soft); t.SetColor("font_color", "Label", White); t.SetColor("font_color", "TooltipLabel", White);
         t.SetStylebox("background", "ProgressBar", Box(Well, 2, 2, 5)); t.SetStylebox("fill", "ProgressBar", Box(Accent, 2, 2, 5));
@@ -61,6 +68,8 @@ public static class Ui
     }
     /// <summary>The button most people will want, filled with color.</summary>
     public static SoftButton Main(SoftButton b) { b.Rest = Accent; b.Lit = Accent.Lightened(0.22f); foreach (var s in new[] { "font_color", "font_hover_color", "font_pressed_color" }) b.AddThemeColorOverride(s, Ink); b.AddThemeFontOverride("font", Strong); return b; }
+    /// <summary>A button that sells, removes, cancels or ends something.</summary>
+    public static SoftButton Danger(SoftButton b) { b.Rest = Bad with { A = 0.85f }; b.Lit = Bad.Lightened(0.15f); foreach (var s in new[] { "font_color", "font_hover_color", "font_pressed_color" }) b.AddThemeColorOverride(s, Ink); b.AddThemeFontOverride("font", Strong); return b; }
     /// <summary>A wrapped line of text that can be clicked.</summary>
     public static Control LinkText(string s, Color c, Action? go, int width)
     {

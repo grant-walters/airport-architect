@@ -154,7 +154,7 @@ public class FieldTests
     {
         var a = New(); var t = FirstVisitor(a); a.Approve(t); var s = a.Ground.Strips[0];
         var hit = a.Affected(s, a.Now, t.Moves[0].At + 5); Assert.Contains(t, hit); Assert.Empty(a.Affected(s, a.Now, a.Now + 1));
-        a.Close(s, Closure.From, a.Now); Assert.True(s.ClosedAt(a.Now)); Assert.Contains(a.Clashes(t), c => c.Contains("closed")); Assert.Contains(a.Alerts(), x => x.Text.Contains("still set to close"));
+        a.Close(s, Closure.From, a.Now); Assert.True(s.ClosedAt(a.Now)); Assert.Contains(a.Clashes(t), c => c.Contains("closed")); Assert.Contains(a.Alerts(), x => x.Text.Contains("no work is planned"));
         float before = a.Goodwill; Assert.Null(a.Cancel(t)); Assert.True(a.Goodwill < before); a.Close(s, Closure.Open); Assert.False(s.ClosedAt(a.Now));
     }
 
@@ -162,7 +162,7 @@ public class FieldTests
     public void A_place_no_plane_can_reach_says_so()
     {
         var a = New(); a.Money = 9000; Assert.Null(a.OrderThing(ThingKind.TieDown, 70, 25, 0)); while (a.Jobs.Count > 0) a.Step();
-        Assert.Contains(a.Alerts(), x => x.Text.Contains("must touch a taxiway")); Assert.DoesNotContain(a.Asking, t => a.CantApprove(t) is null && t.Spot == a.Ground.Things[^1].Id);
+        Assert.Contains(a.Alerts(), x => x.Text.Contains("No taxiway access")); Assert.DoesNotContain(a.Asking, t => a.CantApprove(t) is null && t.Spot == a.Ground.Things[^1].Id);
         Assert.NotNull(a.OrderThing(ThingKind.Hangar, 50, 11, 0)); Assert.NotNull(a.OrderThing(ThingKind.Hangar, 40, 16, 0)); Assert.NotNull(a.OrderThing(ThingKind.Hangar, 131, 20, 0));
     }
 
@@ -359,7 +359,7 @@ public class FieldTests
     public void Nobody_can_count_on_a_tie_down_that_is_being_taken_away()
     {
         var a = New(); a.Trips.Clear(); var free = a.FreeHomes.Where(h => h.Kind == ThingKind.TieDown).ToList(); var p = a.Waiting.First(p => !p.WantsHangar); Assert.Null(a.CantLease(p, free[0]));
-        foreach (var h in free) Assert.Null(a.OrderRemove(h)); Assert.Contains("take it away", a.CantLease(p, free[0])); Assert.NotNull(a.Lease(p, free[0])); Assert.Empty(a.FreeHomes);
+        foreach (var h in free) Assert.Null(a.OrderRemove(h)); Assert.Contains("being removed", a.CantLease(p, free[0])); Assert.NotNull(a.Lease(p, free[0])); Assert.Empty(a.FreeHomes);
         var v = Visit(a, 600, 660); Assert.NotNull(a.CantApprove(v)); a.Withdraw(a.Jobs.Last()); Assert.Null(a.CantApprove(v));
     }
 
