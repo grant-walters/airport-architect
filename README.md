@@ -73,7 +73,8 @@ Open `game/project.godot` in Godot and press F5. The game targets Windows and Li
 | B | Go through the build menu |
 | Right click | Put a tool away |
 | M | Move something you have built |
-| R | Turn an object before placing it, or bend a taxiway the other way |
+| R | Turn an object before placing it |
+| Shift | Hold it to draw a road or taxiway in a straight line |
 | X | Remove tool |
 | V | Low walls |
 | H | Hide the panels |

@@ -194,7 +194,9 @@ public partial class FieldHud : CanvasLayer
         var asking = A.Asking.OrderBy(t => t.Deadline).ToList(); string key = $"{g.Chosen} {ChosenKey()} " + string.Join(',', asking.Select(t => t.Id)) + "!" + string.Join(',', A.Impatient.Select(t => $"{t.Id} {t.Next!.At}"));
         if (key == rightKey) return;
         rightKey = key; cards.Clear(); Ui.Clear(right); rightLive.Clear(); FillChosen(); FillImpatient();
-        right.AddChild(Row(Ui.Text(asking.Count == 0 ? "No requests" : asking.Count == 1 ? "1 request" : $"{asking.Count} requests", 18, asking.Count == 0 ? Ui.Soft : Ui.Gold)));
+        var count = Ui.Text(asking.Count == 0 ? "No requests" : asking.Count == 1 ? "1 request" : $"{asking.Count} requests", 18, asking.Count == 0 ? Ui.Soft : Ui.Gold); count.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        var bell = Cross(() => { Sounds.RequestPop = !Sounds.RequestPop; rightKey = ""; Refresh(); }, "RequestSound"); bell.Icon = Pictures.Icon(Sounds.RequestPop ? "bell" : "muted"); bell.AddThemeConstantOverride("icon_max_width", 17); bell.Modulate = new(1, 1, 1, Sounds.RequestPop ? 0.85f : 0.5f); bell.TooltipText = Sounds.RequestPop ? "Request sound: on" : "Request sound: off";
+        right.AddChild(Row(count, bell));
         foreach (var t in asking) right.AddChild(Request(t));
     }
 
