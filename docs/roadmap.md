@@ -24,7 +24,7 @@ Each step should end with a version that is playable and worth keeping. If the p
 - Checked only with an automatic player, which needs 10 to 12 days for the stage. The aim is 8 to 12.
 - The longest quiet stretch between daytime requests is still up to about three game hours, a minute and a half at 10×.
 - Planes always land and take off in the same direction. There is no wind.
-- The sounds are made by code and were balanced by measuring. Nobody has judged them by ear yet.
+- The sounds are made by code and balanced by measuring. The second version, with quieter nature, hasn't been judged by ear yet.
 - Runways can't cross, and nor can roads and taxiways.
 - Closing only part of a runway, and using a taxiway as a temporary one, wait for the next stage.
 - The next stage isn't built, so an airfield that reaches it just carries on.
