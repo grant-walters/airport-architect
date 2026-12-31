@@ -83,7 +83,7 @@ Pictures from before and after were compared at several moments by day, at night
 
 **To find out where a frame goes**, start the game with `--play field --days 6 --speed 10 --measure 6`. It shows the airfield complete, without the blur behind the panels and without the panels, six times each in turn, then without the 3D world, and prints the frame rate and times. `--scripts` leaves out the drawing. Its numbers need a real graphics card to say anything about drawing. `SimRunner -- busyfield 200 big.json` writes a save with 200 planes to load in the game.
 
-**On a gaming PC** (RTX 4070, 1920 × 1009, the ordinary airfield, two runs each, alternating), milliseconds a frame:
+**On a gaming PC** (a Windows desktop with a dedicated graphics card, the ordinary airfield, two runs each, alternating), milliseconds a frame:
 
 | | Before | After |
 | --- | --- | --- |
