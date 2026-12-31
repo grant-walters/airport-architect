@@ -98,17 +98,18 @@ public partial class WorldView
             field.Add(new(x, h * 0.2f, z), new(0.5f, h * 0.4f, 0.5f), new("4a3a2a"));
             field.Add(new(x, h * 0.55f, z), new(h * 0.55f, h * 0.45f, h * 0.55f), leaf); field.Add(new(x, h * 0.8f, z), new(h * 0.36f, h * 0.4f, h * 0.36f), leaf.Lightened(0.06f));
         }
-        // Airfield lights
-        void Lamp(float x, float z, string c, float size) => fieldLamps.Add((new(x, 0.35f, z), new(c), size));
-        fieldLamps.Clear();
-        for (float x = rw; x <= re; x += 30) foreach (float z in new[] { ry - 23.5f, ry + 23.5f }) Lamp(x, z, "fff2c8", 1.1f);
+        // Airfield lights. A taxiway joins the runway on its south side, so no lamp stands there.
+        lights.Begin();
+        lights.Runway(new(rw, ry), new(1, 0), re - rw, 23.5f, 30, true, 8, (a, side) => side > 0 && (MathF.Abs(rw + a - Airfield.WestLink) < 26 || MathF.Abs(rw + a - link) < 26));
         foreach (float z in new[] { ty - 13, ty + 13 })
             for (float x = Airfield.WestLink - 6; x <= link + 6; x += 18) Edge(x, z);
         foreach (float x in new[] { Airfield.WestLink, link }) for (float z = ry + 40; z < ty - 24; z += 12) { Edge(x - 13, z); Edge(x + 13, z); }
-        void Edge(float x, float z) { if (paving.Depth(Surface.Taxiway, x, z) is < 0 and > -3) Lamp(x, z, "3f78ff", 0.9f); }     // blue lamps only where there is grass
-        for (float z = ry - 21; z <= ry + 21; z += 3.5f) { Lamp(rw - 1, z, "2cff66", 1.1f); Lamp(re + 1, z, "ff3420", 1.1f); }     // green where the runway starts, red where it ends
-        for (int i = 1; i <= 8; i++) for (int k = -2; k <= 2; k++) Lamp(rw - 1 - i * 30, ry + k * 1.6f, "fff6e0", 1.2f);              // approach lights
-        for (float x = Airfield.WestLink + 24; x <= link - 24; x += 15) Lamp(x, ty, "35e06a", 0.5f);
+        void Edge(float x, float z) { if (paving.Depth(Surface.Taxiway, x, z) is < 0 and > -3) lights.TaxiEdge(new(x, z)); }     // blue lamps only where there is grass
+        for (float x = Airfield.WestLink + 24; x <= link - 24; x += 15) lights.Glow(new(x, 0.1f, ty), new("35e06a"), 0.5f, 1.5f);
+        for (float x = -126; x < 250; x += 28) lights.Street(new(x, 72.4f), new(0, -1));      // over the curb road
+        for (int row = 1; row <= l.CarParks; row += 2) for (float x = 20; x < W; x += 40) lights.Street(new(x, 73 + row * 11.5f), new(0, 1));
+        lights.Beacon(new(-84, 6)); outside.Begin(); outside.Add("sock", new(rw + 95, 0, ry + 42), new(0, -1)); outside.End();
+        lights.End();
         this.apron.Place(Driving.Masts(l.Stands).Select(m => new Vector2(m.X, m.Y)));
         // Tower
         field.Add(new(-52, 13, 24), new(7, 26, 7), new("cfd3cf")); field.Add(new(-52, 28, 24), new(11, 4, 11), new("27414f")); field.Add(new(-52, 30.6f, 24), new(12, 1, 12), new("dfe2de"));
@@ -203,7 +204,7 @@ public partial class WorldView
         foreach (var t in sim.FireTrucks)
         {
             var (pos, face) = Drive(sim, t, alpha, dt);
-            traffic.Add("fire_truck", new(pos.X, 0.03f, pos.Y), new(face.X, face.Y), null, 1, true, t.State != TruckState.Ready);
+            traffic.Add("fire_truck", new(pos.X, 0.03f, pos.Y), new(face.X, face.Y), null, 1, true, t.State != TruckState.Ready); if (t.State != TruckState.Ready) Beams(new(pos.X, pos.Y), new(face.X, face.Y), 5.6f);
             if (t.State is TruckState.Driving or TruckState.Working)
             {
                 var side = new Vector2(-face.Y, face.X) * (blink ? 0.7f : -0.7f);
@@ -231,7 +232,7 @@ public partial class WorldView
         {   // smoke drifting downwind, and flames under it while it burns
             float k = (float)((s * 0.16 + i / 60.0) % 1), wob = MathF.Sin(i * 2.4f + (float)s * 0.7f) * (0.2f + k * 2.2f);
             var c = new Color("26262a").Lerp(new("85868a"), MathF.Sqrt(k)); c.A = 0.7f * MathF.Min(1, k * 10) * (1 - k) * (e.Stage == FireStage.Out ? 0.45f : 0.6f + left * 0.4f);
-            puffs.Add(source + new Vector3(wob + k * 9, 0.5f + k * 19, MathF.Cos(i * 1.7f) * (0.2f + k * 2)), Vector3.One * (0.9f + k * 5.5f), c);
+            puffs.Add(source + new Vector3(wob + k * day.Weather.Wind.X * 3, 0.5f + k * 19, MathF.Cos(i * 1.7f) * (0.2f + k * 2) + k * day.Weather.Wind.Y * 3), Vector3.One * (0.9f + k * 5.5f), c);
         }
         if (e.Stage != FireStage.Burning) return;
         for (int i = 0; i < 12; i++)

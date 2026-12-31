@@ -95,7 +95,9 @@ The first campaign stage is its own simulation, in `sim/Field/`. It runs without
 | `PlaneView.cs` | Plane models, airline paint, and every small lamp |
 | `Things.cs` | Vehicles, cars and furniture, one draw call for each kind |
 | `Paving.cs` | The ground: runway, taxiways, apron, roads, and the lines and numbers on them |
-| `Daylight.cs` | Sun, moon, sky and apron floodlights for any hour |
+| `Daylight.cs` | Sun, moon, sky and apron floodlights for any hour, and what clouds and fog do to them |
+| `AirfieldLights.cs` | Lamps that stay in place, the turning beacon, and light on the ground |
+| `Weather.cs` | Rain, wet ground, fog and wind, as a picture only |
 | `Showroom.cs` | A test scene for looking at plane models |
 | `Batches.cs` | Draws thousands of boxes or people in one go |
 | `AirfieldView.cs` | Runway, stands, fire station, fire trucks, fires, the name on the building |
@@ -139,7 +141,7 @@ godot --path game -- --play starter --until 06:50 --why MA118 --shot out.png
 
 `--tryui` clicks through the building tools, or through a first campaign day, and says which work. `--view x,z,turn,tilt,distance` places the camera, `--overlay crowding` colors the floor, `--panel review` opens a window and `--crowdtest 12` runs the performance test with 12 seconds a step.
 
-`--light 21:30` shows any hour of the day without changing the simulation, and `--nohud` hides the panels.
+`--light 21:30` shows any hour of the day without changing the simulation, `--weather rain` shows a kind of weather (see below), `--lights on` gives the small airfield its lights, and `--nohud` hides the panels.
 
 ## Models and airline paint
 
@@ -150,12 +152,27 @@ All of them are made by scripts, so a change is an edit and a rerun, not a new d
 | `python art/planes.py` | A model for each plane in `game/models/planes/`, and `planes.json` with door, lamp and size facts |
 | `python art/things.py` | Vehicles, cars and furniture in `game/models/things/` |
 | `python art/executive.py` | The private terminal with its lounge, its roof as a separate model so it can be lifted off, and a private plane's folding steps. Only the steps are in the game so far |
+| `python art/lights.py` | Airfield lamps, slope lights, the beacon, street lamps and the windsock. Also in `game/models/things/` |
 | `python art/field.py` | Everything on and around the small airfield: hangars and their half-built stages, office, pump, builder truck, fences, trees, homes and barns. Also in `game/models/things/` |
 | `python art/liveries.py` | Pictures for each airline in `game/liveries/<airline id>/`, and `liveries.json` with colors |
 
 Any airline fits any plane, because paint is placed by share of the body and not by model. To add an airline, give it a folder with `body.png` and `tail.png`, an optional `title.png`, and an entry in `liveries.json`. `aircraft.json` picks the model with `shape`.
 
 Parked planes line up by their front door, so stairs and passengers meet the door whatever the size. See `PlaneView.StandShift`.
+
+## Night and weather
+
+Both are pictures only. No flight, price or rule knows about them yet.
+
+- **Lights.** The airline stages always have theirs. The small airfield has none until something sets `FieldView.HasLights`, which is meant for the moment night flying is unlocked. Dirt runways get edge and end lamps. Runways that are paved all the way also get approach lamps and the four slope lights that turn from white to red when seen from too low.
+- **Colors** follow real American airfields: blue along taxiways, white along runways with amber near the end you are heading for, green at the start and red at the end. A lamp can show another color to each side. The distances between lamps and how bright they are were chosen by eye.
+- **Light on the ground** is drawn as flat shapes that multiply what is under them, not as real light sources, so hundreds cost a few draw calls. They don't light up people or vehicles.
+- **Weather.** Set `Weather.Target` to a `Conditions` and the sky changes over in some seconds. `Conditions.Named` lists clear, calm, breezy, overcast, drizzle, rain, storm, fog, haze and gale. `--weather "rain 14 180"` adds a wind speed in m/s and the direction it comes from. The default is clear.
+- **Rain** is moved by the graphics card in a box that follows the camera. The ground takes 18 seconds to get wet and 70 to dry. Lamps are mirrored where the ground is paved. The terminal, which is shown without its roof, stays dry.
+- **Fog** gets thinner when the camera is high up, so the airport can still be run in it.
+- **Wind** turns and lifts the windsock, which stands straight out at about 15 knots like real ones, and moves grass, trees, clouds, smoke, fog and rain.
+
+None of this has been measured on a real graphics card yet.
 
 ## How vehicles drive
 
