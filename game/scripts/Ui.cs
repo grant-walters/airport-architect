@@ -41,7 +41,7 @@ public static class Ui
         return t;
     }
 
-    static ShaderMaterial? frost; static bool light = AirportGame.Main.Args.ContainsKey("lightfrost");
+    static ShaderMaterial? frost; static bool light = !AirportGame.Main.Args.ContainsKey("heavyfrost");
     static ShaderMaterial Frost() => new() { Shader = GD.Load<Shader>(light ? "res://shaders/frost_light.gdshader" : "res://shaders/frost.gdshader") };
     /// <summary>Two ways to draw the same blur, to measure them against each other.</summary>
     public static bool LightFrost { set { light = value; frost = Frost(); Frosted = true; } }
