@@ -3,9 +3,8 @@
     python3 art/music.py                  all of them
     python3 art/music.py field regional   only these
 
-Field and Municipal share a tune, because they are the same small airport under two names. The other titles each have a tune,
-chords, rhythm and pace of their own. Made to be calm but adventurous. Tunes, chords and instruments
-were written for this game, by Claude. Needs numpy, scipy and ffmpeg.
+Each title has a song of its own, with its own tune, chords, rhythm and pace. Made to be calm but adventurous. Tunes,
+chords and instruments were written for this game, by Claude. Needs numpy, scipy and ffmpeg.
 """
 import os
 import subprocess
@@ -20,17 +19,6 @@ from band import Piece, RATE
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "..", "game", "music")
-
-# The tune of the small airport, in steps of the scale. A is the climb, B looks further out.
-A = "1:1 2:.5 5:2.5 | 4:1 3:.5 2:.5 3:2 | 6,:1 1:.5 4:2.5 | 3:1 2:.5 1:.5 2:2 | 1:1 2:.5 5:2.5 | 6:1 5:.5 3:.5 5:2 | 4:1 3:.5 1:.5 2:1 7,:1 | 1:3 -:1"
-B = "8:1 7:.5 6:2.5 | 5:1 3:.5 5:2.5 | 6:1 5:.5 4:1.5 6:1 | 5:3 -:1 | 8:1 7:.5 6:1.5 8:1 | 5:1 6:1 7:2 | 8:1.5 9:.5 8:1 6:1 | 5:2 2:2"
-A3 = "1:.5 2:.5 5:2 | 4:1 3:.5 2:.5 3:1 | 6,:.5 1:.5 4:2 | 3:1 2:.5 1:.5 2:1 | 1:.5 2:.5 5:2 | 6:1 5:.5 3:.5 5:1 | 4:1 3:.5 1:.5 2:.5 7,:.5 | 1:2.5 -:.5"
-B3 = "8:.5 7:.5 6:2 | 5:.5 3:.5 5:2 | 6:1 5:.5 4:.5 6:1 | 5:2.5 -:.5 | 8:.5 7:.5 6:1 8:1 | 5:.5 6:.5 7:2 | 8:1 9:.5 8:.5 6:1 | 5:2 2:1"
-
-HOME = "1:a | 4:M7/1 | 2:-7 | 5:7s | 1:a | 6:-7 | 2:-7+5:7s | 1:a"
-FAR = "1:a | b7:M7 | 4:a | 5:s | 6:-7 | 4:M9 | 2:-7+5:7s | 1:a"
-OUTWARD = "6:-7 | 3:-7 | 4:M7 | 1:a | 6:-7 | 3:-7 | 4:M7 | 5:s+5"
-
 
 def picking(p, stem, how, first, bars, order, low=50, high=66, v=0.55, pan=0.0, bass_low=40, step=0.5):
     """Fingers on a chord: 0 is the bass, 9 the fifth below, 1 to 4 the upper strings, "." nothing."""
@@ -66,76 +54,84 @@ def shift(notes, by, softer=1.0):
 
 
 def field():
-    """A grass strip in the morning: two guitars, a low whistle, a foot on the porch."""
-    p, key = Piece("field", 88, 4, 56, 0.54), 62
-    intro = p.section("1:a | 4:M7/1 | 1:a | 5:7s", key)
-    a1, a2, b1 = p.section(HOME, key), p.section(FAR, key), p.section(OUTWARD, key)
-    c = p.section("1:a | b7 | 4:a | 1:a | 1:a | b7:M7 | 4:M7 | 5:s", key)
-    a3, b2 = p.section(HOME, key), p.section(OUTWARD, key)
-    out = p.section("1:a | 4:M7/1 | 1:a | 1:a", key)
-    picking(p, "picking", band.steel, intro, 28, "03249143", pan=-0.35)
-    picking(p, "picking", band.steel, c, 8, "0234.342", v=0.5, pan=-0.35)
-    picking(p, "picking", band.steel, a3, 18, "03249143", pan=-0.35)
-    picking(p, "picking", band.steel, out + 2, 1, "02341...", v=0.5, pan=-0.35)
-    p.play("picking", band.steel, [((out + 3) * 4 + i * 0.12, 4, m, 0.45) for i, m in enumerate((50, 57, 62, 66))], -0.35)
-    lead = p.tune(A, a1, key) + p.tune("3:1.5 5:.5 8:2 | b7:1.5 6:.5 4:2 | 6:1.5 5:.5 4:1 6:1 | 5:3 -:1 | 3:1.5 5:.5 9:2 | 8:1 b7:1 4:2 | 4:1 5:1 6:1 8:1 | 9:1 5:3", c, key)
-    p.play("guitar", band.steel, lead, 0.3, ring=1.5)
-    # The guitar answers in the gaps of the whistle.
-    p.play("guitar", band.steel, p.tune("-:4 | -:4 | -:4 | -:2 5:.5 6:.5 8:1 | -:4 | -:4 | -:4 | -:1.5 3:.5 5:.5 6:.5 5:1", a2, key), 0.3, ring=2)
-    p.play("guitar", band.steel, p.tune("-:4 | -:4 | -:4 | -:2 3:.5 5:.5 8:1 | -:4 | -:4 | -:4 | -:4", b2, key), 0.3, ring=2)
-    p.play("guitar", band.steel, p.tune(B, b1, key), 0.3, ring=1.5)
-    p.play("guitar", band.steel, shift(p.tune(A, a3, key), 0, 0.85), 0.3, ring=1.5)
-    p.blow("whistle", "whistle", p.tune(A, a2, key + 12), 0.1, 0.9)
-    p.blow("whistle", "whistle", p.tune("3:4 | 6:4 | 4:4 | 2:4 | 3:4 | 1:4 | 2:2 2:2 | 1:3 -:1", a3, key + 12), 0.1, 0.7)
-    p.blow("whistle", "whistle", p.tune(B, b2, key + 12), 0.1, 0.9)
-    low_end(p, band.upright, a1, 24, [(0, 1.6, "r"), (2, 1, "f"), (3.5, 0.5, "r")])
-    low_end(p, band.upright, c, 8, [(0, 3.5, "r")], 0.55)
-    low_end(p, band.upright, a3, 16, [(0, 1.6, "r"), (2, 1, "f"), (3.5, 0.5, "r")])
-    low_end(p, band.upright, out, 1, [(0, 3.5, "r")], 0.5)
-    for first, bars in ((b1, 16), (a3, 20)):
-        p.hold("harmonium", band.pad, first, bars, 54, 69, 3, 0.5)
-    for first, bars in ((a2, 16), (a3, 16)):
-        p.beatbox("foot", "tap", first, bars, "7...5...", 0.5)
-        p.beatbox("shaker", "shaker", first, bars, "3275", 0.5, 0.45)
-    return p, p.mix({"picking": (-3, 0.25), "guitar": (0, 0.35), "whistle": (-4, 0.6), "bass": (-3.5, 0.08), "harmonium": (-10, 0.5), "foot": (-17, 0.2), "shaker": (-23, 0.2)}, 1.6)
+    """A grass strip on a slow morning: a loping guitar shuffle, somebody whistling, a foot on the porch."""
+    p, key = Piece("field", 100, 4, 64, 0.64), 67
+    verse = "1:a | 1:a | b7:a | 4:a | 1:a | 1:a | 4:a | 5:s | 6:-7 | 4:a | 1:a | 1:a/3 | b7:a | 4:a | 1:a | 1:a"
+    tune = """3:1.5 2:.5 1:1 6,:1 | 5,:2.5 -:.5 5,:.5 6,:.5 | b7,:1 1:.5 2:1.5 4:1 | 1:3 -:1 | 3:1.5 2:.5 1:1 6,:1 | 5,:1 1:.5 3:1.5 5:1 | 6:1.5 5:.5 4:1 1:1 | 2:3 -:1
+        | 3:.5 5:1 3:.5 1:2 | 6,:.5 1:1 6,:.5 4,:2 | 5,:.5 1:1 2:.5 3:2 | 5:3 -:1 | 4:1 2:.5 b7,:2.5 | 1:1 6,:.5 4,:2.5 | 5,:1 6,:1 1:2 | 1:2 -:2"""
+    intro = p.section("1:a | 1:a | b7:a | 4:a", key)
+    a1, a2 = p.section(verse, key), p.section(verse, key)
+    b1 = p.section("2:-7 | 2:-7 | 4:M7 | 1:a | 2:-7 | b3:M7 | 4:a | 5:7s", key)
+    a3 = p.section(verse, key)
+    out = p.section("b7:a | 4:a | 1:a | 1:a", key)
+    # Thumb, brush, thumb, brush: the bass note and then the chord.
+    last = None
+    for bar in range(p.bars - 1):
+        last, root = p.voicing(bar * 4, 55, 71, 3, last), p.bass(bar * 4, 40)
+        fifth = root - 5 if root >= 45 else root + 7
+        calm = 0.8 if bar < 4 or b1 <= bar < a3 or bar >= out else 1
+        p.play("strum", band.steel, [(bar * 4, 1.8, root, 0.62 * calm), (bar * 4 + 2, 1.8, fifth, 0.52 * calm)], -0.3)
+        for at, v in ((1, 0.5), (3, 0.5), (3.5, 0.3)) if bar % 2 else ((1, 0.5), (1.5, 0.28), (3, 0.5)):
+            p.play("strum", band.steel, [(bar * 4 + at + i * 0.02, 0.9, m, v * calm) for i, m in enumerate(last)], -0.3, 0.003)
+    p.play("strum", band.steel, [((p.bars - 1) * 4 + i * 0.12, 4, m, 0.45) for i, m in enumerate((43, 50, 55, 59, 67))], -0.3)
+    p.play("guitar", band.steel, p.tune(tune, a1, key), 0.3, ring=1.3)
+    p.play("guitar", band.steel, p.tune("4:2 2:.5 4:1.5 | 6:3 5:1 | 5:1.5 4:.5 3:2 | 5:3 -:1 | 4:2 2:.5 4:1.5 | 5:1.5 b7:.5 9:2 | 8:1.5 6:.5 4:2 | 5:3 -:1", b1, key), 0.3, ring=1.3)
+    p.play("guitar", band.steel, p.tune("-:4 | -:2 1:.5 2:.5 3:1 | -:4 | -:1 4:.5 5:.5 6:2 | -:4 | -:4 | -:4 | -:1 5:.5 4:.5 2:2 | -:4 | -:4 | -:4 | -:1 5:.5 6:.5 5:2 | -:4 | -:4 | -:4 | -:2 5:.5 3:.5 1:1", a2, key), 0.3, ring=1.8)
+    p.blow("whistle", "whistle", p.tune(tune, a2, key + 12), 0.1, 0.85)
+    p.play("guitar", band.steel, p.tune(tune, a3, key), 0.3, ring=1.3)
+    p.blow("whistle", "whistle", p.tune("5:4 | 3:3 -:1 | 4:4 | 6:3 -:1 | 5:4 | 3:3 -:1 | 4:4 | 5:3 -:1 | 5:4 | 6:3 -:1 | 5:4 | 3:3 -:1 | 4:4 | 4:3 -:1 | 3:4 | 3:3 -:1", a3, key), 0.1, 0.6)
+    p.blow("whistle", "whistle", p.tune("4:1 2:.5 b7,:2.5 | 1:3 -:1 | -:4 | -:4", out, key + 12), 0.1, 0.65)
+    low_end(p, band.upright, a1, 32, [(0, 1.7, "r"), (2, 1.6, "f")], 0.6)
+    low_end(p, band.upright, b1, 8, [(0, 3.6, "r")], 0.55)
+    low_end(p, band.upright, a3, 18, [(0, 1.7, "r"), (2, 1.6, "f")], 0.62)
+    p.hold("harmonium", band.pad, b1, 28, 55, 71, 3, 0.5)
+    for first in (a2, a3):
+        p.beatbox("foot", "tap", first, 16, "6...6...", 0.5)
+        p.beatbox("shaker", "shaker", first, 16, "2.632.63", 0.5, 0.45)
+    return p, p.mix({"strum": (-5, 0.22), "guitar": (0, 0.35), "whistle": (-3.5, 0.6), "bass": (-4, 0.08), "harmonium": (-11, 0.5), "foot": (-17, 0.2), "shaker": (-23, 0.2)}, 1.4)
 
 
 def municipal():
-    """The town's own airport: a soft piano waltz with a clarinet, and a little pride."""
-    p, key = Piece("municipal", 104, 3, 88), 65
-    intro = p.section("1:a | 4:M7/1 | 1:a | 5:7s", key)
-    a1, a2, b1, a3 = p.section(HOME, key), p.section(FAR, key), p.section(OUTWARD, key), p.section(HOME, key)
-    c = p.section("6:-7 | 6:-7 | 4:M7 | 4:M7 | 1:a/3 | 1:a/3 | 5:s | 5 | b6:M7 | b6:M7 | b7:a | b7:a | 4:a | 4:M7 | 5:7s | 5:7", key)
-    a4, b2, a5 = p.section(FAR, key), p.section(OUTWARD, key), p.section(HOME, key)
-    solo = p.section("4:M7 | 1:a/3 | 2:-7 | 6:-7 | 4:M7 | 1:a/3 | 2:-7 | 5:7s", key)
-    out = p.section("1:a | 4:M7/1 | 1:a | 1:a", key)
-    picking(p, "piano", band.felt_piano, intro, 36, "0.2341", 53, 70, 0.45, -0.15, 41)
-    picking(p, "piano", band.felt_piano, c, 16, "0.234.0.243.", 53, 70, 0.4, -0.15, 41)
-    picking(p, "piano", band.felt_piano, a4, 34, "0.2341", 53, 70, 0.47, -0.15, 41)
-    picking(p, "piano", band.felt_piano, out + 2, 1, "0.23..", 53, 70, 0.4, -0.15, 41)
-    p.play("piano", band.felt_piano, [((out + 3) * 3 + i * 0.1, 3, m, 0.4) for i, m in enumerate((41, 60, 65, 69))], -0.15)
-    p.play("keys", band.felt_piano, p.tune(A3, a1, key) + p.tune("6:3 | 5:2 8:1 | 6:1 5:1 4:1 | 3:3 | 6:1 8:1 10:1 | 9:1 8:1 5:1 | 6:2 4:1 | 5:3", solo, key), 0.15, ring=1.15)
-    p.play("keys", band.felt_piano, shift(p.tune(B3, b2, key), 12, 0.8) , 0.15, ring=1.15)
-    p.blow("clarinet", "clarinet", p.tune(A3, a2, key) + p.tune(B3, b1, key), 0.2, 0.9)
-    p.blow("clarinet", "clarinet", p.tune("-:3 | -:1 6,:1 1:1 | 2:3 | -:3 | 3:3 | 1:2.5 -:.5 | 2:1.5 7,:1.5 | 1:2.5 -:.5", a3, key), 0.2, 0.7)
-    p.play("keys", band.felt_piano, p.tune(A3, a3, key), 0.15, ring=1.15)
-    p.blow("clarinet", "clarinet", p.tune("3:3 | 5:2 6:1 | 8:3 | 6:2 5:1 | 5:3 | 3:2 5:1 | 2:3 | 2:2 3:1 | b3:3 | 5:2 8:1 | 9:3 | 8:2 b7:1 | 6:3 | 8:2 6:1 | 5:3 | 5:2 -:1", c, key), 0.2, 0.85)
-    p.blow("clarinet", "clarinet", p.tune(A3, a4, key) + p.tune("3:3 | 7,:3 | 1:3 | 3:2.5 -:.5 | 3:3 | 2:3 | 1:3 | 2:2 -:1", b2, key) + p.tune(A3, a5, key), 0.2, 0.9)
-    bells = "-:2 8:.5 9:.5 | -:3 | -:3 | -:2 5:.5 6:.5 | -:3 | -:3 | -:3 | -:1 5:.5 8:.5 12:1"
-    for first in (a2, a4, a5):
-        p.play("bells", band.bell, p.tune(bells, first, key + 12), 0.45)
-    p.play("bells", band.bell, p.tune("-:1 5:1 8:1 | -:3 | -:1 5:1 9:1 | -:3", out, key + 12), 0.45)
-    low_end(p, band.upright, a2, 40, [(0, 2.2, "r")], 0.6)
-    low_end(p, band.upright, a4, 24, [(0, 1.8, "r"), (2, 0.9, "f")], 0.62)
-    low_end(p, band.upright, solo, 9, [(0, 2.6, "r")], 0.5)
-    for first, bars, v in ((b1, 8, 0.5), (c, 16, 0.6), (a4, 24, 0.6), (out, 3, 0.4)):
-        p.hold("strings", band.strings, first, bars, 55, 72, 3, v)
-    p.beatbox("brushes", "brush", a2, 24, "0.4.3.", 0.5, 0.2)
-    p.beatbox("brushes", "sweep", a2, 24, "5..", 1, -0.2)
-    p.beatbox("brushes", "brush", a4, 24, "0.5.4.", 0.5, 0.2)
-    p.beatbox("brushes", "sweep", a4, 24, "6..", 1, -0.2)
-    p.beatbox("brushes", "swell", c + 6, 2, "3.....", 1)
-    return p, p.mix({"piano": (-4.5, 0.3), "keys": (-0.5, 0.35), "clarinet": (-1.5, 0.45), "bells": (-14, 0.7), "bass": (-4.5, 0.08), "strings": (-9.5, 0.55), "brushes": (-20, 0.25)}, 2.0)
+    """The town's own airport: a gentle bandstand march, with a piano, a clarinet and old-fashioned chords."""
+    p, key = Piece("municipal", 84, 4, 54), 58
+    trio = key + 5                                                # marches change key for their middle part
+    verse = "1:a | 3:7 | 6:- | 1:7 | 4:M7 | 4:- | 1:a/5 | 2:7+5:7 | 1:a | 3:7 | 6:- | 1:7 | 4:M7 | 2:7 | 5:7s+5:7 | 1:a"
+    tune = """3:1.5 4:.5 5:1 8:1 | 7:1.5 #5:.5 3:2 | 6:.75 7:.25 8:1 6:1 3:1 | 5:3 -:1 | 6:1.5 5:.5 4:1 6:1 | 8:1.5 b6:.5 4:2 | 3:.75 4:.25 5:1 3:1 1:1 | 2:1 #4:1 5:2
+        | 3:1.5 4:.5 5:1 8:1 | 7:1.5 #5:.5 3:2 | 6:.75 7:.25 8:1 10:1 8:1 | b7:3 -:1 | 6:1.5 8:.5 10:1 8:1 | 9:1.5 8:.5 #4:2 | 5:1 8:1 9:1 7:1 | 8:3 -:1"""
+    intro = p.section("1:a | 4:-/1 | 1:a | 5:7s", key)
+    a1 = p.section(verse, key)
+    c = p.section("1:a | 1:a | 5:7/2 | 1:a | 4:M7 | 1:a/3 | 2:7 | 5:7 | 1:a | 1:a | 3:7 | 6:- | 4:M7 | 4:- | 1:a/5+5:7 | 1:a", trio)
+    a2 = p.section(verse, key)
+    out = p.section("4:-/1 | 1:a", key)
+    # Left hand on one and three, right hand on two and four.
+    last = None
+    for bar in range(p.bars - 1):
+        soft = 0.8 if bar < a1 or c <= bar < a2 or bar >= out else 1
+        for at in range(4):
+            beat = bar * 4 + at
+            if at % 2 == 0:
+                root = p.bass(beat, 36)
+                p.play("piano", band.felt_piano, [(beat, 1.3, root if at == 0 or p.chord(beat)[0] == beat else root + 7 if (root + 7) % 12 in p.chord(beat)[2] else root, 0.5 * soft)], -0.15)
+            else:
+                last = p.voicing(beat, 53, 69, 3, last)
+                p.play("piano", band.felt_piano, [(beat, 0.7, m, 0.38 * soft) for m in last], -0.15, 0.004)
+    p.play("piano", band.felt_piano, [((p.bars - 1) * 4 + i * 0.1, 4, m, 0.42) for i, m in enumerate((34, 53, 58, 62, 65))], -0.15)
+    p.play("keys", band.felt_piano, p.tune("5:1.5 6:.5 5:2 | b6:1.5 5:.5 4:2 | 5:1.5 6:.5 5:2 | 5:1 4:1 2:2", intro, key + 12), 0.15, ring=1.2)
+    p.play("keys", band.felt_piano, p.tune(tune, a1, key + 12), 0.15, ring=1.1)
+    p.play("keys", band.felt_piano, shift(p.tune(tune, a2, key + 12), 0, 0.8), 0.15, ring=1.1)
+    p.blow("clarinet", "clarinet", p.tune("""5:3 6:1 | 5:2 3:2 | 4:3 5:1 | 3:3.5 -:.5 | 6:3 8:1 | 5:2 3:2 | #4:2 6:2 | 5:3 -:1
+        | 5:3 6:1 | 5:2 8:2 | 7:2 #5:2 | 6:3.5 -:.5 | 8:3 6:1 | b6:2 4:2 | 5:2 4:1 2:1 | 1:3 -:1""", c, trio), 0.2, 0.85)
+    p.blow("clarinet", "clarinet", p.tune(tune, a2, key), 0.2, 0.9)
+    p.blow("horn", "horn", p.tune("-:4 | -:4 | -:4 | -:1 1:1 3:1 5:1 | 6:4 | b6:3 -:1 | 5:4 | #4:2 4:2 | 5:4 | #5:3 -:1 | 6:4 | b7:3 -:1 | 6:4 | #4:3 -:1 | 5:2 4:2 | 3:3 -:1", a2, key - 12), -0.2, 0.65)
+    p.play("bells", band.bell, p.tune("-:2 5:.5 6:.5 8:1 | -:4 | -:4 | 9:4 | -:4 | -:4 | -:4 | -:2 5:1 9:1 | -:2 5:.5 6:.5 8:1 | -:4 | -:4 | 8:4 | -:4 | -:4 | -:4 | 5:1 8:1 10:2", c, trio + 12), 0.45)
+    p.play("bells", band.bell, p.tune("-:4 | -:4 | -:4 | -:2 b7:1 8:1 | -:4 | -:4 | -:4 | -:4 | -:4 | -:4 | -:4 | -:2 b7:1 8:1 | -:4 | -:4 | -:4 | 5:1 8:1 10:2", a2, key + 24), 0.45)
+    low_end(p, band.upright, c, 32, [(0, 1.7, "r"), (2, 1.6, "f")], 0.55)
+    p.hold("strings", band.strings, c, 33, 55, 72, 3, 0.5)
+    p.beatbox("drums", "brush", a1 + 8, 8, "3.5.3.53", 0.5, 0.15, 0.8)
+    p.beatbox("drums", "brush", a2, 16, "3.6.3.633.6.3365", 0.5, 0.15)
+    p.beatbox("drums", "kick", a2, 16, "5...4...", 0.5)
+    p.beatbox("drums", "sweep", c, 16, "5.4.", 1, -0.2)
+    return p, p.mix({"piano": (-5, 0.25), "keys": (-0.5, 0.3), "clarinet": (-1.5, 0.45), "horn": (-6.5, 0.5), "bells": (-15, 0.7), "bass": (-6, 0.08), "strings": (-10, 0.55), "drums": (-17, 0.2)}, 2.0)
 
 
 def executive():
