@@ -189,7 +189,7 @@ public partial class FieldScreen : Node3D
         bool overUi = GetViewport().GuiGetHoveredControl() is not null; var m = Cell(); var from = dragFrom ?? m; var plan = View.Plan; bool here = dragFrom is not null || !overUi && Grounds.In(m.X, m.Y);     // a drag stays visible under the panels
         plan.Orders(A); plan.Grid(Building, Mouse());
         if (Chosen != 0) Around(Chosen, new(1, 0.85f, 0.35f, 0.95f));
-        if (!Building) { if (here && dragFrom is null) Hover(); plan.End(); return; }
+        if (!Building) { if (here && dragFrom is null && hud.Visible) Hover(); plan.End(); return; }
         if (Tool == FieldTool.Thing || Tool == FieldTool.Move && moving != 0) plan.KeepClear(A);
         if (!here) { plan.End(); return; }
         void Say(string main, Fit fit, string more = "", string keys = "") { Hint = main; HintFit = fit; HintMore = more; HintKeys = keys; }

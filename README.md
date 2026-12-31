@@ -19,7 +19,7 @@ The campaign is being rebuilt from the start. Its first stage is a recreational 
 - Send builder trucks to each job. More builders finish sooner, and paving can wait for the night so the runway stays open
 - Hire someone for the front desk who answers the simple requests
 
-![A pilot asks for a time that is too close to a landing](docs/images/airfield-request.png)
+![Placing a hangar, with the build menu open](docs/images/airfield-building.png)
 
 The airline stages from the build before are still on the title screen. They will be reworked to follow on from the airfield:
 
