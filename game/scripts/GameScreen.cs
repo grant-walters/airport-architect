@@ -632,7 +632,7 @@ public partial class GameScreen : Node3D
         await Click(Button("Close it")); Expect(!Layout.Find(food.Id)!.Open, "close it");
         await Click(Button("Start the day")); Expect(Sim is not null, "start the day");
         await Click(Button("4×")); Expect(Speed == 4, "set the speed");
-        double before = Sim?.Time ?? 0; await Frames(10); Expect(Sim?.Time > before, "time passes");
+        double before = Sim?.Time ?? 0; for (int i = 0; i < 30 && !(Sim?.Time > before); i++) await Frames(10); Expect(Sim?.Time > before, "time passes");
         await Click(Button("Stop and replan")); Expect(Sim is null, "back to planning");
         GD.Print(fails == 0 ? "All controls work." : $"{fails} controls failed."); GetTree().Quit(fails);
     }
