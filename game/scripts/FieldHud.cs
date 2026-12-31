@@ -167,11 +167,13 @@ public partial class FieldHud : CanvasLayer
         if (!hideNext) for (int i = 0; i < next.Count; i++) { int n = i; left.AddChild(Live(leftLive, () => { var r = A.NextStage()[n]; return r.Done ? $"✓ {r.Text}" : $"{r.Text}: {char.ToLower(r.Detail[0])}{r.Detail[1..]}"; }, 14, next[i].Done ? Ui.Good : Ui.Soft, true, 300)); }
         if (lately.Count == 0) return;
         left.AddChild(new HSeparator()); { var fold = Fold("Notifications", ref hideNews, () => hideNews = !hideNews); fold.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill; var clear = Ui.Button("Clear all", () => { foreach (var n in A.News) dismissed.Add(n); Refresh(); }); clear.Slim(); clear.AddThemeFontSizeOverride("font_size", 13); clear.AddThemeColorOverride("font_color", Ui.Soft); left.AddChild(Row(fold, clear)); }
-        if (!hideNews) foreach (var n in lately) left.AddChild(Row(Ui.LinkText($"{Planner.Clock(n.At % 1440)}  {n.Text}", n.Good < 0 ? Ui.Bad : n.Good > 0 ? Ui.White : Ui.Soft, n.Where is null ? null : () => Fly(n.Where), 270), Cross(() => { dismissed.Add(n); Refresh(); }, "Dismiss")));
+        if (!hideNews) foreach (var n in lately) left.AddChild(Row(Ui.LinkText($"{OnDay(n.At)}{Planner.Clock(n.At % 1440)}  {n.Text}", n.Good < 0 ? Ui.Bad : n.Good > 0 ? Ui.White : Ui.Soft, n.Where is null ? null : () => Fly(n.Where), 270), Cross(() => { dismissed.Add(n); Refresh(); }, "Dismiss")));
     }
 
     /// <summary>A small x.</summary>
     static SoftButton Cross(Action go, string tip) { var b = Ui.Button("", go); b.Icon = Pictures.Icon("cross"); b.AddThemeConstantOverride("icon_max_width", 13); b.Tiny(); b.Slim(5); b.CustomMinimumSize = new(24, 24); b.SizeFlagsVertical = Control.SizeFlags.ShrinkBegin; b.TooltipText = tip; b.Name = tip; return b; }
+    /// <summary>Which day something happened, if it wasn't today.</summary>
+    string OnDay(double at) => A.Day - (int)(at / 1440) - 1 is var ago && ago <= 0 ? "" : ago == 1 ? "Yesterday " : $"Day {A.Day - ago}, ";
     bool hideNext, hideNews;
     /// <summary>A heading that hides or shows what is under it.</summary>
     Button Fold(string title, ref bool hidden, Action flip)

@@ -270,7 +270,7 @@ public sealed partial class Aerodrome
         foreach (var s in usable)
         {
             if (s.ClosedAt(Now)) { c.Why = "the runway is closed"; continue; }
-            if (s.DarkAt(Minute + 9.99) && s.DarkAt(Minute - 9.99)) { c.Why = "that runway has no lights"; continue; }
+            if (TooDark(s)) { c.Why = "that runway has no lights"; continue; }
             if (!StripFree(s)) { c.Why = "the runway is busy"; continue; }
             if (WeatherAt(Now)?.Kind == SkyKind.Rain && Now < s.LandedAt + FieldTuning.WetGap) { c.Why = "the runway is wet, so landings are kept further apart"; continue; }
             // Someone at the edge of the runway who was due well before this one goes first.
@@ -404,6 +404,7 @@ public sealed partial class Aerodrome
         foreach (var s in usable)
         {
             if (s.ClosedAt(Now)) { c.Why = "the runway is closed"; continue; }
+            if (TooDark(s)) { c.Why = "it's too dark to take off"; continue; }
             if (TakeoffRoute(s, c.Type, at) is not { } r) { c.Why = "no taxiway leads to where the runway begins"; continue; }
             // Weather that comes before it could be off the ground: better wait here than at the runway.
             if (Stops(c.Type, false, Now + Arrivals(r, 0, 5)[^1] / Tuning.SecondsPerGameMinute + FieldTuning.WeatherMargin) is { } sky) { WaitOut(t, m, sky); return; }
@@ -424,6 +425,11 @@ public sealed partial class Aerodrome
         }
     }
 
+    /// <summary>Ten minutes either way are forgiven, as for landings.</summary>
+    bool TooDark(Strip s) => s.DarkAt(Minute + 9.99) && s.DarkAt(Minute - 9.99);
+    /// <summary>Caught by the dark at the edge of the runway. Nothing happens there until morning.</summary>
+    bool WaitsForMorning(Craft c) => c.State == CraftState.Holding && Ground.Strips.Find(s => s.Id == c.Runway) is { } s && TooDark(s);
+
     void LineUp(Craft c)
     {
         var s = Ground.Strips.Find(s => s.Id == c.Runway);
@@ -433,6 +439,7 @@ public sealed partial class Aerodrome
             if (Now < sky.From + FieldTuning.TurnBackWithin) { c.Why = $"the {sky.Word} is too much for it, and others are in its way back"; return; }
         }
         if (s is null || s.ClosedAt(Now)) { c.Why = "the runway is closed"; return; }
+        if (TooDark(s)) { c.Why = "it got too dark to take off, so it waits here for the morning"; return; }
         if (c.Strip != s.Id && !StripFree(s)) { c.Why = "the runway is busy"; return; }
         c.Strip = s.Id; if (Trips.Find(t => t.Id == c.Trip)?.Next is { } now) { now.From = Now; now.Strip = s.Id; } c.Why = ""; c.Lets.Clear(); var along = s.Along; var pts = new List<Vector2> { c.Pos };
         var on = c.Route.Skip(c.Hold + 1).ToList(); var begin = PointOf(on[^1]);
