@@ -170,7 +170,7 @@ public partial class PlaneView : Node3D
 /// <summary>Draws all small lamps in one go. Refilled every frame.</summary>
 public partial class LightPoints : MultiMeshInstance3D
 {
-    readonly List<float> data = [];
+    readonly List<float> data = []; readonly Sent sent = new();
     int count, capacity;
     public static LightPoints Make(Node parent)
     {
@@ -196,6 +196,6 @@ public partial class LightPoints : MultiMeshInstance3D
         Multimesh.VisibleInstanceCount = count;
         if (count == 0) return;
         while (data.Count < capacity * 20) data.Add(0);
-        RenderingServer.MultimeshSetBuffer(Multimesh.GetRid(), System.Runtime.InteropServices.CollectionsMarshal.AsSpan(data));
+        sent.Send(Multimesh, data);
     }
 }

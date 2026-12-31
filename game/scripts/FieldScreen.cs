@@ -92,7 +92,7 @@ public partial class FieldScreen : Node3D
         View.Draw(A, (float)Math.Clamp(carry / Tuning.Tick, 0, 1), sdt, Camera.Cam.GlobalPosition, Chosen);
         double now = Time.GetTicksMsec() / 1000.0;
         for (int i = floating.Count - 1; i >= 0; i--) { var (l, born) = floating[i]; float k = (float)(now - born) / 2.2f; if (k >= 1) { l.QueueFree(); floating.RemoveAt(i); continue; } l.Position += Vector3.Up * (float)delta * 5; l.Modulate = Ui.Good with { A = 1 - k * k }; }
-        Finished(); DrawPlans();
+        Finished(); pointer = GetViewport().GetMousePosition(); DrawPlans(); pointer = null;
     }
 
     // ---- Tools ----
@@ -111,13 +111,15 @@ public partial class FieldScreen : Node3D
         if (t == FieldTool.Thing) Rot = k == ThingKind.CarPark ? 2 : 0;
     }
 
-    V2 Mouse() { var g = Camera.Ground(GetViewport().GetMousePosition()); return new(g.X, g.Y); }
+    /// <summary>Asking the system where the mouse is takes a while, so while drawing it is asked once a frame.</summary>
+    Vector2 Pointer => pointer ?? GetViewport().GetMousePosition(); Vector2? pointer;
+    V2 Mouse() { var g = Camera.Ground(Pointer); return new(g.X, g.Y); }
     Vector2I Cell() { var (x, y) = Grounds.CellOf(Mouse()); return new(x, y); }
 
     /// <summary>The building under the mouse, counting its walls and roof and not only its floor.</summary>
     Thing? Pointed()
     {
-        var mouse = GetViewport().GetMousePosition(); var from = Camera.Cam.ProjectRayOrigin(mouse); var dir = Camera.Cam.ProjectRayNormal(mouse); Thing? best = null; float near = float.MaxValue;
+        var mouse = Pointer; var from = Camera.Cam.ProjectRayOrigin(mouse); var dir = Camera.Cam.ProjectRayNormal(mouse); Thing? best = null; float near = float.MaxValue;
         foreach (var t in A.Ground.Things)
         {
             var c = Grounds.Corner(t.X, t.Y); float high = t.Kind switch { ThingKind.Hangar => 7, ThingKind.Shed => 4.5f, ThingKind.Pump => 2.5f, _ => 0.2f }, inset = t.Kind == ThingKind.Hangar ? 1.5f : 0.3f;

@@ -25,7 +25,7 @@ public partial class Daylight : Node3D
     DirectionalLight3D sun = null!;
     Godot.Environment env = null!;
     ShaderMaterial sky = null!;
-    double? fixedMinute;
+    double? fixedMinute; double shown = double.NaN;
     /// <summary>0 in daylight, 1 at night. Lamps and windows follow it.</summary>
     public float Night { get; private set; }
 
@@ -53,7 +53,8 @@ public partial class Daylight : Node3D
 
     public void SetTime(double minute)
     {
-        float hour = (float)((fixedMinute ?? minute) / 60 % 24), t = (hour - Sunrise) / (Sunset - Sunrise);
+        minute = fixedMinute ?? minute; if (minute == shown) return; shown = minute;      // only when the clock moved: every change also makes the sky light the world again
+        float hour = (float)(minute / 60 % 24), t = (hour - Sunrise) / (Sunset - Sunrise);
         float high = t is >= 0 and <= 1 ? NoonHeight * MathF.Sin(t * MathF.PI) : -MathF.Min(40, 12.5f * (t < 0 ? -t : t - 1) * 12.6f);
         int i = 0; while (i < Looks.Length - 2 && Looks[i + 1].Sun < high) i++;
         Look a = Looks[i], b = Looks[i + 1]; float k = Mathf.Clamp((high - a.Sun) / (b.Sun - a.Sun), 0, 1);

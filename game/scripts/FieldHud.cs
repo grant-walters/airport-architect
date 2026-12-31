@@ -460,7 +460,13 @@ public partial class TodayStrip : Control
     public TodayStrip() : this(null!, () => { }) { }
     public TodayStrip(Aerodrome a, Action open) { this.a = a; this.open = open; MouseDefaultCursorShape = CursorShape.PointingHand; TooltipText = "Today. Blue is a landing, orange a takeoff, and white outlines are requests. Click for the schedule."; }
     public override void _GuiInput(InputEvent e) { if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left }) { open(); AcceptEvent(); } }
-    public override void _Process(double delta) => QueueRedraw();
+    int drawn;
+    public override void _Process(double delta)
+    {   // drawn again only when the clock moved or a flight changed
+        var h = new HashCode(); h.Add(a.Ticks); h.Add(Size); h.Add(Look?.Id); foreach (var s in a.Ground.Strips) { h.Add(s.Closed); h.Add(s.ClosedFrom); }
+        foreach (var t in a.Trips) { h.Add(t.Id); h.Add(t.State); foreach (var m in t.Moves) { h.Add(m.At); h.Add(m.Takes); h.Add(m.Done); } }
+        int now = h.ToHashCode(); if (now != drawn) { drawn = now; QueueRedraw(); }
+    }
     public override void _Draw()
     {
         if (Size.X < 100) return; var font = Ui.Font; double day = Math.Floor(a.Now / 1440) * 1440; const float pad = 10; float w = Size.X - pad * 2; float X(double at) => pad + w * (float)Math.Clamp((at - day - From) / (To - From), 0, 1);
@@ -483,7 +489,7 @@ public partial class SiteTags : Control
     static readonly StyleBoxFlat back = Ui.Box(Ui.Ink with { A = 0.92f }, 0, 0, 7);
     readonly FieldScreen g; public SiteTags() : this(null!) { }
     public SiteTags(FieldScreen g) { this.g = g; MouseFilter = MouseFilterEnum.Ignore; }
-    public override void _Process(double delta) => QueueRedraw();
+    bool any; public override void _Process(double delta) { bool now = g.A.Jobs.Count + g.Tags.Count > 0; if (now || any) QueueRedraw(); any = now; }
     public override void _Draw()
     {
         var font = Ui.Font; var cam = g.Camera.Cam;

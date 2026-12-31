@@ -13,7 +13,7 @@ namespace AirportGame;
 /// </summary>
 public partial class ThingBatch : Node3D
 {
-    sealed class Group { public required MultiMeshInstance3D Node; public readonly List<float> Data = []; public int Count, Capacity; }
+    sealed class Group { public required MultiMeshInstance3D Node; public readonly List<float> Data = []; public readonly Sent Sent = new(); public int Count, Capacity; }
     readonly Dictionary<string, Group> groups = [];
     static readonly Dictionary<string, Mesh> meshes = [];
     static ShaderMaterial? material;
@@ -63,7 +63,7 @@ public partial class ThingBatch : Node3D
             if (g.Count == 0) continue;
             // Spare places repeat the last real one, so the automatic bounds stay tight.
             while (g.Data.Count < g.Capacity * 16) g.Data.Add(g.Data[^16]);
-            RenderingServer.MultimeshSetBuffer(mm.GetRid(), CollectionsMarshal.AsSpan(g.Data));
+            g.Sent.Send(mm, g.Data);
         }
     }
 
