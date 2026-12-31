@@ -73,9 +73,10 @@ The first campaign stage: people who fly for fun, by themselves or with friends.
 | Part | How it works now |
 | --- | --- |
 | Start | A 360 metre dirt strip, four grass tie-downs, a shed, a fuel pump, two based pilots, one builder truck and $6,000 |
-| Requests | Locals ask to fly and come back, visitors ask to land and leave, sometimes for several days or nights. Approve, offer the nearest free time or decline. Declining in time is free. Not answering costs goodwill |
+| Requests | Locals ask to fly and come back, visitors ask to land and leave, sometimes for several days or nights. Approve, decline, or suggest another time. Requests come one after the other, with a small rush in the morning. Declining in time is free. Not answering costs goodwill |
 | Placing things | Previews use the real model and snap to the nearest place that touches a taxiway or road, turning by themselves unless the player turned them. Dragging places a whole row. Green fits, yellow fits but can't be used yet, red doesn't fit, blue is ordered. Drawing a taxiway says how much sooner it frees the runway |
 | How building feels | Clean and quiet until touched. A dragged area stretches like something real: its edges spring to each tile, lean toward the mouse and show their lengths, and rooms raise their walls. Letting go sends a ring of light through it, and a refusal shakes it. Panels slide and fade in under a quarter of a second, and nothing makes the player wait. White marks what is chosen, green fits, yellow is unfinished, red is refused and blue is ordered |
+| Scheduling | Fitting flights together is the puzzle of the early game. Requests and bookings are bars on a timeline. Drag any of them, one half of a trip or both, then ask the pilot. The further from what they wanted, the likelier a no. A no never costs a flight that was booked |
 | Quiet spells | In daylight, somebody asks for something after 75 minutes without a request, if it can be met |
 | Runway | One plane at a time. Without a taxiway a plane rolls back along the runway and blocks it. A taxiway further along frees it sooner |
 | Money | Landing fees, fuel and nights of visitor parking pay at once. Rent, wages and upkeep settle at midnight. There is no takeoff fee |

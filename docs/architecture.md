@@ -65,8 +65,8 @@ The first campaign stage is its own simulation, in `sim/Field/`. It runs without
 | `FieldTuning.cs` | Every number of this stage |
 | `Grounds.cs` | The land in 9 metre tiles: surfaces, buildings and runways |
 | `Aerodrome.cs` | The whole state, the clock, midnight, leases, money, saving |
-| `Requests.cs` | Who asks for what, what clashes, the nearest free time |
-| `Traffic.cs` | Planes in the air and on the ground. A plane reserves its whole route before it moves, so two never meet head on |
+| `Requests.cs` | Who asks for what, what clashes, and asking a pilot to come at another time |
+| `Traffic.cs` | Planes in the air and on the ground. Where two routes meet, the planes agree who goes first before the second one sets off, see below |
 | `People.cs` | Pilots, friends and their cars |
 | `Works.cs` | Orders, builder trucks and runway closures |
 | `Words.cs` | Turns it into sentences |
@@ -75,12 +75,25 @@ The first campaign stage is its own simulation, in `sim/Field/`. It runs without
 
 `Aerodrome.Save` writes the entire state, including the random numbers still to come, so a loaded airfield carries on exactly as it would have. A new field on any of its classes is saved without extra work.
 
+#### Who goes first on a taxiway
+
+A plane plans its whole route before it moves (`InTheWay` in `Traffic.cs`). For each plane already on the move it looks up the stretches of taxiway both will use and when each will get there. If the new plane is through before the other arrives, it goes, and the other promises to stop short in case it is early. If not, the new plane promises to stop short, or stays parked when it couldn't stop or would wait long. The promises are kept in `Craft.Lets` and forgotten once the other plane, tail included, is past.
+
+Before setting off, a plane follows who waits for whom: promises, planes queued in front, and planes waiting for a runway someone else has. If that leads back to itself it stays parked, so planes can't wait for each other in a circle. A test runs 60 made-up fields with far too many flights and checks that nobody touches and nobody stands still for long.
+
+`SimRunner -- tight` prints a busy day on a small field rebuilt from one a player made, with a turn-off near each end of one dirt runway. With a landing every 16 minutes, flights were 10.5 minutes late on average and 65 at worst when a plane reserved its whole route. Now it is 3 and 7.
+
+#### Moving a flight
+
+`Propose` asks a pilot for two exact times. Each pilot has a limit, drawn once when they ask for the flight, so asking the same thing twice gets the same answer. `Chance` gives the odds as far as the player can know them from earlier answers. A few minutes always works, and further gets less likely in a straight line. A no changes nothing. After two noes a booked pilot won't discuss it again, and someone who only asked goes elsewhere.
+
 ## The game
 
 | File | Job |
 | --- | --- |
 | `FieldScreen.cs` | The recreational airfield: clock, tools and the control test |
 | `FieldHud.cs` | Its panels |
+| `FieldSchedule.cs` | The schedule window and its draggable timeline, the strip with today at the top, and the bar on a request that burns down |
 | `FieldView.cs` | Draws it: ground, buildings, building sites, planes, people, and the farmland around it |
 | `FieldModels.cs` | Hands out one model at a time, for previews and pictures |
 | `Scatter.cs` | Trees, grass and other things that never move, in squares so that what is far away or out of view costs little |

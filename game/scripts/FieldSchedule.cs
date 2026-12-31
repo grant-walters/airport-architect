@@ -91,12 +91,12 @@ public partial class FieldHud
         if (Picked is not { } t) { detail.AddChild(Card(Fixed("Point at a bar to see whose it is. Drag one, a flight or a request, to try another time. Nothing changes until you ask the pilot, and a no costs you nothing."))); return; }
         bool asks = t.State == TripState.Asking; var v = Column(Wide2 - 24); v.AddThemeConstantOverride("separation", 5); var cant = Moved ? A.CantPropose(t, TryFirst, TrySecond) : null;
         var name = Ui.Text(t.Name, 18, Ui.Head); name.CustomMinimumSize = new(170, 0); var top = Row(name); top.AddThemeConstantOverride("separation", 14);
-        for (int i = 0; i < t.Moves.Count; i++) { int half = i; top.AddChild(Stepper(t.Moves[i].Landing ? "Lands" : t.Moves[i].Guess ? "Leaves about" : "Takes off", () => Moment(half == 0 ? TryFirst : TrySecond, half == 0 ? A.Now : TryFirst), by => TryTime(half, (half == 0 ? TryFirst : TrySecond) + by * FieldTuning.SlotStep, false), [], CanMove(t, i))); }
+        for (int i = 0; i < t.Moves.Count; i++) { int half = i; top.AddChild(Stepper(t.Moves[i].Done ? t.Moves[i].Landing ? "Landed" : "Took off" : t.Moves[i].Landing ? "Lands" : t.Moves[i].Guess ? "Leaves about" : "Takes off", () => Moment(half == 0 ? TryFirst : TrySecond, half == 0 ? A.Now : TryFirst), by => TryTime(half, (half == 0 ? TryFirst : TrySecond) + by * FieldTuning.SlotStep, false), [], CanMove(t, i))); }
         top.AddChild(new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill }); v.AddChild(top);
         void Say(string s) { g.Say(s); said2 = s; }
         if (Moved)
         {
-            var ask = Ui.Main(Ui.Button($"Ask {t.Name.Split(' ')[0]}", () => { var (yes, words) = A.Propose(t, TryFirst, TrySecond); Say(words); Sounds.Play(yes ? Sound.Place : Sound.Refuse); if (yes || t.State == TripState.Over) PickFlight(t.State == TripState.Over ? null : t); detailKey = flightsKey = ""; Refresh(); })); ask.Disabled = cant is not null; ask.Name = "AskPilot"; top.AddChild(ask);
+            var ask = Ui.Main(Ui.Button($"Ask {t.Name.Split(' ')[0]}", () => { var (yes, words) = A.Propose(t, TryFirst, TrySecond); Say(words); Sounds.Play(yes ? Sound.Place : Sound.Refuse); if (yes || t.State == TripState.Over) PickFlight(t.State == TripState.Over ? null : t); detailKey = flightsKey = ""; Refresh(); })); ask.Disabled = cant is not null || A.Chance(t, TryFirst, TrySecond) <= 0; ask.Name = "AskPilot"; top.AddChild(ask);
             top.AddChild(Ui.Button("Put it back", () => { PickFlight(t); FillDetail(); }));
         }
         else if (asks) { var yes = Ui.Main(Ui.Button("Approve", () => { if (g.Did(A.Approve(t))) Say($"{t.Name} is booked."); detailKey = ""; Refresh(); })); yes.Disabled = A.CantApprove(t) is not null; top.AddChild(yes); top.AddChild(Ui.Button("Decline", () => { A.Decline(t); Refresh(); })); }
@@ -105,7 +105,7 @@ public partial class FieldHud
         string wanted = t.Moves[0].Asked != t.Moves[0].At || t.Moves[^1].Asked != t.Moves[^1].At || Moved ? $" At first {first} wanted {string.Join(" and ", t.Moves.Where(m => !m.Done).Select(m => Planner.Clock(m.Asked % 1440)))}." : "";
         var line = Row(); line.AddThemeConstantOverride("separation", 14); void Add(string s, Color c) { var l = Ui.Text(s, 15, c); line.AddChild(l); }
         if (cant is not null) Add(cant, Ui.Bad);
-        else if (Moved) Add(p >= 0.995 ? $"{first} will say yes." : p <= 0 ? $"{first} already said no to this much." : $"{p * 100:F0}% likely to say yes.", p >= 0.75 ? Ui.Good : p >= 0.35 ? Ui.Gold : Ui.Bad);
+        else if (Moved) Add(p >= 0.995 ? $"{first} will say yes." : p <= 0 ? t.Noes > 0 ? $"{first} already said no to this much." : $"{first} will say no. That's too far from what they wanted." : $"{p * 100:F0}% likely to say yes.", p >= 0.75 ? Ui.Good : p >= 0.35 ? Ui.Gold : Ui.Bad);
         else if (asks && A.CantApprove(t) is { } no) Add(no, Ui.Bad);
         else Add(asks ? "Waiting for your answer." : t.Next is { Started: true } ? "Under way, so it can't be moved now." : $"Booked, {A.Whereabouts(t, t.Next ?? t.Moves[^1])}.", Ui.Soft);
         if (clash is not null) Add(clash, Ui.Bad); v.AddChild(line);
