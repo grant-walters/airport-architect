@@ -201,21 +201,29 @@ public sealed partial class Aerodrome
     {
         if (t.State != TripState.Booked || t.Next is not { Started: false, Landing: false } m || Now >= t.DecideBy) return "It's too late for that.";
         var others = InFrontOf(t); if (others.Find(o => o.move.Started) is { trip: { } busy }) return $"{busy.Name} is already under way.";
-        double had = m.At; m.At = t.Wanted; var undo = new List<(Slot s, double at, double? wanted)>();
+        double had = m.At; m.At = t.Wanted; var undo = new List<(Slot s, double at, double? wanted)>(); var spots = others.Select(o => (o.trip, o.trip.Spot)).ToList();
+        string Undo(string why) { foreach (var (s, at, w) in undo) (s.At, s.Wanted) = (at, w); foreach (var (o, spot) in spots) if (o.Spot != spot) { o.Spot = spot; Measure(o); } m.At = had; return why; }
         foreach (var (o, x) in others)
         {
             undo.AddRange(o.Moves.Select(y => (y, y.At, y.Wanted))); double from = x.At; x.At = double.MinValue / 4;
             var free = FirstFree(o, x, Round(Math.Max(from, m.At + m.Takes + x.Lead)), ExecutiveTuning.MoveOthersWithin);
             var next = o.Moves.Find(y => y != x && !y.Done && !y.Guess && y.At > from); double? later = free is { } f && next is not null && next.At < f + 30 ? FirstFree(o, next, Round(f + 30), ExecutiveTuning.MoveOthersWithin) : next?.At;
-            if (free is null || next is not null && later is null || o.Moves[0].Done && MakeRoom(o, free.Value, false) is not null) { foreach (var (s, at, w) in undo) (s.At, s.Wanted) = (at, w); m.At = had; return $"There is no room to move {o.Name} within an hour."; }
+            if (free is null || next is not null && later is null || o.Moves[0].Done && MakeRoom(o, free.Value, false) is not null) return Undo($"There is no room to move {o.Name} within an hour.");
             x.Wanted ??= from; x.At = free.Value; if (next is not null && next.At != later) { next.Wanted ??= next.At; next.At = later!.Value; }
             if (o.Moves[0].Done) MakeRoom(o, x.At, true);
+            else if (o.Visitor && Taken(o))
+            {   // someone else has the same place soon after, so this visit needs another one
+                if (FreeSpot(o, o.Moves[0].At, GoneBy(o)) is not { } other) return Undo($"{o.Name} would have nowhere to park after making way.");
+                o.Spot = other.Id; Measure(o);
+            }
         }
-        if (Clash(t, m, m.At) is { } still) { foreach (var (s, at, w) in undo) (s.At, s.Wanted) = (at, w); m.At = had; return still; }
+        if (Clash(t, m, m.At) is { } still) return Undo(still);
         t.DecideBy = 0;
         foreach (var (o, x) in others) { Please(o, ExecutiveTuning.MovedForJet); Tell($"{o.Name} made way for {t.Name}, and now {(x.Landing ? "lands" : "takes off")} at {Planner.Clock(x.At % 1440)}."); }
         return null;
     }
+    /// <summary>Whether another booking needs this visitor's parking place at the same time.</summary>
+    bool Taken(Trip t) => Trips.Exists(o => o != t && o.State == TripState.Booked && o.Spot == t.Spot && o.Moves[0].At - 10 < GoneBy(t) && t.Moves[0].At < GoneBy(o) + 20);
     public void LetWait(Trip t) => t.DecideBy = 0;
 
     // ---- What they thought of it ----

@@ -139,4 +139,18 @@ public class ExecutiveTests
         float Earned(int steps) { var a = Aerodrome.NewExecutive("Test", "TST"); a.Money = 200_000; var p = new ExecutivePlayer(a) { Steps = steps }; while (a.Day < 5) { a.Step(); p.Think(); } Assert.True(a.JetFlights > 4); return a.Books.Sum(b => b.Sums[(int)MoneyKind.VisitorParking]); }
         Assert.True(Earned(10) > Earned(3));
     }
+
+    /// <summary>A visitor who hasn't landed makes way for a jet, while someone else has the same tie-down right after.</summary>
+    [Theory, InlineData(false), InlineData(true)]
+    public void Making_way_never_books_a_tie_down_twice(bool spare)
+    {
+        var a = Ready(1, all); a.Trips.Clear(); a.JetCalls.Clear(); var free = a.Ground.Things.Where(t => t.Kind == ThingKind.TieDown && t.Pilot == 0).ToList(); foreach (var t in free.Skip(spare ? 2 : 1)) a.Ground.Things.Remove(t);
+        double w = Math.Ceiling(a.Now / 5) * 5 + 90; int spot = free[0].Id;
+        Trip Add(string plane, int where, double land, double leave) { var t = new Trip { Id = a.NextId++, State = TripState.Booked, Plane = plane, Name = plane + a.NextId, Spot = where, People = 1 }; t.Moves.Add(new Slot { Landing = true, At = land }); t.Moves.Add(new Slot { At = leave }); a.Trips.Add(t); typeof(Aerodrome).GetMethod("Measure", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(a, [t]); return t; }
+        var jet = Add("guzzy-violation", a.Ground.Things.First(t => t.Kind == ThingKind.JetStand).Id, a.Now - 60, w + 60); jet.Moves[0].Done = true; jet.Wanted = w; jet.DecideBy = a.Now + 8;
+        var first = Add("guzzy-127", spot, w, w + 30); var second = Add("guzzy-127", spot, w + 40, w + 150);
+        Assert.Contains(a.InFrontOf(jet), o => o.trip == first); var no = a.LetFirst(jet);
+        if (spare) { Assert.Null(no); Assert.True(first.Moves[0].At > w); Assert.NotEqual(first.Spot, second.Spot); }
+        else { Assert.NotNull(no); Assert.Equal(w, first.Moves[0].At); Assert.Equal(w + 30, first.Moves[1].At); Assert.Equal(spot, first.Spot); Assert.Equal(w + 60, jet.Next!.At); }
+    }
 }
