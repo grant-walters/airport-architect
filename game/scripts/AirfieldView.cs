@@ -193,7 +193,7 @@ public partial class WorldView
             d.Go(way, home ? f.Route[^1] : null, [new(0, -1)], space, cut: t.Moving, backIn: home, aside: true); (t.To, t.Length, t.Wait) = (f.Route[^1], MathF.Max(left, 0.1f), home ? f.Id * 6f : 0);      // they leave a fire one after the other
         }
         t.Moving = f.Route.Count > 0;
-        if ((t.Wait -= dt) < 0) d.Advance(dt, t.Moving ? 1 - MathF.Max(0, left - alpha * (home ? 9 : Tuning.FireTruckSpeed) * Tuning.Tick) / t.Length : 1, home ? 1 : 1.8f, t.Room);
+        if ((t.Wait -= dt) < 0) d.Advance(dt, t.Moving ? 1 - MathF.Max(0, left - alpha * (home ? 9 : Tuning.FireTruckSpeed) * Tuning.Tick) / t.Length : 1, home ? 1 : 1.8f);
         return (d.Middle, d.Now.Face);
     }
 

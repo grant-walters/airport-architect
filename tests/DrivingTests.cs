@@ -89,11 +89,11 @@ public class DrivingTests(ITestOutputHelper log)
     [Fact]
     public void Vehicles_that_follow_each_other_keep_apart()
     {
-        List<Driver> all = [new(VehicleShape.FuelTruck), new(VehicleShape.BagCart), new(VehicleShape.Tug)]; var rooms = new List<float>(); var near = new Nearby();
+        List<Driver> all = [new(VehicleShape.FuelTruck), new(VehicleShape.BagCart), new(VehicleShape.Tug)]; var way = new RightOfWay();
         for (int i = 0; i < 3; i++) { all[i].Put(new(-i * 9, 0), new(1, 0)); all[i].Go([all[i].Now.At, new(200 - i * 9, 0)], null, [], new DriveSpace()); }
         for (int t = 0; t < 600; t++)
         {   // the first one crawls
-            Driver.Rooms(all, rooms, near); for (int i = 0; i < 3; i++) all[i].Advance(0.05f, i == 0 ? t / 1200f : 1, 1, rooms[i]);
+            way.Decide(0.05f, all, []); for (int i = 0; i < 3; i++) all[i].Advance(0.05f, i == 0 ? t / 1200f : 1);
             for (int i = 0; i < 2; i++) Assert.True(all[i].Middle.X - all[i + 1].Middle.X > (i == 0 ? 6.5f : 5), $"Too close at step {t}: {all[i].Middle.X} and {all[i + 1].Middle.X}");
         }
         Assert.True(all[2].Middle.X > 60);
@@ -116,5 +116,53 @@ public class DrivingTests(ITestOutputHelper log)
             if (d.Left > 1e9f) { Thread.Sleep(5); if (clock.Elapsed.TotalSeconds < 60) i--; }      // still planning, which can wait for a free core while other tests run
         }
         Assert.True(Vector2.Distance(d.Middle, stops[^1]) < 0.3f, $"Stopped at {d.Middle}");
+    }
+
+    static bool Hit(Driver a, Driver b)
+    {
+        var space = new DriveSpace(); var f = b.Now.Face; for (float x = b.Shape.Half - b.Shape.Back; x <= b.Shape.Front - b.Shape.Half; x += 0.8f) space.Posts.Add((b.Now.At + f * x, b.Shape.Half - 0.05f));
+        return !space.Fits(a.Shape, a.Now);
+    }
+
+    [Theory, InlineData(0), InlineData(1), InlineData(2), InlineData(3), InlineData(4), InlineData(5), InlineData(6), InlineData(7), InlineData(8), InlineData(9)]
+    public void Vehicles_give_way_at_a_crossing_and_all_get_through(int seed)
+    {
+        // From four sides at once, straight on or turning. Even seeds are one from each side, odd ones a jam three deep.
+        int deep = seed % 2 == 0 ? 1 : 3;
+        var r = new Random(seed); var all = new List<Driver>(); var way = new RightOfWay(); VehicleShape[] kinds = [VehicleShape.FuelTruck, VehicleShape.BagCart, VehicleShape.Tug];
+        for (int side = 0; side < 4; side++) for (int k = 0; k < deep; k++)
+        {
+            Vector2 Turn(Vector2 p, int n) { for (int i = 0; i < n; i++) p = new(-p.Y, p.X); return p; }
+            var d = new Driver(kinds[r.Next(3)]); float far = 25 + k * 14 + r.NextSingle() * 4; int to = (side + 1 + r.Next(3)) % 4;
+            var from = Turn(new(far, -2), side); var middle = Turn(new(2, -2), side); d.Put(from, Turn(new(-1, 0), side));
+            var end = Turn(new(90 + k * 12, 2), to); var turn = Turn(new(2, 2), to);
+            d.Go([from, (to - side + 4) % 4 == 2 ? Turn(new(0, -2), side) : new(MathF.Abs(from.X) > MathF.Abs(from.Y) ? turn.X : middle.X, MathF.Abs(from.X) > MathF.Abs(from.Y) ? middle.Y : turn.Y), end], null, [], new DriveSpace()); all.Add(d);
+        }
+        int hits = 0, t = 0;
+        for (; t < 6000 && all.Exists(d => d.Left > 0.1f); t++)
+        {
+            way.Decide(0.05f, all, []); foreach (var d in all) d.Advance(0.05f, 1);
+            for (int i = 0; i < all.Count; i++) for (int j = i + 1; j < all.Count; j++) if (all[i].Left > 0.5f && all[j].Left > 0.5f && Hit(all[i], all[j])) hits++;
+        }
+        log.WriteLine($"{t * 0.05f:F0} s, touching {hits} steps, gave up {way.GaveUp}");
+        Assert.True(t < 6000, "Someone is stuck"); Assert.Equal(0, way.GaveUp); Assert.True(hits <= (deep == 1 ? 0 : 20), $"Touched for {hits} steps");      // in a jam a bumper may brush past another for a moment
+    }
+
+    [Fact]
+    public void Vehicles_brake_for_people_but_a_crowd_cannot_hold_them_for_ever()
+    {
+        var d = new Driver(VehicleShape.FuelTruck); var way = new RightOfWay(); List<Driver> all = [d]; d.Put(new(0, 0), new(1, 0)); d.Go([d.Now.At, new(100, 0)], null, [], new DriveSpace());
+        float y = -6; float stopped = 0;
+        for (int t = 0; t < 400; t++)
+        {   // one person walks across in front of it
+            if (d.Middle.X > 15) y += 1.3f * 0.05f; Crosser[] who = [new(new(40, y), 0.6f, 8)];
+            way.Decide(0.05f, all, who); d.Advance(0.05f, 1); if (d.Speed < 0.2f && t > 40) stopped += 0.05f;
+            var space = new DriveSpace(); space.Posts.Add((new(40, y), 0.25f)); Assert.True(space.Fits(d.Shape, d.Now), $"Ran into someone at {d.Middle}");
+        }
+        Assert.True(d.Middle.X > 60 && stopped < 8, $"Stopped {stopped} s and got to {d.Middle.X}");
+        // a line of people that never ends
+        d.Put(new(0, 0), new(1, 0)); d.Go([d.Now.At, new(100, 0)], null, [], new DriveSpace()); var line = Enumerable.Range(-5, 11).Select(i => new Crosser(new(40, i), 0.6f, 8)).ToArray(); int steps = 0;
+        for (; d.Left > 0.5f && steps < 2000; steps++) { way.Decide(0.05f, all, line); d.Advance(0.05f, 1); }
+        Assert.InRange(steps * 0.05f, 12, 45);
     }
 }

@@ -240,8 +240,8 @@ public partial class WorldView : Node3D
     }
 
     /// <summary>A vehicle's driver, and which trip they are on. See <see cref="Driver"/>.</summary>
-    sealed class Trip { public required Driver Driver; public Job Job; public Flight? Flight; public System.Numerics.Vector2 To; public float Length, Room = float.MaxValue, Wait; public bool Moving; }
-    readonly List<Driver> driving = []; readonly List<float> rooms = []; readonly Nearby nearby = new();
+    sealed class Trip { public required Driver Driver; public Job Job; public Flight? Flight; public System.Numerics.Vector2 To; public float Length, Wait; public bool Moving; }
+    readonly List<Driver> driving = []; readonly List<Crosser> crossers = []; readonly RightOfWay giveWay = new();
     readonly Dictionary<object, Trip> trips = [];
 
     static float Remaining(System.Numerics.Vector2 pos, List<System.Numerics.Vector2> route) { float d = 0; foreach (var p in route) { d += System.Numerics.Vector2.Distance(pos, p); pos = p; } return d; }
@@ -256,6 +256,7 @@ public partial class WorldView : Node3D
             if (p.Flight.Phase != FlightPhase.AtStand) continue;
             var f = PlaneFacts.Of(p.Flight.Plan.Type.Shape); var ahead = new System.Numerics.Vector2(MathF.Cos(p.Heading), MathF.Sin(p.Heading)); float nose = PlaneView.NoseAhead(p), wide = MathF.Min(2, f.Length * 0.06f);
             for (float d = wide; d < f.Length; d += wide * 1.5f) space.Posts.Add((p.Pos + ahead * (nose - d), wide));
+            if (!p.Flight.Plan.Private && !p.Flight.DoorsClosed) { var door = Airfield.PlaneDoor(p.Flight.Plan); float x = Layout.StandX(p.Flight.Plan.Stand) - f.Door.X; for (int i = 0; i < 3; i++) space.Posts.Add((new(x + 2 + i * 1.7f, door.Y), 1.1f)); }     // and the stairs
         }
         foreach (var (who, t) in trips)
         {
@@ -279,15 +280,33 @@ public partial class WorldView : Node3D
         }
         t.Moving = v.Route.Count > 0;
         float done = !t.Moving ? 1 : 1 - MathF.Max(0, left - alpha * Tuning.VehicleSpeed * Tuning.Tick) / t.Length;
-        d.Advance(dt, done, v.Job == Job.Push && v.Working ? 3 : 1, t.Room);
+        d.Advance(dt, done, v.Job == Job.Push && v.Working ? 3 : 1);
         return d;
+    }
+
+    /// <summary>People between the gates and the planes, and planes on the move. Vehicles stop for both.</summary>
+    void Crossers(Simulation sim)
+    {
+        crossers.Clear();
+        for (int i = 0; i < sim.Crowd.High; i++)
+        {
+            if (sim.P[i].State is not (PState.WalkingToPlane or PState.LeavingPlane) || sim.Crowd.Mode[i] == Move.None || sim.Crowd.Hidden[i]) continue;
+            var at = new System.Numerics.Vector2(sim.Crowd.X[i], sim.Crowd.Y[i]); if (at.X is > 0 and < Layout.W && at.Y is > 0 and < Layout.H) continue;
+            crossers.Add(new(at, 0.8f, 8));
+        }
+        foreach (var p in sim.Planes)
+        {
+            if (p.Flight.Phase is not (FlightPhase.TaxiIn or FlightPhase.Pushback or FlightPhase.TaxiOut)) continue;
+            var f = PlaneFacts.Of(p.Flight.Plan.Type.Shape); var ahead = new System.Numerics.Vector2(MathF.Cos(p.Heading), MathF.Sin(p.Heading)); float nose = PlaneView.NoseAhead(p), wide = MathF.Min(2, f.Length * 0.06f);
+            for (float d = p.Flight.Phase == FlightPhase.Pushback ? 0 : -8; d < f.Length + (p.Flight.Phase == FlightPhase.Pushback ? 8 : 0); d += 3) crossers.Add(new(p.Pos + ahead * (nose - d), wide + 1, 25));      // and a little of the way it is going
+        }
     }
 
     void DrawVehicles(Simulation sim, float alpha, float dt)
     {
         if (trips.Count > sim.Vehicles.Count + sim.FireTrucks.Count) foreach (var gone in new List<object>(trips.Keys)) if (!(gone is Vehicle v ? sim.Vehicles.Contains(v) : sim.FireTrucks.Contains((FireTruck)gone))) trips.Remove(gone);
         driving.Clear(); foreach (var t in trips.Values) driving.Add(t.Driver);
-        Driver.Rooms(driving, rooms, nearby); int next = 0; foreach (var t in trips.Values) t.Room = rooms[next++];
+        Crossers(sim); giveWay.Decide(dt, driving, crossers);
         foreach (var v in sim.Vehicles)
         {
             var m = v.Kind switch { VehicleKind.FuelTruck => "fuel_truck", VehicleKind.BagCart => "bag_cart", _ => "tug" };
