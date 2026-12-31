@@ -32,6 +32,11 @@ public sealed partial class Aerodrome
         foreach (var c in Crafts) if (c.Trip == t.Id && c.State != CraftState.Away) { c.Trip = 0; c.PumpWait = -1; }
         foreach (var p in Parties) if (p.Trip == t.Id && WantsToFly(p)) GoHome(p);
     }
+    /// <summary>A takeoff was moved to much later, so people who came for it go home, and come back in time for the new one.</summary>
+    void ComeBackLater(Trip t)
+    {
+        if (t.Next is { Landing: false, Started: false } m && m.At > Now + FieldTuning.WaitAboard) foreach (var p in Parties) if (p.Trip == t.Id && WantsToFly(p)) GoHome(p);
+    }
     static bool WantsToFly(Party p) => p.State is PartyState.Driving or PartyState.ToPlane or PartyState.Aboard;
 
     /// <summary>

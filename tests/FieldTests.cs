@@ -384,4 +384,19 @@ public class FieldTests
         Until(a, 1300, null, Quietly); a.Close(a.Ground.Strips[0], Closure.Open); Until(a, 1400, null, Quietly); Assert.False(v.Moves[1].Done); Assert.True(a.Quiet); Assert.Contains("morning", a.Crafts.Find(c => c.Trip == v.Id)!.Why);
         Until(a, 1440 + FieldTuning.Dawn + 30, null, Quietly); Assert.True(v.Moves[1].Done); Assert.True(v.Moves[1].From % 1440 > FieldTuning.Dawn - 11);
     }
+
+    [Theory, InlineData(30), InlineData(22), InlineData(21)]
+    public void People_go_home_when_their_flight_is_moved_to_tomorrow_and_come_back(int before)
+    {
+        var a = New(); a.Coming.Clear(); var p = a.Locals.First(); var t = LocalFlight(a, p, 1000); t.Limit = 1e9; t.Refused = 2e9; void Quietly() { foreach (var x in a.Asking.ToList()) a.Decline(x); a.Coming.Clear(); }
+        Until(a, 1000 - before, null, Quietly); Assert.NotEmpty(a.Parties); Assert.True(a.Propose(t, 1440 + 480, 1440 + 540).yes); Until(a, 1300, null, Quietly); Assert.Empty(a.Parties); Assert.Empty(a.Cars); Assert.True(a.Quiet);
+        Until(a, 1440 + 600, null, Quietly); Assert.True(t.Moves.All(m => m.Done)); Assert.InRange(t.Moves[0].From, 1440 + 475, 1440 + 495);
+    }
+
+    [Fact]
+    public void People_wait_aboard_when_their_flight_moves_a_little()
+    {
+        var (a, _, t) = AlmostOff(); t.Limit = 1e9; t.Refused = 2e9; int came = a.Parties.Count(x => x.Trip == t.Id); Assert.Equal(1, came); Assert.True(a.Propose(t, 620, 690).yes); Assert.DoesNotContain(a.Parties, x => x.Trip == t.Id && x.State == PartyState.Leaving);
+        while (!t.Moves[0].Done) a.Step(); Assert.InRange(t.Moves[0].From, 615, 635);
+    }
 }
