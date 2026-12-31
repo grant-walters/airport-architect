@@ -5,7 +5,7 @@ using Godot;
 namespace AirportGame;
 
 /// <summary>What a volume slider is for.</summary>
-public enum Channel { Everything, Planes, Vehicles, Builders, Nature, Buttons }
+public enum Channel { Everything, Planes, Vehicles, Builders, Nature, Weather, Buttons, Music }
 
 /// <summary>
 /// The volume sliders and what they do. Halfway is the balance the game was made with, so there is as much room to turn something
@@ -17,7 +17,8 @@ public static class Volumes
     static readonly (Channel channel, string name, string help)[] rows =
     [
         (Channel.Everything, "Everything", "All sound in the game"), (Channel.Planes, "Planes", "Engines, takeoffs and landings"), (Channel.Vehicles, "Cars and trucks", "Also car doors and the fuel pump"),
-        (Channel.Builders, "Builders", "Digging, hammering and sawing"), (Channel.Nature, "Nature", "Birds, wind, leaves and crickets"), (Channel.Buttons, "Buttons and tools", "Clicks, and the sounds of placing things"),
+        (Channel.Builders, "Builders", "Digging, hammering and sawing"), (Channel.Nature, "Nature", "Birds, a light breeze, leaves and crickets"), (Channel.Weather, "Weather", "Rain, strong wind and thunder"), (Channel.Buttons, "Buttons and tools", "Clicks, and the sounds of placing things"),
+        (Channel.Music, "Music", "A different tune for each airport title"),
     ];
     static readonly float[] level = Enumerable.Repeat(Half, Enum.GetValues<Channel>().Length).ToArray(); static readonly AudioEffectLowPassFilter haze = new() { CutoffHz = 14000, Resonance = 0.5f }; static bool ready;
 
@@ -54,7 +55,7 @@ public static class Volumes
             var s = new HSlider { MinValue = 0, MaxValue = 1, Step = 0.01, Value = Get(c), CustomMinimumSize = new(300, 24), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter, FocusMode = Control.FocusModeEnum.None, TooltipText = help, Name = "Volume" + c };
             s.AddThemeStyleboxOverride("slider", Bar(new(1, 1, 1, 0.16f))); foreach (string part in new[] { "grabber_area", "grabber_area_highlight" }) s.AddThemeStyleboxOverride(part, Bar(Ui.White));
             string Words(double v) => v <= 0 ? "Off" : $"{v * 100:F0}%"; var label = Ui.Text(name, 15); label.CustomMinimumSize = new(150, 0); var number = Ui.Text(Words(s.Value), 15, Ui.Soft); number.CustomMinimumSize = new(50, 0);
-            s.ValueChanged += v => { Set(c, (float)v); number.Text = Words(v); }; s.DragEnded += _ => { Save(); if (c is Channel.Everything or Channel.Buttons) Sounds.Play(Sound.Place); else FieldSound.Sample(c); }; s.TreeExiting += Save;
+            s.ValueChanged += v => { Set(c, (float)v); number.Text = Words(v); }; s.DragEnded += _ => { Save(); if (c is Channel.Everything or Channel.Buttons) Sounds.Play(Sound.Place); else if (c == Channel.Music) Music.Wake(); else FieldSound.Sample(c); }; s.TreeExiting += Save;
             grid.AddChild(label); grid.AddChild(s); grid.AddChild(number);
         }
         return grid;

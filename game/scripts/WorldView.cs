@@ -48,13 +48,13 @@ public partial class WorldView : Node3D
 
     void BuildLight()
     {
-        day = new Daylight(); AddChild(day);
-        lamps = LightPoints.Make(this); lamps.Mirror(this, paving); day.Weather.Roof = new(0, 0, W, H);
+        day = new Daylight(); AddChild(day); var land = new Rect2(-440, -240, 1200, 380); paving.Country(land, 66); day.Horizon!.Farmland(land); AddChild(grove); TownSize = 3;
+        lamps = LightPoints.Make(this); lamps.Mirror(this, paving); Weather.Ground(paving); Weather.Lamps.Add(lights.Hanging); day.Mirror.Show(paving.Ground); day.Mirror.Show((ShaderMaterial)floors.Multimesh.Mesh.SurfaceGetMaterial(0));
         apron = new ApronLights(); AddChild(apron);
         for (int x = 0; x < 8; x++)
             for (int z = 0; z < 4; z++)
             {
-                var l = new OmniLight3D { Position = new(10 + x * 20, 7, 8 + z * 16), OmniRange = 22, OmniAttenuation = 0.8f, LightColor = new("ffe2b8"), ShadowEnabled = false };
+                var l = new OmniLight3D { Position = new(10 + x * 20, 7, 8 + z * 16), OmniRange = 22, OmniAttenuation = 0.8f, LightColor = new("ffcf94"), ShadowEnabled = false };
                 AddChild(l); indoor.Add(l);
             }
     }
@@ -70,7 +70,7 @@ public partial class WorldView : Node3D
 
     public void Rebuild(Layout l)
     {
-        BuildAirfield(l);
+        BuildAirfield(l); var roofed = new bool[W * H]; for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) roofed[y * W + x] = l[x, y] is Tile.Floor or Tile.Wall or Tile.Door; Weather.Shelter(roofed, W, H); Roofed = roofed;
         floors.Begin(); solid.Begin(); glow.Begin(); glass.Begin(); furniture.Begin();
         float wallH = LowWalls ? 0.9f : 3.4f;
         bool Built(int x, int y) => Layout.InLot(x, y) && l[x, y] is Tile.Floor or Tile.Wall or Tile.Door && y < Layout.PavementY;
@@ -220,12 +220,17 @@ public partial class WorldView : Node3D
     public void Draw(Simulation? sim, float alpha, float dt)
     {
         moving.Begin(); movingGlow.Begin(); puffs.Begin(); flames.Begin(); traffic.Begin(); lamps.Begin(); pools.Begin();
-        if (sim is not null) { DrawCars(sim); DrawVehicles(sim, alpha, dt); DrawBags(sim); DrawPlanes(sim, alpha, dt); DrawFire(sim, alpha, dt); }
+        Weather.Still = dt <= 0; if (sim is not null) { DrawCars(sim); DrawVehicles(sim, alpha, dt); DrawBags(sim); DrawPlanes(sim, alpha, dt); DrawFire(sim, alpha, dt); }
         else { DrawParkedTrucks(); foreach (var n in planes.Values) n.QueueFree(); planes.Clear(); }
         if (Night > 0.05f) apron.AddLamps(lamps);
         foreach (var v in planes.Values) v.AddLamps(lamps);
         moving.End(); movingGlow.End(); puffs.End(); flames.End(); traffic.End(); lamps.End(); pools.End();
     }
+    /// <summary>Tiles with a roof over them, row by row.</summary>
+    public bool[] Roofed = [];
+    readonly Scatter grove = new(170);
+    /// <summary>How big the town on the horizon is, 0 to 6. See <see cref="Horizon.TownSize"/>.</summary>
+    public int TownSize { set => day.Horizon!.TownSize = value; }
     AirfieldLights lights = null!; LightPools pools = null!; ThingBatch outside = null!;
     /// <summary>Rain, fog and wind. Only a picture so far.</summary>
     public Weather Weather => day.Weather;
@@ -238,7 +243,7 @@ public partial class WorldView : Node3D
         {
             float slot = Simulation.CurbSlotX(c.Slot), near = Mathf.Clamp(1 - MathF.Abs(c.X - slot) / 14, 0, 1);
             float z = Mathf.Lerp(67.6f, 62.5f, near * near * (3 - 2 * near));
-            traffic.Add(ThingBatch.Car(c.Style), new(c.X, 0.03f, z), new(1, c.Stage == 0 ? -near * (1 - near) * 1.2f : near * (1 - near) * 1.2f), CarColors[c.Style]); Beams(new(c.X, z), new(1, 0), 2.2f);
+            traffic.Add(ThingBatch.Car(c.Style), new(c.X, 0.03f, z), new(1, c.Stage == 0 ? -near * (1 - near) * 1.2f : near * (1 - near) * 1.2f), CarColors[c.Style]); Weather.Spray(new(c.X, 0, z), new(1, 0), 14 * (1 - near), 1.8f); Beams(new(c.X, z), new(1, 0), 2.2f);
         }
     }
 
@@ -322,7 +327,7 @@ public partial class WorldView : Node3D
             }
             else
             {
-                var d = Drive(sim, v, alpha, dt); pos = d.Middle; face = d.Now.Face;
+                var d = Drive(sim, v, alpha, dt); pos = d.Middle; face = d.Now.Face; Weather.Spray(new(pos.X, 0, pos.Y), new(face.X, face.Y), d.Speed);
             }
             traffic.Add(m, new(pos.X, 0.03f, pos.Y), new(face.X, face.Y)); Beams(new(pos.X, pos.Y), new(face.X, face.Y), 3.6f);
             for (int i = 0; i < Math.Min(8, (v.Bags + 5) / 6); i++)
@@ -398,6 +403,7 @@ public partial class WorldView : Node3D
         foreach (var (p, n) in new List<KeyValuePair<Plane, PlaneView>>(planes)) if (!sim.Planes.Contains(p)) { n.QueueFree(); planes.Remove(p); }
         foreach (var p in sim.Planes)
         {
+            if (p.Speed > 12 && p.Height <= 0.1f) Weather.Spray(new(p.Pos.X, 0, p.Pos.Y), new(MathF.Cos(p.Heading), MathF.Sin(p.Heading)), p.Speed * 0.6f, 3, 2.6f);
             if (!planes.TryGetValue(p, out var node)) { planes[p] = node = PlaneView.Make(p); AddChild(node); node.Position = PlaneAt(p); node.Rotation = new(0, MathF.Atan2(-MathF.Cos(p.Heading), -MathF.Sin(p.Heading)), 0); }
             float fx = MathF.Cos(p.Heading), fz = MathF.Sin(p.Heading), yaw = MathF.Atan2(-fx, -fz);
             // Drawn between the last two steps, so it rolls evenly at any speed.

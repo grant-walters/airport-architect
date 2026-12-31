@@ -24,6 +24,8 @@ public static class Pictures
         "office" => "<path d='M3 11l9-7 9 7M5.500 10v10h13V10M10 20v-6h4v6'/>",
         "money" => "<circle cx='12' cy='12' r='9'/><path d='M15 8.500c-1-1-5.500-1.400-5.500 1.200 0 3 5.500 1.600 5.500 4.500 0 2.700-4.800 2.400-6 1M12 6v12'/>",
         "help" => "<circle cx='12' cy='12' r='9'/><path d='M9.500 9.500c0-3.500 5.200-3.200 5.200 0 0 2-2.700 2.200-2.700 4.200M12 17v.4'/>",
+        "guests" => "<path d='M4 12a3 3 0 0 1 3 3v2h10v-2a3 3 0 0 1 3-3M6 12V8a3 3 0 0 1 3-3h6a3 3 0 0 1 3 3v4M4 12v7h16v-7M7 19v2M17 19v2'/>",
+        "private" => "<path d='M12 3c1.200 1.500 1.500 3 1.500 5v2l7.500 4v2l-7.500-2v4l2.500 2v1.500L12 20.500l-4 1V20l2.500-2v-4L3 16v-2l7.500-4V8c0-2 .3-3.500 1.500-5z'/>",
         "undo" => "<path d='M8 5L4 9l4 4M4 9h10a6 6 0 0 1 0 12h-4'/>",
         "menu" => "<path d='M4 6h16M4 12h16M4 18h16'/>",
         "open" => "<path d='M6 9l6 6 6-6'/>", "closed" => "<path d='M9 6l6 6-6 6'/>",
@@ -51,10 +53,12 @@ public static class Pictures
         switch (tool)
         {
             case FieldTool.Thing:
-                float lawn = kind == ThingKind.Bench ? 7 : 18; Slab(0, 0, lawn, lawn, grass);
+                float lawn = kind == ThingKind.Bench ? 7 : ThingDef.Get(kind) is { Stage: > 1 } big ? Math.Max(big.W, big.H) * 9 : 18; Slab(0, 0, lawn, lawn, grass);
                 if (kind == ThingKind.CarPark) { Slab(0, 0, 17, 17, gravel, 0.06f); for (int i = 0; i <= 4; i++) foreach (float z in new[] { -4.8f, 4.8f }) Slab(-8.2f + i * 4.1f, z, 0.35f, 5.2f, white, 0.12f); foreach (var (x, z, c) in new[] { (-6.1f, -4.8f, "8b1e24"), (2.1f, 4.8f, "35506b") }) { Slab(x, z, 1.9f, 4.3f, c, 0.9f); Slab(x, z, 1.6f, 2.2f, "22262a", 1.4f); Slab(x, z, 1.9f, 4.3f, c, 0.65f); } }
                 if (kind == ThingKind.TieDown) { foreach (float x in new[] { -8.3f, 8.3f }) Slab(x, 0, 0.4f, 16.4f, white, 0.08f); Slab(0, 8.2f, 17, 0.4f, white, 0.08f); Model("tie"); view.AddChild(new PlaneView(FieldPlane.All[0].Type.Shape, Liveries.For("local-pilots", 3)) { RotationDegrees = new(0, 180, 0) }); }
                 if (kind == ThingKind.Hangar) { Model("hangar"); far = 37; } if (kind == ThingKind.Pump) { Slab(0, 0, 17, 17, dirt, 0.06f); Model("pump"); far = 27; } if (kind == ThingKind.Bench) { Model("bench"); far = 14; }
+                if (kind is ThingKind.JetStand or ThingKind.LargeStand) { float s = lawn; Slab(0, 0, s, s, "8d9091", 0.06f); foreach (float x in new[] { -s / 2 + 1.2f, s / 2 - 1.2f }) Slab(x, 0, 0.5f, s, white, 0.1f); Slab(0, 0, 0.5f, s - 8, "e0ab25", 0.1f); view.AddChild(new PlaneView(FieldPlane.Get(kind == ThingKind.JetStand ? "guzzy-violation" : "waltstream-w560").Type.Shape, Liveries.For("local-pilots", 2))); far = s * 1.5f; }
+                if (kind == ThingKind.JetHangar) { Model("jet_hangar"); far = 84; } if (kind == ThingKind.FuelDepot) { Model("fuel_depot"); far = 44; } if (kind == ThingKind.Terminal) { Model("terminal"); far = 47; }
                 break;
             case FieldTool.Runway: case FieldTool.Lengthen: Slab(0, 0, 36, 18, grass); Slab(tool == FieldTool.Runway ? 0 : -6, 0, tool == FieldTool.Runway ? 36 : 24, 11, dirt, 0.08f); for (int i = -1; i < 2; i++) Slab(i * 11, 0, 5, 0.6f, "7a5a40", 0.14f); if (tool == FieldTool.Lengthen) { for (int i = 0; i < 4; i++) Slab(15 - i * 0.9f, 0, 0.9f, 1.5f + i * 2, "f4c95d", 0.2f); Slab(9.5f, 0, 5, 1.8f, "f4c95d", 0.2f); } far = 46; break;
             default:

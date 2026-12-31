@@ -16,7 +16,7 @@ public partial class AirfieldLights : Node3D
     public static AirfieldLights Make(Node parent, Paving paving) { var l = new AirfieldLights(); parent.AddChild(l); l.points.Mirror(l, paving); return l; }
     public override void _Ready()
     {
-        points = LightPoints.Make(this); flash = LightPoints.Make(this); pools = LightPools.Make(this); things = ThingBatch.Make(this, shadows: false);
+        points = LightPoints.Make(this); flash = LightPoints.Make(this); pools = LightPools.Make(this); things = ThingBatch.Make(this, shadows: false); shafts = LightShafts.Make(this);
         head = new Node3D { Visible = false }; AddChild(head); var alone = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/thing.gdshader") }; alone.SetShaderParameter("solo", true);
         head.AddChild(new MeshInstance3D { Mesh = ThingBatch.Load("beacon_head"), MaterialOverride = alone });
         // Two beams back to back, white and green, as over every civil land airfield in the United States.
@@ -33,8 +33,10 @@ public partial class AirfieldLights : Node3D
         return st.Commit();
     }
 
-    public void Begin() { points.Begin(); pools.Begin(); things.Begin(); beacon = null; }
-    public void End() { points.End(); pools.End(); things.End(); head.Visible = beacon is not null; if (beacon is { } b) head.Position = b; }
+    /// <summary>Lamps on poles, which light the rain that falls under them: where, how far down it reaches, and the light.</summary>
+    public readonly List<(Vector3 at, float reach, Color light)> Hanging = []; LightShafts shafts = null!;
+    public void Begin() { points.Begin(); pools.Begin(); things.Begin(); shafts.Begin(); Hanging.Clear(); beacon = null; }
+    public void End() { points.End(); pools.End(); things.End(); shafts.End(); head.Visible = beacon is not null; if (beacon is { } b) head.Position = b; }
 
     /// <summary>A lamp on a short stem. "back" is its color seen from behind, for lamps that say different things to each side.</summary>
     public void Lamp(Vector2 at, Color c, float size = 1, float pool = 7, Color? back = null, Vector2 face = default, float bright = 1.5f)
@@ -85,8 +87,12 @@ public partial class AirfieldLights : Node3D
     public void Street(Vector2 at, Vector2 face)
     {
         things.Add("street_lamp", new(at.X, 0, at.Y), face); var q = at + face.Normalized() * 2.05f;
-        points.Add(new(q.X, 6.93f, q.Y), new("ffd9a0"), 0.9f, 1.5f); pools.Add(q, 15, new("ffcf90"), 4.5f);
+        points.Add(new(q.X, 6.93f, q.Y), new("ffd9a0"), 0.9f, 1.5f); pools.Add(q, 15, new("ffcf90"), 4.5f); Hang(new(q.X, 6.9f, q.Y), 6.9f, 5.5f, new("ffcf90"));
     }
+    /// <summary>A lamp that hangs in the air. Rain and fog show the cone of its light.</summary>
+    public void Hang(Vector3 at, float reach, float wide, Color c, Vector2 aside = default) { Hanging.Add((at, reach, c)); shafts.Add(at, reach, wide, aside, c); }
+    /// <summary>Light on the ground from a window or an open door.</summary>
+    public void Spill(Vector2 at, float reach, Color c, float strength) => pools.Add(at, reach, c, strength);
     /// <summary>Only the light, for lamps that belong to a building.</summary>
     public void Glow(Vector3 at, Color c, float size, float bright, float pool = 0, float strength = 3, Vector2 aside = default) { points.Add(at, c, size, bright); if (pool > 0) pools.Add(new Vector2(at.X, at.Z) + aside, pool, c, strength); }
 
@@ -113,7 +119,7 @@ public partial class LightPools : MultiMeshInstance3D
         var l = new LightPools
         {
             Multimesh = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, UseCustomData = true, Mesh = new PlaneMesh { Size = Vector2.One, Material = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/pool.gdshader"), RenderPriority = 1 } } },
-            CastShadow = ShadowCastingSetting.Off, CustomAabb = new Aabb(new(-2000, -10, -1500), new(5000, 500, 3000)),
+            Layers = Graphics.Unmirrored, CastShadow = ShadowCastingSetting.Off, CustomAabb = new Aabb(new(-2000, -10, -1500), new(5000, 500, 3000)),
         };
         parent.AddChild(l); return l;
     }
@@ -134,4 +140,24 @@ public partial class LightPools : MultiMeshInstance3D
         sent.Send(Multimesh, data);
     }
     public static bool Dark; public override void _Process(double delta) => Visible = Dark && count > 0;
+}
+
+/// <summary>Cones of light under lamps, seen when there is rain or fog in the air.</summary>
+public partial class LightShafts : MultiMeshInstance3D
+{
+    readonly List<float> data = []; int count;
+    public static LightShafts Make(Node parent)
+    {
+        var l = new LightShafts
+        {
+            Multimesh = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, UseCustomData = true, Mesh = new QuadMesh { Material = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/shaft.gdshader"), RenderPriority = 3 } } },
+            CastShadow = ShadowCastingSetting.Off, Layers = Graphics.Unmirrored, Visible = false, CustomAabb = new Aabb(new(-2000, -10, -1500), new(5000, 500, 3000)),
+        };
+        parent.AddChild(l); return l;
+    }
+    public void Begin() { data.Clear(); count = 0; }
+    public void Add(Vector3 top, float tall, float wide, Vector2 aside, Color c) { c = c.SrgbToLinear(); data.AddRange([1, 0, 0, top.X, 0, 1, 0, top.Y, 0, 0, 1, top.Z, c.R, c.G, c.B, 1, tall, wide, aside.X, aside.Y]); count++; }
+    public void End() { Multimesh.InstanceCount = count; if (count > 0) Multimesh.Buffer = data.ToArray(); }
+    /// <summary>Whether anything hangs in the air that would show them.</summary>
+    public static bool Hazy; public override void _Process(double delta) => Visible = Hazy && count > 0 && LightPools.Dark && Graphics.Fog >= Quality.Medium;
 }

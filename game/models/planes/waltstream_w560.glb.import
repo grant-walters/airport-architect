@@ -4,12 +4,12 @@ importer="scene"
 importer_version=1
 type="PackedScene"
 uid="uid://kc6x45rd1myl"
-path="res://.godot/imported/walterstream_w560.glb-8f9a4d66360f2975ab65f7e6ee74879e.scn"
+path="res://.godot/imported/waltstream_w560.glb-0afd80eab337bde1c4400372cb75788b.scn"
 
 [deps]
 
-source_file="res://models/planes/walterstream_w560.glb"
-dest_files=["res://.godot/imported/walterstream_w560.glb-8f9a4d66360f2975ab65f7e6ee74879e.scn"]
+source_file="res://models/planes/waltstream_w560.glb"
+dest_files=["res://.godot/imported/waltstream_w560.glb-0afd80eab337bde1c4400372cb75788b.scn"]
 
 [params]
 
