@@ -145,7 +145,7 @@ public sealed partial class Aerodrome
 
     public float RentPerDay => Locals.Sum(p => p.Rent);
     public float WagesPerDay => Trucks.Count * FieldTuning.BuildersPerTruck * FieldTuning.BuilderWage + (Clerk ? FieldTuning.ClerkWage : 0) + JetWages;
-    public float UpkeepPerDay => Ground.Things.Sum(t => t.Def.Upkeep) + TerminalUpkeep;
+    public float UpkeepPerDay => Ground.Things.Sum(t => t.Upkeep);
 
     void Midnight()
     {
@@ -156,7 +156,7 @@ public sealed partial class Aerodrome
             if (p.Mood >= FieldTuning.RenewMood) { p.Until = Day - 1 + FieldTuning.LeaseDays; Tell($"{p.Name} renewed for {FieldTuning.LeaseDays} more days.", 1); }
             else { Tell($"{p.Name} was unhappy and didn't renew.", -1); Leave(p); }
         }
-        Earn(MoneyKind.Wages, -WagesPerDay); Terminal?.Worked.Clear(); Earn(MoneyKind.Upkeep, -UpkeepPerDay);
+        Earn(MoneyKind.Wages, -WagesPerDay); foreach (var f in Terminal?.Hall?.Fittings ?? []) f.Worked = false; Earn(MoneyKind.Upkeep, -UpkeepPerDay);
         // Good news travels slowly. Without flights, people forget either way.
         Goodwill += (50 - Goodwill) * 0.03f;
         Today.Goodwill = Goodwill;
@@ -280,7 +280,7 @@ public sealed partial class Aerodrome
         foreach (var t in f.Field.Trips.Where(t => t.State != TripState.Over)) f.Field.Measure(t);      // older saves know less about each flight
         if (f.Version < 2) foreach (var p in f.Field.Pilots.Where(p => !p.Jet)) p.Rent = MathF.Round(p.Rent * (p.WantsHangar ? 2 : 1.4f));       // rents were lower before build 9
         if (f.Field.SkyLuck == 0) { f.Field.SkyLuck = f.Field.Luck | 1; f.Field.SkyFrom = f.Field.Day + FieldTuning.FirstWeatherDay - 1; }      // saved before there was weather
-        f.Field.Mend(); return f.Field;
+        f.Field.ShapeTerminals(); f.Field.Mend(); return f.Field;
     }
 
     static float Angle(Vector2 v) => MathF.Atan2(v.Y, v.X);

@@ -14,9 +14,9 @@ public class ExecutiveTests
         var a = New(seed); foreach (int c in Row(72, 94, 15)) a.Ground[c] = Cover.Taxiway; foreach (int c in Row(53, 80, 25)) a.Ground[c] = Cover.Road; for (int y = 12; y <= 14; y++) a.Ground[Grounds.At(94, y)] = Cover.Taxiway;
         var s = a.Ground.Strips[0]; s.Length = FieldPlane.Get("walterstream-w560").NeedsSections(true); s.Paved = [.. Enumerable.Repeat((byte)1, s.Length)];
         Put(a, ThingKind.JetStand, 73, 16); Put(a, ThingKind.JetStand, 76, 16); Put(a, ThingKind.JetStand, 79, 16); Put(a, ThingKind.JetHangar, 85, 16); Put(a, ThingKind.LargeStand, 91, 16);
-        Put(a, ThingKind.Terminal, 75, 23).Rooms.AddRange(rooms); a.BuyFuelTruck(Put(a, ThingKind.FuelDepot, 70, 23, 2)); return a;
+        a.Ground.Things.Add(HallDesigns.Place(a.NextId++, 75, 23, 0, rooms)); a.GroundVersion++; a.BuyFuelTruck(Put(a, ThingKind.FuelDepot, 70, 23, 2)); return a;
     }
-    static readonly string[] all = [.. ComfortPlan.Now.Rooms.Select(r => r.Id)];
+    static readonly string[] all = HallDesigns.Extras;
     static FieldPlane Jack => FieldPlane.Get("bybelcraft-jack-air"); static FieldPlane Violation => FieldPlane.Get("guzzy-violation"); static FieldPlane Big => FieldPlane.Get("walterstream-w560");
 
     [Fact]
@@ -31,19 +31,21 @@ public class ExecutiveTests
     public void Comfort_decides_who_comes_and_says_what_is_missing()
     {
         var a = Ready(1); Assert.Equal(1, a.Comfort); Assert.True(a.Wish(Jack).Comes); Assert.True(a.Wish(Violation) is { Comes: true, Curious: true }); Assert.Contains("comfort", Assert.Single(a.Wish(Big).Lacks));
-        a.Terminal!.Rooms.AddRange(["kitchen", "seats"]); Assert.Equal(2, a.Comfort); Assert.False(a.Wish(Violation).Curious);
-        a.Terminal.Rooms.Add("quiet"); Assert.Equal(3, a.Comfort); Assert.True(a.Wish(Big).Curious);
-        a.SetOpen(ComfortPlan.Room("kitchen"), false); Assert.Equal(1, a.Comfort); Assert.Equal("nothing hot to eat", a.Misses(2));
-        a.Terminal.Rooms.Clear(); a.Terminal.Rooms.AddRange(all); a.Terminal.Shut.Clear(); Assert.Equal(ComfortPlan.Top, a.Comfort);
+        void Have(params string[] rooms) { a.Ground.Things.Remove(a.Terminal!); a.Ground.Things.Add(HallDesigns.Place(a.NextId++, 75, 23, 0, rooms)); a.GroundVersion++; }
+        Have("kitchen", "seats"); Assert.Equal(2, a.Comfort); Assert.False(a.Wish(Violation).Curious);
+        Have("kitchen", "seats", "quiet"); Assert.Equal(3, a.Comfort); Assert.True(a.Wish(Big).Curious);
+        a.SetOpen(a.Terminal!.Hall!.Fittings.First(f => f.Kind == "stove"), false); Assert.Equal(1, a.Comfort); Assert.Equal("nothing hot to eat", a.Misses(2));
+        Have(all); Assert.Equal(ComfortPlan.Top, a.Comfort);
         a.CrowdedUntil = a.Now + 10; Assert.Equal(ComfortPlan.Top - 1, a.Comfort); Assert.Equal("nowhere left to sit", a.Misses(ComfortPlan.Top));
     }
 
     [Fact]
-    public void Rooms_take_builders_and_come_in_order()
+    public void The_terminal_stays_open_while_builders_change_it()
     {
-        var a = Ready(1); Assert.NotNull(a.OrderRoom(ComfortPlan.Room("catering"))); a.Money = 20000; Assert.Null(a.OrderRoom(ComfortPlan.Room("kitchen"))); Assert.NotNull(a.OrderRoom(ComfortPlan.Room("kitchen"))); Assert.Equal(1, a.Comfort);
-        while (a.Jobs.Count > 0) { a.Step(); Assert.True(a.Now < 4000); }
-        Assert.Contains("kitchen", a.Terminal!.Rooms); Assert.Null(a.CantAddRoom(ComfortPlan.Room("catering")));
+        var a = Ready(1); a.Money = 20000; var home = a.Terminal!; var plan = HallDesigns.Upgrade(home, "kitchen"); var (cost, _, back) = Hall.Change(home.Hall, plan); Assert.Equal(0, back); Assert.Null(a.OrderHall(plan)); Assert.Equal(20000 - cost, a.Money);
+        Assert.NotNull(a.OrderHall(HallDesigns.Upgrade(home, "seats"))); Assert.True(a.TerminalOpen); while (a.Jobs.Count > 0) { a.Step(); Assert.True(a.Now < 4000); }
+        Assert.Contains(home.Hall!.Rooms, r => r.Kind == "kitchen"); Assert.Null(a.OrderHall(HallDesigns.Upgrade(home, "seats"))); while (a.Jobs.Count > 0) { a.Step(); Assert.True(a.Now < 6000); }
+        Assert.Equal(2, a.Comfort);
     }
 
     [Fact]
@@ -128,9 +130,9 @@ public class ExecutiveTests
     public void A_room_closed_during_the_day_is_paid_for_that_day()
     {
         var a = Aerodrome.NewExecutive("Test", "TST"); float before = a.WagesPerDay;
-        var t = new Thing { Id = a.NextId++, Kind = ThingKind.Terminal, X = 75, Y = 23 }; a.Ground.Things.Add(t); t.Rooms.Add("kitchen"); float open = a.WagesPerDay; Assert.True(open > before);
-        var kitchen = ComfortPlan.Room("kitchen"); a.SetOpen(kitchen, false); Assert.Equal(open, a.WagesPerDay);
-        int day = a.Day; while (a.Day == day) a.Step(); Assert.Equal(open - kitchen.Wage, a.WagesPerDay, 2);
+        var t = HallDesigns.Place(a.NextId++, 75, 23, 0, "kitchen"); a.Ground.Things.Add(t); float open = a.WagesPerDay; Assert.True(open > before);
+        var kitchen = t.Hall!.Fittings.First(f => f.Kind == "stove"); a.SetOpen(kitchen, false); Assert.Equal(open, a.WagesPerDay);
+        int day = a.Day; while (a.Day == day) a.Step(); Assert.Equal(open - kitchen.Def.Wage, a.WagesPerDay, 2);
     }
 
     [Fact]

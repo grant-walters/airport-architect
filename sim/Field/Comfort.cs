@@ -1,28 +1,15 @@
+using System.Numerics;
 using System.Text.Json.Serialization;
 
 namespace AirportSim;
 
-/// <summary>A room or service in the private terminal. Everything about it is in data/comfort.json.</summary>
-/// <param name="Missing">What guests say when it isn't there, to go after "There was".</param>
-public sealed record TerminalRoom(string Id, string Name, int Level, int Cost, float Hours, float Wage, float Upkeep, int Seats, string Missing, string Help);
-
-/// <summary>The comfort levels and what each one needs. A level counts once everything up to it is there.</summary>
+/// <summary>The comfort levels. What each one needs is in data/terminal.json. A level counts once everything up to it is there.</summary>
 /// <param name="Spend">What one visiting guest spends in the terminal at each level.</param>
-public sealed record ComfortPlan(List<string> Levels, List<float> Spend, int Seats, float Wage, List<TerminalRoom> Rooms)
+public sealed record ComfortPlan(List<string> Levels, List<float> Spend)
 {
     static readonly ComfortPlan plan = DataFile.Read<ComfortPlan>("comfort.json")[0];
     public static ComfortPlan Now => plan;
-    public static TerminalRoom Room(string id) => plan.Rooms.Find(r => r.Id == id)!;
     public static int Top => plan.Levels.Count - 1;
-}
-
-public sealed partial class Thing
-{
-    /// <summary>The terminal only: rooms that are built, and the ones closed to save their wages.</summary>
-    public List<string> Rooms = [], Shut = [];
-    /// <summary>Rooms closed today after being open. Their staff are still paid for the day.</summary>
-    public List<string> Worked = [];
-    public bool Open(string room) => Rooms.Contains(room) && !Shut.Contains(room);
 }
 
 public sealed partial class Aerodrome
@@ -31,52 +18,90 @@ public sealed partial class Aerodrome
     public double CrowdedUntil; float standing;
 
     [JsonIgnore] public Thing? Terminal => Ground.Things.Find(t => t.Kind == ThingKind.Terminal);
-    [JsonIgnore] public bool TerminalOpen => Terminal is { } t && Ground.Lacks(t) is null;
-    [JsonIgnore] public int Seats => Terminal is not { } t ? 0 : ComfortPlan.Now.Seats + ComfortPlan.Now.Rooms.Where(r => t.Open(r.Id)).Sum(r => r.Seats);
+    /// <summary>What the terminal is good for as it stands now. It is worked out again when something on the ground or inside changes.</summary>
+    [JsonIgnore] public HallReport? Report
+    {
+        get
+        {
+            if (Terminal is not { Hall: { } h } t) return null; if (report is null || reportOf != h || reportAt != GroundVersion) (report, reportOf, reportAt) = (HallMap.Judge(h, Ground, t.Id), h, GroundVersion);
+            return report;
+        }
+    }
+    HallReport? report; Hall? reportOf; int reportAt;
+    [JsonIgnore] public bool TerminalOpen => Report is { Usable: true };
+    [JsonIgnore] public int Seats => Report?.Seats ?? 0;
     [JsonIgnore] public int InLounge => Parties.Where(p => p.State == PartyState.Lounge).Sum(p => p.Size);
     [JsonIgnore] public bool Crowded => Now < CrowdedUntil;
 
     /// <summary>What the rooms are good for, from 0 to 4, before crowding.</summary>
-    [JsonIgnore] public int BuiltComfort { get { int l = TerminalOpen ? 1 : 0; while (l > 0 && l < ComfortPlan.Top && MissingFor(l + 1).Count == 0) l++; return l; } }
+    [JsonIgnore] public int BuiltComfort => TerminalOpen ? Report!.Level : 0;
     /// <summary>What guests find today. Too few seats pull it down by one.</summary>
     [JsonIgnore] public int Comfort => Math.Max(0, BuiltComfort - (Crowded ? 1 : 0));
     public static string LevelName(int level) => ComfortPlan.Now.Levels[Math.Clamp(level, 0, ComfortPlan.Top)];
 
-    /// <summary>Rooms that are still missing or closed for this level, counting all levels below it.</summary>
-    public List<TerminalRoom> MissingFor(int level) => [.. ComfortPlan.Now.Rooms.Where(r => r.Level <= level && Terminal?.Open(r.Id) != true)];
+    /// <summary>What is still missing or closed for this level, counting all levels below it.</summary>
+    public List<HallNeed> MissingFor(int level) => [.. (Report?.Needs ?? []).Where(n => n.Level <= level && !n.Done)];
 
     /// <summary>The first thing a guest who expects this level would miss, in their words, or null.</summary>
     public string? Misses(int level)
     {
         if (level <= 0) return null;
         if (!TerminalOpen) return "nowhere to wait but a shed";
-        if (MissingFor(level).FirstOrDefault() is { } r) return r.Missing;
+        if (MissingFor(level).FirstOrDefault() is { } n) return n.Missing;
         return Comfort < level ? "nowhere left to sit" : null;
     }
 
-    // ---- Adding and closing rooms ----
+    // ---- Changing the terminal ----
 
-    public string? CantAddRoom(TerminalRoom r)
+    /// <summary>The job that builds or changes the terminal, if there is one.</summary>
+    [JsonIgnore] public Work? HallJob => Jobs.Find(j => j.Kind is JobKind.Build or JobKind.Hall && j.Thing!.Kind == ThingKind.Terminal);
+
+    /// <summary>The terminal as it would stand after this plan. For a new one, a building that isn't there yet.</summary>
+    public Thing Planned(Hall plan) => (Terminal is { } t ? t.With(plan) : new Thing { Kind = ThingKind.Terminal, Hall = plan }).Settled();
+    /// <summary>What a plan would be good for, counting roads that are ordered but not built yet.</summary>
+    public HallReport Judge(Hall plan) => HallMap.Judge(plan, Ground, Terminal?.Id ?? 0, Ground.JoinedRoads(OrderedRoads()));
+    IEnumerable<int> OrderedRoads() => Jobs.Where(j => j.Kind == JobKind.Surface && j.To == Cover.Road).SelectMany(j => j.Tiles);
+
+    public string? CantBuild(Hall plan)
     {
-        if (Terminal is not { } t) return "Build a private terminal first.";
-        if (t.Rooms.Contains(r.Id)) return "It's already there.";
-        if (Jobs.Exists(j => j.Kind == JobKind.Room && j.Room == r.Id)) return "It's on the builders' list.";
-        if (r.Id == "catering" && !t.Rooms.Contains("kitchen")) return "It needs the hot kitchen first.";
-        return null;
+        if (plan.Empty) return "Drag out a room first."; if (HallJob is not null) return "Builders are already on it.";
+        if (Terminal is { } t) { if (Jobs.Exists(j => j.Thing?.Id == t.Id)) return "Builders are already on it."; if (Hall.Change(t.Hall, plan) is (0, 0, 0)) return "Nothing has changed."; }
+        return CantPlace(Planned(plan), Terminal?.Id ?? 0);
     }
-    public string? OrderRoom(TerminalRoom r) => CantAddRoom(r) ?? Order(new Work { Kind = JobKind.Room, Room = r.Id, Cost = r.Cost, Hours = r.Hours, Crew = 6 });
-    public void SetOpen(TerminalRoom r, bool open) { if (Terminal is not { } t || !t.Rooms.Contains(r.Id)) return; if (!open && t.Open(r.Id) && !t.Worked.Contains(r.Id)) t.Worked.Add(r.Id); t.Shut.Remove(r.Id); if (!open) t.Shut.Add(r.Id); }
+    /// <summary>Builds a terminal like this plan, or changes the one there is. It stays in use until the builders are done.</summary>
+    public string? OrderHall(Hall plan)
+    {
+        if (CantBuild(plan) is { } no) return no; plan = plan.Copy(); var (cost, hours, _) = Hall.Change(Terminal?.Hall, plan); var t = Planned(plan);
+        if (Terminal is null) { t.Id = NextId++; return Order(new Work { Kind = JobKind.Build, Thing = t, Cost = cost, Hours = hours, Crew = t.Def.Crew }); }
+        return Order(new Work { Kind = JobKind.Hall, Thing = t, Cost = cost, Hours = MathF.Max(0.5f, hours), Crew = Math.Clamp(2 + (int)(hours / 3) * 2, 2, t.Def.Crew) });
+    }
+
+    /// <summary>Opens or closes a place where someone works. Whoever worked there today is still paid for the day.</summary>
+    public void SetOpen(Fitting f, bool open) { if (f.Def.Wage <= 0) return; if (!open && !f.Shut) f.Worked = true; f.Shut = !open; report = null; }
+
+    /// <summary>Puts a finished plan in place. What was closed stays closed, and guests find their way in the new rooms.</summary>
+    void Refit(Thing home, Thing plan)
+    {
+        foreach (var f in plan.Hall!.Fittings) if (home.Hall!.Fittings.Find(o => o.Id == f.Id && o.Kind == f.Kind) is { } was) (f.Shut, f.Worked) = (was.Shut, was.Worked);
+        home.Hall = plan.Hall; home.Rot = plan.Rot; home.Settled(); report = null; GroundVersion++;
+        foreach (var p in Parties)
+        {
+            if (p.State == PartyState.Lounge) { p.Room = RoomFor(p); p.Pos = SpotIn(home, p.Room); }
+            else if (p.State == PartyState.Entering) { p.Room = RoomFor(p); (p.Path, p.Swap) = (Between(home, p.Room, p.Pos, false).path.Reverse().ToArray(), 0); p.Cart = false; p.Leg = 0; }
+        }
+    }
 
     void StepComfort()
     {
-        if (InLounge > Seats && Terminal is not null) standing += Tuning.Tick / Tuning.SecondsPerGameMinute; else standing = 0;
+        if (InLounge > 0 && InLounge > Seats && Terminal is not null) standing += Tuning.Tick / Tuning.SecondsPerGameMinute; else standing = 0;
         if (standing < ExecutiveTuning.CrowdedAfter) return;
         if (!Crowded) Tell($"There aren't enough seats in the terminal: {InLounge} guests for {Seats}. Until guests forget it, comfort counts one level lower.", -1, Terminal!.Center);
         CrowdedUntil = Now + ExecutiveTuning.CrowdedFor;
     }
 
+    /// <summary>How much more guests spend because the terminal is pretty.</summary>
+    [JsonIgnore] public float LookBonus => MathF.Min(HallPlan.Now.LookMost, (Terminal?.Hall?.Fittings.Sum(f => f.Def.Look) ?? 0) * HallPlan.Now.LookEach);
     /// <summary>What the guests of a visiting jet spent in the terminal. Nothing if they had to stand.</summary>
-    float LoungeBill(Trip t) => !t.Jet || t.NoSeat || !TerminalOpen ? 0 : ComfortPlan.Now.Spend[Comfort] * t.People;
-    float TerminalWages => Terminal is not { } t ? 0 : ComfortPlan.Now.Wage + ComfortPlan.Now.Rooms.Where(r => t.Open(r.Id) || t.Worked.Contains(r.Id)).Sum(r => r.Wage);
-    float TerminalUpkeep => Terminal is not { } t ? 0 : ComfortPlan.Now.Rooms.Where(r => t.Rooms.Contains(r.Id)).Sum(r => r.Upkeep);
+    float LoungeBill(Trip t) => !t.Jet || t.NoSeat || !TerminalOpen ? 0 : MathF.Round(ComfortPlan.Now.Spend[Comfort] * t.People * (1 + LookBonus));
+    float TerminalWages => Terminal?.Hall?.Wages ?? 0;
 }

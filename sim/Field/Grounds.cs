@@ -11,7 +11,7 @@ public enum ThingKind { TieDown, Hangar, Pump, CarPark, Bench, Shed, JetStand, L
 /// <summary>What a kind of building costs and needs. The list lives in data/field-things.json.</summary>
 /// <param name="Hours">Builder hours: two builders finish in half this many hours.</param>
 /// <param name="Crew">Most builders who can work on it at once.</param>
-/// <param name="Needs">What must touch its open side: "taxiway", "road" or nothing. With "road behind" it is the back that needs a road.</param>
+/// <param name="Needs">What must touch its open side: "taxiway", "road" or nothing.</param>
 /// <param name="Stage">The stage in which it can first be built.</param>
 public sealed record ThingDef(ThingKind Kind, string Name, int W, int H, int Cost, float Hours, int Crew, float Upkeep, string Needs, string Help, int Stage = 1)
 {
@@ -52,14 +52,41 @@ public sealed partial class Thing
     /// <summary>The shed only: it has a front desk, so someone can be hired for it.</summary>
     public bool Desk;
     [JsonIgnore] public ThingDef Def => ThingDef.Get(Kind);
-    [JsonIgnore] public int W => Rot % 2 == 0 ? Def.W : Def.H;
-    [JsonIgnore] public int H => Rot % 2 == 0 ? Def.H : Def.W;
-    [JsonIgnore] public Vector2 Center => Grounds.Corner(X, Y) + new Vector2(W, H) * Grounds.Cell / 2;
+    /// <summary>The terminal only: its shape, rooms and furniture. X and Y are then the first tile it touches, see <see cref="Settled"/>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Hall? Hall;
+    /// <summary>Only in saves from before players shaped their terminals: the names of its rooms, and the ones that were closed.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public List<string>? Rooms, Shut;
+    [JsonIgnore] public int W => Hall is { } h ? (h.X + h.W + 8) / 9 - X : Rot % 2 == 0 ? Def.W : Def.H;
+    [JsonIgnore] public int H => Hall is { } h ? (h.Y + h.H + 8) / 9 - Y : Rot % 2 == 0 ? Def.H : Def.W;
+    [JsonIgnore] public Vector2 Center => Hall is { } h ? Hall.Corner(h.X, h.Y) + new Vector2(h.W, h.H) / 2 : Grounds.Corner(X, Y) + new Vector2(W, H) * Grounds.Cell / 2;
+    [JsonIgnore] public int Cost => Hall?.Cost ?? Def.Cost;
+    [JsonIgnore] public float Hours => Hall?.Hours ?? Def.Hours;
+    [JsonIgnore] public float Upkeep => Hall?.Upkeep ?? Def.Upkeep;
     [JsonIgnore] public Vector2 Front => Grounds.Dir(Rot);
     [JsonIgnore] public bool ForPlanes => Kind is ThingKind.TieDown or ThingKind.Hangar or ThingKind.Pump or ThingKind.JetStand or ThingKind.LargeStand or ThingKind.JetHangar;
     [JsonIgnore] public bool Parks => Kind is ThingKind.TieDown or ThingKind.Hangar or ThingKind.JetStand or ThingKind.LargeStand or ThingKind.JetHangar;
-    public bool Covers(int x, int y) => x >= X && y >= Y && x < X + W && y < Y + H;
-    public IEnumerable<int> Cells() { for (int y = Y; y < Y + H; y++) for (int x = X; x < X + W; x++) yield return Grounds.At(x, y); }
+    public bool Covers(int x, int y) => x >= X && y >= Y && x < X + W && y < Y + H && (Hall is null || Touched[(y - Y) * W + x - X]);
+    public IEnumerable<int> Cells() { for (int y = Y; y < Y + H; y++) for (int x = X; x < X + W; x++) if (Covers(x, y)) yield return Grounds.At(x, y); }
+    /// <summary>Which tiles have a piece of the terminal on them.</summary>
+    bool[] Touched
+    {
+        get
+        {
+            if (touched is not null) return touched; var h = Hall!; int w = W; touched = new bool[w * H];
+            for (int i = 0; i < h.Squares.Length; i++) if (h.Squares[i] != 0) touched[((h.Y + i / h.W) / 9 - Y) * w + (h.X + i % h.W) / 9 - X] = true;
+            return touched;
+        }
+    }
+    bool[]? touched;
+    /// <summary>To be called after its hall has changed.</summary>
+    public Thing Settled() { if (Hall is { } h) (X, Y, touched) = (h.X / 9, h.Y / 9, null); return this; }
+    public Thing With(Hall hall) { var t = (Thing)MemberwiseClone(); t.Hall = hall; return t.Settled(); }
+    /// <summary>The same thing somewhere else.</summary>
+    public Thing At(int x, int y, int rot)
+    {
+        var t = Copy(); if (t.Hall is { } h) { for (int i = rot - Rot & 3; i > 0; i--) h = h.Turned(); h.Shift((x - h.X / 9) * 9, (y - h.Y / 9) * 9); t.Hall = h; }
+        (t.X, t.Y, t.Rot) = (x, y, rot); return t.Settled();
+    }
 
     /// <summary>The tiles just outside its open side.</summary>
     public IEnumerable<int> FrontCells()
@@ -70,9 +97,7 @@ public sealed partial class Thing
             if (Grounds.In(x, y)) yield return Grounds.At(x, y);
         }
     }
-    /// <summary>The tiles along the side that needs a road or a taxiway, which for some is the back.</summary>
-    public IEnumerable<int> NeedCells() { if (Def.Needs != "road behind") return FrontCells(); var t = Copy(); t.Rot = (Rot + 2) & 3; return t.FrontCells(); }
-    public Thing Copy() => (Thing)MemberwiseClone();
+    public Thing Copy() { var t = (Thing)MemberwiseClone(); t.Hall = Hall?.Copy(); return t; }
 }
 
 public enum Closure { Open, From, Nights }
@@ -159,9 +184,17 @@ public sealed class Grounds
     {
         "taxiway" => t.FrontCells().Any(Taxiable) ? null : "Planes can't reach it. Its open side must touch a taxiway.",
         "road" => t.FrontCells().Any(c => this[c] == Cover.Road) ? null : "Cars can't reach it. Its open side must touch a road.",
-        "road behind" => t.NeedCells().Any(c => this[c] == Cover.Road) ? null : "Cars can't reach it. Its back must touch a road.",
-        _ => null,
+        _ => t.Hall is null ? null : HallMap.Judge(t.Hall, this, t.Id).Closed,
     };
+
+    /// <summary>The road tiles that cars from town can get to, counting these as if they were built.</summary>
+    public HashSet<int> JoinedRoads(IEnumerable<int>? more = null)
+    {
+        var all = more?.ToHashSet() ?? []; var found = new HashSet<int>(); var todo = new Stack<int>(); To(At(0, PublicRoad));
+        while (todo.TryPop(out int c)) { int x = c % W; if (x > 0) To(c - 1); if (x + 1 < W) To(c + 1); if (c >= W) To(c - W); if (c + W < Cells) To(c + W); }
+        return found;
+        void To(int c) { if ((this[c] == Cover.Road || all.Contains(c)) && found.Add(c)) todo.Push(c); }
+    }
 
     /// <summary>The field everyone starts with: a dirt strip, four tie-downs, a pump, a shed and a lane to the public road.</summary>
     public static Grounds Start(Func<int> id)

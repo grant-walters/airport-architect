@@ -9,6 +9,10 @@ public sealed partial class Party
     public bool Departing;
     /// <summary>Driven between the terminal and the plane.</summary>
     public bool Cart;
+    /// <summary>The room they wait in, or are on their way to.</summary>
+    public int Room;
+    /// <summary>Where along their way they get into the car, or out of it. 0 if they don't.</summary>
+    public int Swap;
 }
 
 public enum RideState { Coming, Waiting, Going }
@@ -24,23 +28,54 @@ public sealed partial class Aerodrome
 {
     public List<Ride> Rides = [];
 
-    /// <summary>A point in the terminal, in metres right of its middle and back from it. The model's own axes.</summary>
-    public static Vector2 In(Thing t, float right, float back) => t.Center + Right(t) * right - t.Front * back;
-    static readonly Vector2 glassDoor = new(-0.1f, -4.8f), streetDoor = new(0.5f, 5.2f), waiting = new(-5.6f, -1.6f);
-    Vector2 Outside(Thing t) => In(t, 0, -t.Def.H * Grounds.Cell / 2 - 1);
+    static double WalkMinutes(Vector2[] path, int swap) { double d = 0; for (int i = 1; i < path.Length; i++) d += Vector2.Distance(path[i - 1], path[i]) / (swap > 0 && i >= swap ? ExecutiveTuning.CartSpeed : FieldTuning.Walk); return d / Tuning.SecondsPerGameMinute; }
 
-    /// <summary>The road tiles that touch the back of the terminal.</summary>
-    IEnumerable<int> Curb(Thing t) { var back = t.Copy(); back.Rot = (t.Rot + 2) & 3; return back.FrontCells().Where(c => Ground[c] == Cover.Road); }
+    /// <summary>
+    /// The way between a room in the terminal and somewhere on the field, through doors and round the furniture. With the covered car door in use,
+    /// guests walk to it and are driven from there: that is where the path has its swap.
+    /// </summary>
+    (Vector2[] path, int swap) Between(Thing home, int room, Vector2 to, bool car)
+    {
+        var r = Report!; var from = SpotIn(home, room); if (r.Map is not { } m) return ([from, to], 0); int at = m.Near(from); var pts = new List<Vector2>(); int swap = 0;
+        if (car && r.Car is { } door)
+        {
+            var (a, b) = door.Sides; if (home.Hall![a.x, a.y] != 0) (a, b) = (b, a); int inner = m.At(b), outer = m.At(a);
+            if (m.Way(at, i => i == inner, null, true) is { } walk) { pts.AddRange(m.Points(walk)); pts.Add(m.Mid(outer)); swap = pts.Count - 1; at = outer; }
+        }
+        int goal = m.Holds(to) ? m.Near(to) : -1; var way = goal >= 0 ? m.Way(at, i => i == goal) : null;
+        if (way is not null) { pts.AddRange(m.Points(way).Skip(pts.Count > 0 ? 1 : 0)); pts.Add(to); return ([.. pts], swap); }
+        // Past the last wall, the rest goes over the tiles of the field.
+        way = m.Way(at, m.Leaves, i => Vector2.Distance(m.Mid(i), to)); if (way is null) { if (pts.Count == 0) pts.Add(from); pts.Add(to); return ([.. pts], swap); }
+        pts.AddRange(m.Points(way).Skip(pts.Count > 0 ? 1 : 0)); pts.AddRange(WalkPath(pts[^1], to).Skip(1)); return ([.. pts], swap);
+    }
+    (Vector2[] path, int swap) ToPlaneFrom(Thing home, int room, Craft c) => Between(home, room, BesideDoor(c), true);
 
-    double WalkMinutes(Vector2[] path, bool cart) { float d = 0; for (int i = 1; i < path.Length; i++) d += Vector2.Distance(path[i - 1], path[i]); return d / (cart ? ExecutiveTuning.CartSpeed : FieldTuning.Walk) / Tuning.SecondsPerGameMinute; }
-    Vector2[] ToPlaneFrom(Thing t, Craft c) => [In(t, waiting.X, waiting.Y), In(t, glassDoor.X, glassDoor.Y), .. WalkPath(Outside(t), BesideDoor(c))];
+    /// <summary>Where guests stand and walk to in a room, in the middle of its seats.</summary>
+    Vector2 SpotIn(Thing home, int room)
+    {
+        if (Report is not { Map: { } m } r) return home.Center; if (r.Spots.TryGetValue(room, out int i)) return m.Mid(i);
+        return r.Spots.Count > 0 ? m.Mid(r.Spots.Values.First()) : m.All.Where(i => m.Inside(i) && m.Free(i)).Select(m.Mid).FirstOrDefault(home.Center);
+    }
+
+    /// <summary>
+    /// Which room a group waits in. Guests who expect the best like a room of their own, others leave those free. If no room has space for all of them,
+    /// they take the one with the most seats left.
+    /// </summary>
+    int RoomFor(Party p)
+    {
+        if (Report is not { } r || Terminal?.Hall is not { } h || r.Holds.Count == 0) return 0; int expects = Trips.Find(t => t.Id == p.Trip)?.Type.Expects ?? 0;
+        string[] likes = expects >= 4 ? ["private", "quiet", "lounge"] : expects == 3 ? ["quiet", "lounge", "private"] : ["lounge", "quiet", "private"];
+        int Left(int room) => r.Holds[room] - Parties.Where(o => o != p && o.Room == room && o.State is PartyState.Lounge or PartyState.Entering && o != p && o.Room == room).Sum(o => o.Size);
+        return r.Holds.Keys.OrderBy(k => Left(k) >= p.Size ? Array.IndexOf(likes, h.Room(k)!.Kind) : 9).ThenByDescending(Left).ThenBy(k => k).First();
+    }
+
     /// <summary>At the foot of the steps, on the plane's left.</summary>
     static Vector2 BesideDoor(Craft c) { var f = new Vector2(MathF.Cos(c.Heading), MathF.Sin(c.Heading)); return c.Pos + new Vector2(f.Y, -f.X) * 3.2f + f * (c.Type.Size == 2 ? 9 : c.Type.Jet ? 3.4f : -2.3f); }
 
     bool SendRide(Trip t, bool brings)
     {
-        if (Terminal is not { } home) return false; var gates = Curb(home).ToHashSet(); if (gates.Count == 0) return false;
-        if (Walkway(townEnd, gates.Contains, RoadCost, false) is not { } way) return false;
+        if (Terminal is null || Report is not { Curb: >= 0 and var gate }) return false;
+        if (Walkway(townEnd, c => c == gate, RoadCost, false) is not { } way) return false;
         var path = RoadPath(way); Rides.Add(new Ride { Trip = t.Id, Paint = t.Paint, Brings = brings, Path = path, Pos = path[0] }); return true;
     }
 
@@ -49,8 +84,8 @@ public sealed partial class Aerodrome
     {
         if (!t.Jet) return false; if (t.MovingIn) return true;
         if (!TerminalOpen || !SendRide(t, false)) return false;
-        bool cart = Terminal!.Open("car"); var path = ToPlaneFrom(Terminal, c).Reverse().ToArray();
-        Parties.Add(new Party { Trip = t.Id, Size = t.People, State = PartyState.Entering, Pos = path[0], Path = path, Cart = cart }); return true;
+        var p = new Party { Trip = t.Id, Size = t.People, State = PartyState.Entering }; p.Room = RoomFor(p); var (path, swap) = ToPlaneFrom(Terminal!, p.Room, c);
+        p.Path = [.. path.Reverse()]; p.Pos = p.Path[0]; p.Cart = swap > 0; p.Swap = swap > 0 ? path.Length - swap : 0; Parties.Add(p); return true;
     }
 
     /// <summary>Sends a car with the guests, who wait inside until their plane is ready. False if they use the shed instead.</summary>
@@ -72,12 +107,12 @@ public sealed partial class Aerodrome
             r.State = RideState.Waiting; var home = Terminal;
             if (r.Brings)
             {
-                if (p is { State: PartyState.Driving } && home is not null) { p.State = PartyState.Entering; p.Pos = In(home, streetDoor.X, home.Def.H * Grounds.Cell / 2); p.Path = [In(home, streetDoor.X, streetDoor.Y), In(home, waiting.X, waiting.Y)]; p.Leg = 0; }
+                if (p is { State: PartyState.Driving } && home is not null) { p.State = PartyState.Entering; p.Room = RoomFor(p); p.Pos = r.Pos; p.Path = [.. Between(home, p.Room, r.Pos, false).path.Reverse()]; p.Leg = 0; }
             }
-            else if (p is { State: PartyState.Lounge } && home is not null) { p.State = PartyState.Exiting; p.Path = [In(home, streetDoor.X, streetDoor.Y), In(home, streetDoor.X, home.Def.H * Grounds.Cell / 2)]; p.Leg = 0; continue; }
+            else if (p is { State: PartyState.Lounge } && home is not null) { p.State = PartyState.Exiting; p.Path = Between(home, p.Room, r.Pos, false).path; p.Leg = 0; continue; }
             else if (p is not null && home is not null) continue;
-            r.State = RideState.Going; r.Leg = 0; var gates = home is null ? [] : Curb(home).ToList();
-            r.Path = gates.Count > 0 && Walkway(gates, c => c == townEnd[0], RoadCost, false) is { } way ? RoadPath(way) : [r.Pos];
+            r.State = RideState.Going; r.Leg = 0; int here = CellAt(r.Pos);
+            r.Path = Ground[here] == Cover.Road && Walkway([here], c => c == townEnd[0], RoadCost, false) is { } way ? RoadPath(way) : [r.Pos];
         }
         for (int i = Parties.Count - 1; i >= 0; i--)
         {
@@ -88,6 +123,7 @@ public sealed partial class Aerodrome
                 if (InLounge > Seats && Trips.Find(t => t.Id == p.Trip) is { } standing) standing.NoSeat = true;
                 if (p.Departing && Ticks % 10 == 0) MaybeBoard(p, home); continue;
             }
+            if (p.Swap > 0 && p.Leg >= p.Swap) { p.Cart = !p.Cart; p.Swap = 0; }
             if (!Go(ref p.Pos, ref p.Heading, p.Path, ref p.Leg, p.Cart ? ExecutiveTuning.CartSpeed : FieldTuning.Walk, 0.5f)) continue;
             if (p.State == PartyState.Entering) { p.State = PartyState.Lounge; p.Cart = false; } else Parties.RemoveAt(i);
         }
@@ -97,9 +133,9 @@ public sealed partial class Aerodrome
     void MaybeBoard(Party p, Thing home)
     {
         if (Trips.Find(t => t.Id == p.Trip) is not { State: TripState.Booked, Next: { Landing: false } m } t || Crafts.Find(c => c.Id == t.Craft) is not { } c || m.At > Now + FieldTuning.WaitAboard) { p.Departing = false; SendRide(new Trip { Id = p.Trip }, false); return; }
-        bool cart = home.Open("car"); var path = ToPlaneFrom(home, c); if (Now < m.At - WalkMinutes(path, cart) - ExecutiveTuning.BoardEarly || c.State != CraftState.Parked) return;
+        var (path, swap) = ToPlaneFrom(home, p.Room, c); if (Now < m.At - WalkMinutes(path, swap) - ExecutiveTuning.BoardEarly || c.State != CraftState.Parked) return;
         if (t.WantsFuel && !c.Fueled && !UsesPump(c.Type) && Now < m.At + 5) return;
-        p.State = PartyState.ToPlane; p.Cart = cart; p.Path = path; p.Leg = 0; p.Pos = path[0];
+        p.State = PartyState.ToPlane; p.Swap = swap; p.Path = path; p.Leg = 0; p.Pos = path[0];
     }
 
     [JsonIgnore] bool JetsQuiet => Rides.Count == 0 && !FuelTrucks.Exists(t => t.State is not FuelState.Idle) && !Impatient.Any();
@@ -107,7 +143,7 @@ public sealed partial class Aerodrome
     /// <summary>Why a terminal, depot or jet hangar can't be moved or taken away just now, or null.</summary>
     string? InUse(Thing t) => t.Kind switch
     {
-        ThingKind.Terminal => Parties.Exists(p => p.State >= PartyState.Lounge || p.Departing) || Rides.Count > 0 ? "Guests are using it." : Jobs.Exists(j => j.Kind == JobKind.Room) ? "Builders are at work inside." : null,
+        ThingKind.Terminal => Parties.Exists(p => p.State >= PartyState.Lounge || p.Departing) || Rides.Count > 0 ? "Guests are using it." : Jobs.Exists(j => j.Kind == JobKind.Hall) ? "Builders are at work inside." : null,
         ThingKind.FuelDepot => FuelTrucks.Exists(f => f.Depot == t.Id && f.State != FuelState.Idle) ? "Its trucks are out." : null,
         ThingKind.JetHangar => Pilots.Exists(p => p.Home == t.Id) ? "Jet owners lease space in it. End their leases first." : null,
         _ => null,

@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 
 namespace AirportSim;
 
-public enum JobKind { Build, Move, Remove, Surface, Clear, NewStrip, Extend, Pave, Desk, Room, Lights, Beam }
+public enum JobKind { Build, Move, Remove, Surface, Clear, NewStrip, Extend, Pave, Desk, Room, Lights, Beam, Hall }
 
 /// <summary>Something builders have been asked to do. It is paid for when ordered.</summary>
 public sealed class Work
@@ -16,7 +16,7 @@ public sealed class Work
     public List<int> Tiles = []; public Cover To; public int Done;
     /// <summary>For runways: the runway worked on, what it becomes, and which sections, in order.</summary>
     public int Strip; public Strip? After; public List<int> Sections = [];
-    /// <summary>For work inside the terminal: which room.</summary>
+    /// <summary>Only in saves from before players shaped their terminals: which room was being built.</summary>
     public string Room = "";
     /// <summary>Why nobody is working on it, or empty.</summary>
     public string Why = "";
@@ -46,10 +46,11 @@ public sealed partial class Aerodrome
     // ---- What may go where ----
 
     /// <summary>Tiles that ordered work has claimed already.</summary>
-    bool Claimed(int x, int y) => Jobs.Exists(j => j.Kind is JobKind.Build or JobKind.Move && j.Thing!.Covers(x, y) || j.Kind == JobKind.Surface && j.Tiles.Contains(Grounds.At(x, y)) || j.After is { } s && s.Near(x, y));
+    bool Claimed(int x, int y) => Jobs.Exists(j => j.Kind is JobKind.Build or JobKind.Move or JobKind.Hall && j.Thing!.Covers(x, y) || j.Kind == JobKind.Surface && j.Tiles.Contains(Grounds.At(x, y)) || j.After is { } s && s.Near(x, y));
 
     public string? CantPlace(Thing t, int ignore = 0)
     {
+        if (t.Kind == ThingKind.Terminal && (Terminal is { } had && had.Id != ignore || ignore == 0 && HallJob is not null)) return "You can have one terminal for now.";
         foreach (int c in t.Cells())
         {
             int x = c % Grounds.W, y = c / Grounds.W;
@@ -67,8 +68,8 @@ public sealed partial class Aerodrome
     public bool WillReach(Thing t) => t.Def.Needs switch
     {
         "taxiway" => t.FrontCells().Any(c => Ground.Taxiable(c) || Jobs.Exists(j => j.Kind == JobKind.Surface && j.To != Cover.Road && j.Tiles.Contains(c))),
-        "road" or "road behind" => t.NeedCells().Any(c => Ground[c] == Cover.Road || Jobs.Exists(j => j.Kind == JobKind.Surface && j.To == Cover.Road && j.Tiles.Contains(c))),
-        _ => true,
+        "road" => t.FrontCells().Any(c => Ground[c] == Cover.Road || Jobs.Exists(j => j.Kind == JobKind.Surface && j.To == Cover.Road && j.Tiles.Contains(c))),
+        _ => t.Hall is null || HallMap.Judge(t.Hall, Ground, t.Id, Ground.JoinedRoads(OrderedRoads())).Closed is null,
     };
 
     /// <summary>How long a typical landing keeps the runway, now or with these tiles added as taxiway. Changes nothing.</summary>
@@ -112,7 +113,7 @@ public sealed partial class Aerodrome
             if (Ground.ThingAt(x, y) is { } t) return $"The {t.Def.Name.ToLowerInvariant()} is too close.";
             if (Ground.Strips.Exists(o => o.Id != ignore && o.Near(x, y))) return "Runways can't touch or cross yet.";
             if (on && Ground[Grounds.At(x, y)] != Cover.Grass) return "Paving is in the way.";
-            if (Jobs.Exists(j => j.Kind is JobKind.Build or JobKind.Move && j.Thing!.Covers(x, y) || on && j.Kind == JobKind.Surface && j.Tiles.Contains(Grounds.At(x, y)) || j.After is { } a && a.Id != ignore && a.Near(x, y))) return "Builders are about to work here.";
+            if (Jobs.Exists(j => j.Kind is JobKind.Build or JobKind.Move or JobKind.Hall && j.Thing!.Covers(x, y) || on && j.Kind == JobKind.Surface && j.Tiles.Contains(Grounds.At(x, y)) || j.After is { } a && a.Id != ignore && a.Near(x, y))) return "Builders are about to work here.";
         }
         return null;
     }
@@ -131,8 +132,8 @@ public sealed partial class Aerodrome
 
     public string? OrderThing(ThingKind kind, int x, int y, int rot)
     {
-        var t = new Thing { Id = NextId++, Kind = kind, X = x, Y = y, Rot = rot };
-        return CantPlace(t) ?? Order(new Work { Kind = JobKind.Build, Thing = t, Cost = t.Def.Cost, Hours = t.Def.Hours, Crew = t.Def.Crew });
+        var t = Thing.New(kind, x, y, rot); t.Id = NextId++;
+        return CantPlace(t) ?? Order(new Work { Kind = JobKind.Build, Thing = t, Cost = t.Cost, Hours = t.Hours, Crew = t.Def.Crew });
     }
 
     /// <summary>Moving something costs builders half the time of building it, and no money.</summary>
@@ -141,8 +142,8 @@ public sealed partial class Aerodrome
         if (Ground.Find(id) is not { } o) return "It's gone.";
         if (Jobs.Exists(j => j.Thing?.Id == id)) return "Builders are already on it.";
         if (o.Kind is ThingKind.Terminal or ThingKind.FuelDepot && InUse(o) is { } busy) return busy;
-        var t = o.Copy(); t.X = x; t.Y = y; t.Rot = rot;
-        return CantPlace(t, id) ?? Order(new Work { Kind = JobKind.Move, Thing = t, Hours = MathF.Max(0.5f, t.Def.Hours / 2), Crew = t.Def.Crew });
+        var t = o.At(x, y, rot);
+        return CantPlace(t, id) ?? Order(new Work { Kind = JobKind.Move, Thing = t, Hours = MathF.Max(0.5f, t.Hours / 2), Crew = t.Def.Crew });
     }
 
     public string? CantRemove(Thing t)
@@ -154,7 +155,7 @@ public sealed partial class Aerodrome
         if (Trips.Exists(b => b.State == TripState.Booked && b.Spot == t.Id) || Crafts.Exists(c => c.At == t.Id || c.Dest == t.Id)) return "A plane is using it.";
         return null;
     }
-    public string? OrderRemove(Thing t) => CantRemove(t) ?? Order(new Work { Kind = JobKind.Remove, Thing = t.Copy(), Hours = MathF.Max(0.3f, t.Def.Hours / 4), Crew = t.Def.Crew });
+    public string? OrderRemove(Thing t) => CantRemove(t) ?? Order(new Work { Kind = JobKind.Remove, Thing = t.Copy(), Hours = MathF.Max(0.3f, t.Hours / 4), Crew = t.Def.Crew });
 
     public string? OrderSurface(IEnumerable<int> cells, Cover to)
     {
@@ -243,7 +244,7 @@ public sealed partial class Aerodrome
     {
         JobKind.Build => $"Build a {j.Thing!.Def.Name.ToLowerInvariant()}", JobKind.Move => $"Move the {j.Thing!.Def.Name.ToLowerInvariant()}", JobKind.Remove => $"Take away a {j.Thing!.Def.Name.ToLowerInvariant()}",
         JobKind.Surface => $"{(j.To == Cover.Road ? "Road" : j.To == Cover.Taxiway ? "Paved taxiway" : "Dirt taxiway")}, {j.Tiles.Count} tiles", JobKind.Clear => $"Clear {j.Tiles.Count} tiles",
-        JobKind.NewStrip => $"New runway, {j.After!.Length * Grounds.Cell:F0} metres", JobKind.Extend => $"Lengthen the runway to {j.After!.Length * Grounds.Cell:F0} metres", JobKind.Pave => $"Pave the runway, {j.Sections.Count * Grounds.Cell:F0} metres", JobKind.Room => $"{ComfortPlan.Room(j.Room).Name} in the terminal", JobKind.Lights => "Runway lights", JobKind.Beam => "Landing beam for the runway", _ => "Front desk in the shed",
+        JobKind.NewStrip => $"New runway, {j.After!.Length * Grounds.Cell:F0} metres", JobKind.Extend => $"Lengthen the runway to {j.After!.Length * Grounds.Cell:F0} metres", JobKind.Pave => $"Pave the runway, {j.Sections.Count * Grounds.Cell:F0} metres", JobKind.Hall => "Change the terminal", JobKind.Lights => "Runway lights", JobKind.Beam => "Landing beam for the runway", _ => "Front desk in the shed",
     };
 
     public int BuildersOn(Work j) => Trucks.Count(t => t.Job == j.Id && t.State == BuilderState.Working && t.WalkLeft <= 0) * FieldTuning.BuildersPerTruck;
@@ -251,7 +252,7 @@ public sealed partial class Aerodrome
     /// <summary>Where the work is going on right now.</summary>
     public Vector2 SiteOf(Work j) => j.Kind switch
     {
-        JobKind.Build or JobKind.Move or JobKind.Remove => j.Thing!.Center, JobKind.Desk => Shed.Center, JobKind.Beam => BeamSpot(Ground.Strips.Find(s => s.Id == j.Strip)!), JobKind.Room => (Terminal ?? Shed).Center,
+        JobKind.Build or JobKind.Move or JobKind.Remove or JobKind.Hall => j.Thing!.Center, JobKind.Desk => Shed.Center, JobKind.Beam => BeamSpot(Ground.Strips.Find(s => s.Id == j.Strip)!),
         JobKind.Lights => Ground.Strips.Find(s => s.Id == j.Strip) is { } l ? l.Section((int)((l.Length - 1) * j.Progress)) + new Vector2(-l.Along.Y, l.Along.X) * (l.Wide * Grounds.Cell / 2 + 5) : default,
         JobKind.Surface or JobKind.Clear => Grounds.Mid(j.Tiles[Math.Min(j.Done, j.Tiles.Count - 1)]),
         JobKind.Pave => Ground.Strips.Find(s => s.Id == j.Strip)!.Section(j.Sections[Math.Min(j.Done, j.Sections.Count - 1)]),
@@ -264,7 +265,7 @@ public sealed partial class Aerodrome
     /// <summary>Why builders can't do anything on this job just now, or null.</summary>
     string? Blocked(Work j)
     {
-        if (Lightning && j.Kind is not (JobKind.Desk or JobKind.Room)) return "Waiting for the thunderstorm to pass";
+        if (Lightning && j.Kind != JobKind.Desk && !(j.Kind == JobKind.Hall && j.Thing!.Hall!.Area == Terminal?.Hall?.Area)) return "Waiting for the thunderstorm to pass";
         switch (j.Kind)
         {
             case JobKind.Pave or JobKind.Extend:
@@ -316,14 +317,14 @@ public sealed partial class Aerodrome
         switch (j.Kind)
         {
             case JobKind.Build: Ground.Things.Add(j.Thing!); if (j.Thing!.Kind == ThingKind.FuelDepot) AddFuelTruck(j.Thing); break;
-            case JobKind.Room: Terminal?.Rooms.Add(j.Room); break;
+            case JobKind.Hall: if (Terminal is { } home) { float back = Hall.Change(home.Hall, j.Thing!.Hall!).back; Refit(home, j.Thing); if (back > 0) Earn(MoneyKind.Returned, back); } break;
             case JobKind.Lights: if (Ground.Strips.Find(s => s.Id == j.Strip) is { } lit) lit.Lit = true; break;
             case JobKind.Move:
-                var o = Ground.Find(j.Thing!.Id)!; (o.X, o.Y, o.Rot) = (j.Thing.X, j.Thing.Y, j.Thing.Rot);
+                var o = Ground.Find(j.Thing!.Id)!; if (o.Hall is not null) { Refit(o, j.Thing); break; } (o.X, o.Y, o.Rot) = (j.Thing.X, j.Thing.Y, j.Thing.Rot);
                 foreach (var c in Crafts.Where(c => c.At == o.Id)) { c.Pos = ParkPoint(o, c); c.Heading = Angle(-o.Front); }
                 break;
             case JobKind.Remove when j.Thing!.Parks && Ground.Find(j.Thing.Id) is { } used && CantRemove(used) is { } why: Tell($"The {used.Def.Name.ToLowerInvariant()} stays. {why}", -1); return;
-            case JobKind.Remove: FuelTrucks.RemoveAll(f => f.Depot == j.Thing!.Id); Ground.Things.RemoveAll(t => t.Id == j.Thing!.Id); Earn(MoneyKind.Returned, MathF.Round(j.Thing!.Def.Cost * FieldTuning.SellShare)); break;
+            case JobKind.Remove: float worth = Ground.Find(j.Thing!.Id)?.Cost ?? 0; FuelTrucks.RemoveAll(f => f.Depot == j.Thing.Id); Ground.Things.RemoveAll(t => t.Id == j.Thing.Id); Earn(MoneyKind.Returned, MathF.Round(worth * FieldTuning.SellShare)); break;
             case JobKind.NewStrip: Ground.Strips.Add(j.After!); break;
             case JobKind.Extend: var was = Ground.Strips.Find(s => s.Id == j.Strip)!; was.X = j.After!.X; was.Y = j.After.Y; was.Length = j.After.Length; was.Paved = j.After.Paved; was.Closed = Closure.Open; break;
             case JobKind.Pave: Ground.Strips.Find(s => s.Id == j.Strip)!.Closed = Closure.Open; break;
@@ -333,7 +334,7 @@ public sealed partial class Aerodrome
         busyTiles.ExceptWith(j.Tiles);      // finished, so planes may be timed over them
         timed = []; foreach (var t in Trips.Where(t => t.State != TripState.Over)) Measure(t); timed = null;
         string lacks = j.Kind == JobKind.Build && Ground.Lacks(j.Thing!) is { } l ? " " + l : "";
-        Tell($"Finished: {JobTitle(j)}.{lacks}", lacks.Length > 0 ? -1 : 1, j.Kind is JobKind.Desk or JobKind.Beam ? SiteOf(j) : j.Kind == JobKind.Room ? Terminal?.Center : SiteOfDone(j));
+        Tell($"Finished: {JobTitle(j)}.{lacks}", lacks.Length > 0 ? -1 : 1, j.Kind is JobKind.Desk or JobKind.Beam ? SiteOf(j) : SiteOfDone(j));
     }
     Vector2 SiteOfDone(Work j) => j.Thing?.Center ?? j.After?.Section(j.After.Length / 2) ?? (j.Tiles.Count > 0 ? Grounds.Mid(j.Tiles[^1]) : Ground.Strips.Find(s => s.Id == j.Strip)?.Section(0) ?? default);
 
@@ -368,6 +369,7 @@ public sealed partial class Aerodrome
         // Stop beside the work, off the taxiways. The crew walks the rest, also into the shed.
         bool Beside(int c)
         {
+            if (j?.Thing is { Hall: not null } hall) return !hall.Covers(c % Grounds.W, c / Grounds.W) && Around(hall, c % Grounds.W, c / Grounds.W) && !float.IsInfinity(Cost(c)) && !Ground.Taxiable(c) && Ground.StripAt(c % Grounds.W, c / Grounds.W) is null;
             int dx = Math.Abs(c % Grounds.W - sx), dy = Math.Abs(c / Grounds.W - sy); int near = j is null ? 0 : 2;
             return Math.Max(dx, dy) <= near && (j is null || Math.Max(dx, dy) > 0) && !float.IsInfinity(Cost(c)) && !Ground.Taxiable(c) && (j?.Kind == JobKind.Pave || Ground.StripAt(c % Grounds.W, c / Grounds.W) is null)
                 && (j?.Thing is not { } th || j.Kind == JobKind.Remove || !th.Covers(c % Grounds.W, c / Grounds.W));
@@ -378,7 +380,8 @@ public sealed partial class Aerodrome
         if (j is null) { if (pts.Count > 0) pts[^1] = to; else pts.Add(to); } else if (pts.Count > 0) pts[^1] += new Vector2(slot % 3 - 1, slot / 3) * 2.8f;
         t.Path = [.. pts]; t.Leg = 0; t.State = BuilderState.Driving; t.Site = to; t.WalkLeft = 0;
         return true;
-        bool AnyBeside() { JoinGround(); for (int y = Math.Max(0, sy - 2); y <= Math.Min(Grounds.H - 1, sy + 2); y++) for (int x = Math.Max(0, sx - 2); x <= Math.Min(Grounds.W - 1, sx + 2); x++) if (part[Grounds.At(x, y)] == part[start] && Beside(Grounds.At(x, y))) return true; return false; }
+        static bool Around(Thing h, int x, int y) { for (int k = -1; k <= 1; k++) for (int i = -1; i <= 1; i++) if (h.Covers(x + i, y + k)) return true; return false; }
+        bool AnyBeside() { JoinGround(); int r = j?.Thing is { Hall: not null } h ? Math.Max(h.W, h.H) + 1 : 2; for (int y = Math.Max(0, sy - r); y <= Math.Min(Grounds.H - 1, sy + r); y++) for (int x = Math.Max(0, sx - r); x <= Math.Min(Grounds.W - 1, sx + r); x++) if (part[Grounds.At(x, y)] == part[start] && Beside(Grounds.At(x, y))) return true; return false; }
     }
     bool Shut(int c) => placed[c] is { Kind: not (ThingKind.CarPark or ThingKind.JetStand or ThingKind.LargeStand) };
 

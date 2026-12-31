@@ -28,14 +28,14 @@ public sealed class ExecutivePlayer(Aerodrome a, bool careful = true)
         var s = a.Ground.Strips[0]; const float keep = 1500;
         bool Try(string what, float cost, Func<string?> order) { if (a.Money < cost + keep) return false; if (order() is { } no) { if (Log.Count == 0 || !Log[^1].EndsWith(no)) Log.Add($"day {a.Day} {what}: {no}"); return false; } Log.Add($"day {a.Day} {Planner.Clock(a.Minute)}  {what}, ${a.Money:N0} left"); step++; return true; }
         bool Thing(ThingKind k, int x, int y, int rot = 0) => Try(ThingDef.Get(k).Name, ThingDef.Get(k).Cost, () => a.OrderThing(k, x, y, rot));
-        bool Room(string id) => Try(ComfortPlan.Room(id).Name, ComfortPlan.Room(id).Cost, () => a.OrderRoom(ComfortPlan.Room(id)));
+        bool Room(string id) => a.Terminal is { } home && HallDesigns.Upgrade(home, id) is var plan && Try(id, Hall.Change(home.Hall, plan).cost, () => a.OrderHall(plan));
         bool Longer(int to) { int more = to - s.Length; return Try($"runway to {to * Grounds.Cell:F0} m", Aerodrome.LongerCost(s, more), () => a.OrderLonger(s, more, false)); }
         switch (step)
         {
             case 0: Try("taxiway", 1500, () => a.OrderSurface(Row(72, 80, 15), Cover.Taxiway)); break;
             case 1: Thing(ThingKind.JetStand, 73, 16); break;
             case 2: Try("road", 1000, () => a.OrderSurface(Row(53, 80, 25), Cover.Road)); break;
-            case 3: Thing(ThingKind.Terminal, 75, 23); break;
+            case 3: Try("terminal", HallDesigns.Make().Cost, () => a.OrderThing(ThingKind.Terminal, 75, 23, 0)); break;
             case 4: Thing(ThingKind.JetStand, 76, 16); break;
             case 5: Thing(ThingKind.FuelDepot, 70, 23, 2); break;
             case 6: Thing(ThingKind.JetStand, 79, 16); break;
