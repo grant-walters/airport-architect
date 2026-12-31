@@ -21,16 +21,18 @@ Each step should end with a version that is playable and worth keeping. If the p
 
 ## Known limits of the recreational airfield
 
-- The money has been checked mostly with an automatic player, which needs 9 to 12 days for the stage. The aim is 8 to 12.
+- The money has been checked mostly with an automatic player, which needs 6 to 9 days for the stage. The aim is that a person who saves for it paves the first runway after about two hours of play. Prices were raised and paving made cheaper after the first long playtest, and nobody has played with the new ones yet.
 - The longest quiet stretch between daytime requests is still up to about three game hours, a minute and a half at 10×.
 - Planes always land and take off in the same direction. There is no wind.
+- The sounds are made by code and were balanced by measuring. Nobody has judged them by ear yet.
 - Runways can't cross, and nor can roads and taxiways.
 - Closing only part of a runway, and using a taxiway as a temporary one, wait for the next stage.
 
 ## Known limits of the executive draft
 
 - Nobody has played it. An automatic player needs 12 to 17 days for it.
-- Comfort levels, short notice, prices and star rules are first guesses.
+- Comfort levels, short notice, prices, what guests spend and star rules are first guesses.
+- Higher comfort pays back slowly at average goodwill: about 20 days for level 3 with the runway and stand it needs, and about 33 for level 4. `SimRunner executive payback` measures it.
 - An airport can have only one private terminal.
 - The hot kitchen, more seats and catering don't change how the terminal looks.
 - Not in it yet: closing part of a runway, using a taxiway as a runway, wingtip room beside taxiways, and the choice between airlines and private planes.
@@ -45,4 +47,4 @@ Each step should end with a version that is playable and worth keeping. If the p
 - Arriving passengers leave from the curb without a car picking them up.
 - Everyone who misses a flight is rebooked onto a later one with a free seat, or goes home.
 - Lines form in a fixed strip behind each station. You can't draw them yet.
-- There is no sound.
+- Only building and buttons make sounds.

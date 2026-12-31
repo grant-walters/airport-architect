@@ -131,4 +131,12 @@ public class ExecutiveTests
         var kitchen = ComfortPlan.Room("kitchen"); a.SetOpen(kitchen, false); Assert.Equal(open, a.WagesPerDay);
         int day = a.Day; while (a.Day == day) a.Step(); Assert.Equal(open - kitchen.Wage, a.WagesPerDay, 2);
     }
+
+    [Fact]
+    public void Guests_spend_more_when_the_terminal_is_better()
+    {
+        var spend = ComfortPlan.Now.Spend; Assert.Equal(ComfortPlan.Top + 1, spend.Count); Assert.Equal(spend.Order(), spend);
+        float Earned(int steps) { var a = Aerodrome.NewExecutive("Test", "TST"); a.Money = 200_000; var p = new ExecutivePlayer(a) { Steps = steps }; while (a.Day < 5) { a.Step(); p.Think(); } Assert.True(a.JetFlights > 4); return a.Books.Sum(b => b.Sums[(int)MoneyKind.VisitorParking]); }
+        Assert.True(Earned(10) > Earned(3));
+    }
 }

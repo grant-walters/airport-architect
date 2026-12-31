@@ -303,7 +303,7 @@ public partial class FieldHud : CanvasLayer
 
     void Menu()
     {
-        Head(A.FullName); var slow = new CheckBox { Text = "Slow down to 1× whenever someone asks for something", ButtonPressed = g.SlowForRequests, FocusMode = Control.FocusModeEnum.None }; slow.Toggled += on => g.SlowForRequests = on; window.AddChild(slow); window.AddChild(Sounds.Switch());
+        Head(A.FullName); var slow = new CheckBox { Text = "Slow down to 1× whenever someone asks for something", ButtonPressed = g.SlowForRequests, FocusMode = Control.FocusModeEnum.None }; slow.Toggled += on => g.SlowForRequests = on; window.AddChild(slow); window.AddChild(Sounds.Switch()); window.AddChild(FieldSound.Slider());
         window.AddChild(Row(Ui.Text("Title after the name", 15, Ui.Soft), TitlePicker.Make(A.Title, t => Career.Unlocked(t, 1, A.JetLanded), id => { A.Title = id; A.GroundVersion++; windowKey = ""; Refresh(); })));
         window.AddChild(Ui.Button("Save", () => { g.Save(); Close(); g.Say("Saved."); })); window.AddChild(Ui.Button("Save and go to the title screen", () => { g.Save(); g.Main.ShowMenu(); }));
     }
@@ -384,7 +384,7 @@ public partial class FieldHud : CanvasLayer
         var books = A.Books.TakeLast(5).ToList(); void Cell(string s, Color c, bool right = true) { var l = Ui.Text(s, 15, c); l.CustomMinimumSize = new(right ? 84 : 150, 0); if (right) l.HorizontalAlignment = HorizontalAlignment.Right; grid.AddChild(l); }
         void Line2(string name, Func<DayBook, string> text, Func<DayBook, Color> c, bool live = true) { Cell(name, Ui.Soft, false); for (int i = 0; i < 5; i++) { var b = i < books.Count ? books[i] : null; var l = Ui.Text(b is null ? "" : text(b), 15, b is null ? Ui.Soft : c(b)); l.CustomMinimumSize = new(84, 0); l.HorizontalAlignment = HorizontalAlignment.Right; grid.AddChild(l); if (b is not null && live) windowLive.Add(() => l.Text = text(b)); } }
         Line2("", b => b.Day == A.Day ? "Today" : $"Day {b.Day}", _ => Ui.Gold);
-        foreach (var (k, name) in new[] { (MoneyKind.Landing, "Landing fees"), (MoneyKind.Fuel, "Fuel"), (MoneyKind.VisitorParking, "Visitor parking"), (MoneyKind.Rent, "Rent"), (MoneyKind.Wages, "Wages"), (MoneyKind.Upkeep, "Upkeep") }) Line2(name, b => b.Sums[(int)k] == 0 ? "-" : Ui.Money(b.Sums[(int)k]), b => b.Sums[(int)k] < 0 ? Ui.Bad : Ui.White);
+        foreach (var (k, name) in new[] { (MoneyKind.Landing, "Landing fees"), (MoneyKind.Fuel, "Fuel"), (MoneyKind.VisitorParking, A.Stage >= 2 ? "Nights and lounge" : "Visitor parking"), (MoneyKind.Rent, "Rent"), (MoneyKind.Wages, "Wages"), (MoneyKind.Upkeep, "Upkeep") }) Line2(name, b => b.Sums[(int)k] == 0 ? "-" : Ui.Money(b.Sums[(int)k]), b => b.Sums[(int)k] < 0 ? Ui.Bad : Ui.White);
         Line2("From running it", b => Ui.Money(b.Running), b => b.Running < 0 ? Ui.Bad : Ui.Good); Line2("Building", b => Ui.Money(b.Sums[(int)MoneyKind.Building] + b.Sums[(int)MoneyKind.Returned]), _ => Ui.Soft);
         Line2("Landings, takeoffs", b => $"{b.Landings}, {b.Takeoffs}", _ => Ui.White); Line2("Requests", b => $"{b.Requests}", _ => Ui.White); Line2("Turned down, ignored", b => $"{b.Declined}, {b.Ignored}", _ => Ui.White); Line2("Goodwill", b => $"{(b.Day == A.Day ? A.Goodwill : b.Goodwill):F0}", _ => Ui.White);
         window.AddChild(new HSeparator()); window.AddChild(Live(windowLive, () => $"Tonight: {Ui.Money(A.RentPerDay)} rent, less {Ui.Money(A.WagesPerDay)} wages and {Ui.Money(A.UpkeepPerDay)} upkeep, makes {Ui.Money(A.RentPerDay - A.WagesPerDay - A.UpkeepPerDay)}.", 16, Ui.White, true, Wd));

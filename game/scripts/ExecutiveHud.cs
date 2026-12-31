@@ -64,7 +64,9 @@ public partial class FieldHud
         if (A.Crowded) Line($"The rooms are good for {Aerodrome.LevelName(A.BuiltComfort).ToLowerInvariant()}, but guests had to stand, so until {Moment(A.CrowdedUntil, A.Now)} comfort counts one level lower.", Ui.Bad, 14);
         else if (A.Terminal is not null && level < ComfortPlan.Top) Line($"For {Aerodrome.LevelName(level + 1).ToLowerInvariant()}: {string.Join(", ", A.MissingFor(level + 1).Select(r => r.Name.ToLowerInvariant()))}.", Ui.Soft, 14);
 
-        var list = List(MathF.Min(470, root.Size.Y - 330)); list.AddChild(Ui.Text("Who would come", 18, Ui.Head));
+        float spend = ComfortPlan.Now.Spend[level]; if (A.Terminal is not null) Line($"Each guest of a visiting plane spends about {Ui.Money(spend)} in the terminal{(level < ComfortPlan.Top ? $", and would spend {Ui.Money(ComfortPlan.Now.Spend[level + 1])} at {Aerodrome.LevelName(level + 1).ToLowerInvariant()}" : "")}.", Ui.Soft, 14);
+
+        var list = List(MathF.Min(470, root.Size.Y - 355)); list.AddChild(Ui.Text("Who would come", 18, Ui.Head));
         foreach (var plane in Aerodrome.Jets)
         {
             var w = A.Wish(plane); var v = Column(660); v.AddThemeConstantOverride("separation", 2);

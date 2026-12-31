@@ -1,6 +1,7 @@
 [
   {
     "levels": ["Shed", "Basic", "Comfortable", "Premium", "Luxury"],
+    "spend": [0, 10, 25, 45, 80],
     "seats": 8,
     "wage": 110,
     "rooms": [

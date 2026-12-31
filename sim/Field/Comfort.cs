@@ -7,7 +7,8 @@ namespace AirportSim;
 public sealed record TerminalRoom(string Id, string Name, int Level, int Cost, float Hours, float Wage, float Upkeep, int Seats, string Missing, string Help);
 
 /// <summary>The comfort levels and what each one needs. A level counts once everything up to it is there.</summary>
-public sealed record ComfortPlan(List<string> Levels, int Seats, float Wage, List<TerminalRoom> Rooms)
+/// <param name="Spend">What one visiting guest spends in the terminal at each level.</param>
+public sealed record ComfortPlan(List<string> Levels, List<float> Spend, int Seats, float Wage, List<TerminalRoom> Rooms)
 {
     static readonly ComfortPlan plan = DataFile.Read<ComfortPlan>("comfort.json")[0];
     public static ComfortPlan Now => plan;
@@ -74,6 +75,8 @@ public sealed partial class Aerodrome
         CrowdedUntil = Now + ExecutiveTuning.CrowdedFor;
     }
 
+    /// <summary>What the guests of a visiting jet spent in the terminal. Nothing if they had to stand.</summary>
+    float LoungeBill(Trip t) => !t.Jet || t.NoSeat || !TerminalOpen ? 0 : ComfortPlan.Now.Spend[Comfort] * t.People;
     float TerminalWages => Terminal is not { } t ? 0 : ComfortPlan.Now.Wage + ComfortPlan.Now.Rooms.Where(r => t.Open(r.Id) || t.Worked.Contains(r.Id)).Sum(r => r.Wage);
     float TerminalUpkeep => Terminal is not { } t ? 0 : ComfortPlan.Now.Rooms.Where(r => t.Rooms.Contains(r.Id)).Sum(r => r.Upkeep);
 }

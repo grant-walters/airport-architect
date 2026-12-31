@@ -236,6 +236,7 @@ public sealed partial class Aerodrome
         if (t.NoFuel) Off(1, "Nobody came to fuel the plane."); if (t.NoSeat) Off(1, "We had to stand while we waited.");
         stars = Math.Max(1, stars); Please(t, ExecutiveTuning.StarGoodwill[stars]);
         if (stars == 5) { float tip = MathF.Round(t.Type.LandingFee * ExecutiveTuning.Tip); Earn(MoneyKind.Landing, tip); Paid?.Invoke(Crafts.Find(c => c.Trip == t.Id)?.Pos ?? default, tip); }
+        if (t.Visitor && LoungeBill(t) is > 0 and var bill) { Earn(MoneyKind.VisitorParking, bill); Paid?.Invoke(Terminal!.Center, bill); }
         if (stars >= 4) HappyJets[t.Plane] = HappyJets.GetValueOrDefault(t.Plane) + 1;
         worst ??= (t.Id % 4) switch { 0 => "Quick, quiet and friendly. We'll be back.", 1 => "Everything was ready when we were.", 2 => "The best small airport around.", _ => "Nobody made us wait." };
         Reviews.Add(new(Now, t.Name, t.Plane, stars, worst)); if (Reviews.Count > 40) Reviews.RemoveAt(0);

@@ -6,7 +6,7 @@ static class ExecutiveRun
     /// <summary>What each part of the automatic player's plan costs, and what a day earns with and without it. Goodwill is held still, so only the buildings differ.</summary>
     static void Payback()
     {
-        const int seeds = 4, days = 10; const float goodwill = ExecutiveTuning.StartingGoodwill;
+        const int seeds = 4, days = 7; const float goodwill = ExecutiveTuning.StartingGoodwill;
         (string name, int steps)[] plans = [("one jet stand", 3), ("comfort 1: terminal, depot, 3 stands", 7), ("comfort 2: seats, kitchen, runway", 10), ("lights, jet hangar, fourth stand", 14), ("comfort 3: quiet lounge, runway, large stand", 17), ("comfort 4 and a second truck", 22)];
         var found = new (float day, float cost, float jets, int comfort)[plans.Length, seeds];
         Parallel.For(0, plans.Length * seeds, i =>
