@@ -13,21 +13,26 @@ public partial class Daylight : Node3D
     readonly record struct Look(float Sun, float Energy, string Light, string Top, string Horizon, string Glow, string Shade, float Ambient, float Exposure, string CloudLit, string CloudDark);
     static readonly Look[] Looks =
     [
-        new(-14, 0.00f, "9db4e6", "070d1f", "1b2946", "000000", "43598f", 0.62f, 1.30f, "1c2540", "0b101e"),
-        new(-6,  0.00f, "9db4e6", "101c3a", "3b4568", "3a1c24", "5468a0", 0.68f, 1.30f, "3c4260", "1c2238"),
-        new(-1,  0.05f, "ff8a50", "2b4270", "a8949a", "a04a2c", "8088b4", 0.85f, 1.30f, "c98f8c", "4b4a66"),
-        new(4,   1.30f, "ff9d5c", "4470a6", "d8bca0", "b87040", "98a4c8", 0.85f, 1.15f, "f7c9a0", "86809a"),
-        new(12,  1.75f, "ffc88e", "4a83c0", "d8ccb8", "a08458", "a4b4d4", 0.78f, 1.00f, "fbeedd", "a7adbd"),
-        new(30,  1.85f, "ffedd2", "3f7cc0", "bdd3e2", "80745c", "b0c2de", 0.72f, 0.92f, "ffffff", "b4bfcc"),
-        new(60,  1.95f, "fff6e6", "3873ba", "b4cee2", "786e5a", "b8c8e0", 0.74f, 0.90f, "ffffff", "b8c3d0"),
+        new(-14, 0.00f, "9db4e6", "070d1f", "1b2946", "000000", "4059a0", 0.66f, 1.35f, "1c2540", "0b101e"),
+        new(-6,  0.00f, "9db4e6", "14234a", "4a5280", "4a2432", "566cae", 0.85f, 1.65f, "4a4a70", "20263e"),
+        new(-1,  0.90f, "ff8f5a", "35528c", "d2aaa0", "b8502e", "86a2c8", 1.05f, 1.80f, "eda08e", "565478"),
+        new(4,   3.00f, "ff9e60", "4b7cba", "f0c8a4", "c0713c", "90b0d4", 0.95f, 1.52f, "ffd0a4", "8d88a6"),
+        new(12,  3.00f, "ffc58c", "4585c8", "e6d8c4", "a08458", "9fb4de", 0.78f, 1.14f, "fff0de", "a7b0c4"),
+        new(30,  2.45f, "ffe9c8", "3a7ac4", "c2d8e8", "80745c", "a8bee2", 0.62f, 0.95f, "ffffff", "b0bdce"),
+        new(60,  2.55f, "fff3df", "3473c0", "b8d2e8", "786e5a", "aec4e6", 0.60f, 0.92f, "ffffff", "b4c1d2"),
     ];
 
-    DirectionalLight3D sun = null!;
+    DirectionalLight3D sun = null!; readonly DirectionalLight3D flash = new() { LightColor = new("b9c8ff"), SkyMode = DirectionalLight3D.SkyModeEnum.LightOnly, Visible = false };
     Godot.Environment env = null!;
     ShaderMaterial sky = null!;
     double? fixedMinute; (double, Conditions, float, float) shown = (double.NaN, default, 0, 0);
     /// <summary>Rain, fog and wind. Only a picture so far.</summary>
     public Weather Weather { get; private set; } = null!;
+    /// <summary>Hills, mountains and the town. Null in the showroom.</summary>
+    public Horizon? Horizon { get; private set; }
+    public bool Scenery = true;
+    /// <summary>Reflections in wet ground.</summary>
+    public WetMirror Mirror { get; private set; } = null!;
     /// <summary>0 in daylight, 1 at night. Lamps and windows follow it.</summary>
     public float Night { get; private set; }
 
@@ -39,7 +44,7 @@ public partial class Daylight : Node3D
             ShadowEnabled = true, DirectionalShadowMaxDistance = 380, DirectionalShadowMode = DirectionalLight3D.ShadowMode.Parallel4Splits, DirectionalShadowSplit1 = 0.07f, DirectionalShadowSplit2 = 0.2f, DirectionalShadowSplit3 = 0.5f,
             DirectionalShadowBlendSplits = true, ShadowBlur = 1.1f, LightAngularDistance = 0.5f, ShadowBias = 0.06f, ShadowNormalBias = 1.4f,
         };
-        AddChild(sun);
+        AddChild(sun); AddChild(flash);
         sky = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/sky.gdshader") };
         env = new Godot.Environment
         {
@@ -50,7 +55,17 @@ public partial class Daylight : Node3D
             FogEnabled = true, FogDensity = 0.0003f, FogAerialPerspective = 0.6f, FogSkyAffect = 0, AdjustmentEnabled = true, AdjustmentSaturation = 1.12f, AdjustmentContrast = 1.04f,
         };
         env.GlowBlendMode = Godot.Environment.GlowBlendModeEnum.Additive; env.GlowIntensity = 0.45f;
-        AddChild(new WorldEnvironment { Environment = env }); AddChild(Weather = new Weather());
+        AddChild(new WorldEnvironment { Environment = env }); AddChild(Weather = new Weather()); AddChild(Mirror = new WetMirror(env)); if (Scenery) AddChild(Horizon = new Horizon()); Share(); Graphics.Changed += Share;
+    }
+
+    public override void _ExitTree() => Graphics.Changed -= Share;
+    /// <summary>Shadows, soft corners and bounced light, by quality.</summary>
+    void Share()
+    {
+        var q = Graphics.Light; var filter = q switch { Quality.Low => RenderingServer.ShadowQuality.Hard, Quality.Medium => RenderingServer.ShadowQuality.SoftLow, Quality.High => RenderingServer.ShadowQuality.SoftHigh, _ => RenderingServer.ShadowQuality.SoftUltra };
+        RenderingServer.DirectionalSoftShadowFilterSetQuality(filter); RenderingServer.PositionalSoftShadowFilterSetQuality(filter); RenderingServer.DirectionalShadowAtlasSetSize(q switch { Quality.Low => 2048, Quality.Ultra => 8192, _ => 4096 }, true);
+        env.SsaoEnabled = q >= Quality.Medium; env.SsilEnabled = q == Quality.Ultra; env.SsilRadius = 6; env.SsilIntensity = 0.8f; env.GlowEnabled = q >= Quality.Medium;
+        sun.DirectionalShadowMode = q == Quality.Low ? DirectionalLight3D.ShadowMode.Parallel2Splits : DirectionalLight3D.ShadowMode.Parallel4Splits;
     }
 
     public void SetTime(double minute)
@@ -71,7 +86,7 @@ public partial class Daylight : Node3D
         var sunDir = Dir(Mathf.Lerp(-1.75f, 1.75f, t), Mathf.DegToRad(high));
         var moonDir = Dir(0.9f, 0.85f);
         bool moon = high < -3;
-        var from = moon ? moonDir : Dir(Mathf.Lerp(-1.75f, 1.75f, Mathf.Clamp(t, 0, 1)), Mathf.DegToRad(MathF.Max(3.5f, high)));
+        var from = moon ? moonDir : Dir(Mathf.Lerp(-1.75f, 1.75f, Mathf.Clamp(t, 0, 1)), Mathf.DegToRad(MathF.Max(8, high)));
         sun.LookAtFromPosition(from * 100, Vector3.Zero, Vector3.Up);
         sun.LightEnergy = moon ? 0.34f * Mathf.Clamp((-3 - high) / 6, 0, 1) : F(l => l.Energy);
         sun.LightColor = moon ? new Color("9db4e6") : C(l => l.Light);
@@ -80,7 +95,7 @@ public partial class Daylight : Node3D
         sky.SetShaderParameter("sun_dir", sunDir); sky.SetShaderParameter("moon_dir", moonDir); sky.SetShaderParameter("stars", Mathf.Clamp((-4 - high) / 8, 0, 1)); sky.SetShaderParameter("drift", hour * 0.35f);
         env.AmbientLightColor = C(l => l.Shade); env.AmbientLightEnergy = F(l => l.Ambient); env.TonemapExposure = F(l => l.Exposure);
         env.FogLightColor = C(l => l.Horizon); env.FogLightEnergy = 0.8f; env.FogSunScatter = 0.05f;
-        LightPools.Dark = Night > 0.05f; LightPoints.Shining = Weather.Wet > 0.03f && Night > 0.1f;
+        LightPools.Dark = Night > 0.05f; Horizon?.SetNight(Night); Mirror.Update(Weather.Wet); LightPoints.Shining = Weather.Wet > 0.03f && Night > 0.1f;
         Cover(C(l => l.Top), C(l => l.Horizon), C(l => l.Shade), C(l => l.CloudLit), C(l => l.CloudDark), moon);
     }
 
@@ -89,15 +104,22 @@ public partial class Daylight : Node3D
     {
         var w = Weather.Now; float cloud = Mathf.Clamp(w.Cloud, 0, 1), grey = Mathf.SmoothStep(0.3f, 1, cloud), thick = Mathf.Max(w.Fog, grey * 0.4f), storm = w.Rain * grey, day = 1 - Night;
         Color Dull(Color c, float bright) { float l = c.Luminance * bright; return c.Lerp(new Color(l * 0.95f, l, l * 1.06f), grey * 0.85f); }
-        var far = Dull(horizon, 0.86f - storm * 0.22f); far = far.Lerp(new Color(far.Luminance * 0.97f, far.Luminance, far.Luminance * 1.03f), w.Fog * 0.8f);
-        sky.SetShaderParameter("clouds", 0.45f + cloud * 0.75f); sky.SetShaderParameter("top", Dull(top, 1.2f - storm * 0.35f).Lerp(far, Mathf.Max(grey * 0.55f, w.Fog))); sky.SetShaderParameter("horizon", far); sky.SetShaderParameter("ground", far.Darkened(0.45f * (1 - w.Fog)));
-        sky.SetShaderParameter("cloud_lit", lit.Lerp(far, grey * 0.65f + w.Fog * 0.3f)); sky.SetShaderParameter("cloud_dark", dark.Lerp(far.Darkened(0.25f + storm * 0.2f), Mathf.Max(grey, w.Fog) * 0.8f)); sky.SetShaderParameter("cover", Mathf.Max(grey, w.Fog)); sky.SetShaderParameter("stars", (sky.GetShaderParameter("stars").AsSingle()) * (1 - Mathf.Max(grey, w.Fog)));
+        var far = Dull(horizon, 0.86f - storm * 0.30f); far = far.Lerp(new Color(far.Luminance * 0.97f, far.Luminance, far.Luminance * 1.03f), w.Fog * 0.8f);
+        sky.SetShaderParameter("clouds", 0.45f + cloud * 0.75f); sky.SetShaderParameter("top", Dull(top, 1.2f - storm * 0.55f).Lerp(far, Mathf.Max(grey * 0.55f, w.Fog))); sky.SetShaderParameter("horizon", far); sky.SetShaderParameter("ground", far.Darkened(0.45f * (1 - w.Fog)));
+        sky.SetShaderParameter("cloud_lit", lit.Lerp(far, grey * 0.65f + w.Fog * 0.3f)); sky.SetShaderParameter("cloud_dark", dark.Lerp(far.Darkened(0.25f + storm * 0.35f), Mathf.Max(grey, w.Fog) * 0.8f)); sky.SetShaderParameter("cover", Mathf.Max(grey, w.Fog)); sky.SetShaderParameter("stars", (sky.GetShaderParameter("stars").AsSingle()) * (1 - Mathf.Max(grey, w.Fog)));
         sun.LightEnergy *= 1 - Mathf.Clamp(grey * (moon ? 0.6f : 0.80f) + w.Fog * 0.45f, 0, 0.92f); sun.ShadowOpacity = 1 - thick * 0.45f; sun.LightAngularDistance = 0.5f + thick * 3;
+        if (grey > 0) sky.SetShaderParameter("glow", sky.GetShaderParameter("glow").AsColor() * (1 - grey * 0.92f));      // no sun through a lid of cloud
+        env.TonemapExposure *= 1 - storm * day * 0.32f; sun.LightSpecular = 1 - grey * 0.9f;
         env.AmbientLightColor = Dull(shade, 1); env.AmbientLightEnergy *= 1 + grey * day * (0.42f - storm * 0.25f) + w.Fog * day * 0.25f + grey * Night * 0.85f;      // at night low clouds throw the lights of the airport back
         // Seen from high above, fog is a thin layer. Otherwise nobody could run an airport in it.
         float high = GetViewport().GetCamera3D() is { } cam ? cam.GlobalPosition.Y : 50, slab = 38 / Mathf.Max(38, high);
-        env.FogDensity = 0.0003f + grey * 0.0002f + storm * 0.0011f * slab + w.Fog * 0.0034f * slab; env.FogAerialPerspective = 0.6f * (1 - w.Fog); env.FogSkyAffect = w.Fog * 0.95f; env.FogLightColor = far; env.FogLightEnergy = 0.8f + w.Fog * 0.2f;
-        var glow = far.Lerp(Colors.White, 0.10f * day); Weather.Tint(glow, far.Lerp(Colors.White, 0.35f * day + 0.26f * Night));
+        env.FogDensity = 0.0003f + grey * 0.0002f + storm * 0.0011f * slab + w.Fog * 0.0025f * slab; env.FogAerialPerspective = 0.6f * (1 - w.Fog); env.FogSkyAffect = w.Fog * 0.95f; env.FogLightColor = far; env.FogLightEnergy = 0.8f + w.Fog * 0.2f;
+        // The lamps of the airport light the fog around them at night
+        if (Night > 0) { float glare = w.Fog * Night; env.FogLightColor = env.FogLightColor.Lerp(new Color("54524f"), glare * 0.75f); far = far.Lerp(new Color("3d3c40"), glare * 0.55f); sky.SetShaderParameter("horizon", far); sky.SetShaderParameter("cloud_lit", far); sky.SetShaderParameter("cloud_dark", far.Darkened(0.15f)); }
+        float bolt = Weather.Lightning.Light; sky.SetShaderParameter("storm", Mathf.SmoothStep(0.55f, 1, w.Rain) * grey); sky.SetShaderParameter("flash", bolt); flash.Visible = bolt > 0.01f;
+        if (flash.Visible) { var at = Weather.Lightning.From; sky.SetShaderParameter("flash_from", at); flash.LookAtFromPosition(new Vector3(at.X, 0.5f, at.Z) * 100, Vector3.Zero, Vector3.Up); flash.LightEnergy = bolt * Mathf.Lerp(0.5f, 0.85f, Night); flash.ShadowEnabled = Graphics.Light >= Quality.High; env.AmbientLightEnergy *= 1 + bolt * 0.5f; }
+        RenderingServer.GlobalShaderParameterSet("shade", day * (1 - grey) * (1 - w.Fog) * Mathf.Clamp(0.28f + cloud * 0.5f, 0, 0.45f));
+        var glow = far.Lerp(Colors.White, 0.10f * day); Weather.Tint(glow, far.Lerp(Colors.White, 0.5f * day + 0.42f * Night));
     }
 }
 

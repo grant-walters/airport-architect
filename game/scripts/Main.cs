@@ -11,6 +11,7 @@ namespace AirportGame;
 /// --menu new --name Tylero fills in the name and --titles opens the title list, --fire engine|spill, --until 06:15, --shot file.png, --view x,z,yaw,pitch,dist,
 /// --run [seconds] keeps the clock going after --until instead of pausing, --speed 4 sets how fast, for clips with --write-movie,
 /// --light 21:30 shows another hour, --weather rain|storm|fog|gale and more shows weather, --lights on gives the small airfield its lights,
+/// --quality low|medium|high|ultra, --lightning 1 for thunderstorms, --flashes off|soft|full, --flash 1 holds a flash still, --town 0 to 6 for the size of the town,
 /// --overlay crowding, --why SP210, --panel flights|offers|airlines|grants|money|airport|review, --crowdtest [seconds per step].
 /// </summary>
 public partial class Main : Node
@@ -23,6 +24,7 @@ public partial class Main : Node
         AddChild(new Sounds()); AddChild(new Music()); var a = OS.GetCmdlineUserArgs();
         for (int i = 0; i < a.Length; i++)
             if (a[i].StartsWith("--")) Args[a[i][2..]] = i + 1 < a.Length && !a[i + 1].StartsWith("--") ? a[i + 1] : "";
+        Graphics.Start();
         if (Args.ContainsKey("crowdtest")) Show(new CrowdTest(this));
         else if (Args.TryGetValue("play", out var preset) && preset is "campaign" or "sandbox")
         {
