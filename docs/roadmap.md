@@ -6,7 +6,7 @@ Each step should end with a version that is playable and worth keeping. If the p
 | --- | --- | --- |
 | Prototype | One runway, four stands, a terminal you draw, one busy morning | Built |
 | 1. Small airport | Private airfield and regional stages, money, grants, airline offers, fire station, basic sandbox | Built and playtested once. Being reworked after it |
-| 1b. Recreational airfield | A smaller, livelier start: a dirt strip, landing requests through the day, hangars and tie-downs, runways drawn in tiles, builders who take time | Built, waiting for its first playtest |
+| 1b. Recreational airfield | A smaller, livelier start: a dirt strip, landing requests through the day, hangars and tie-downs, runways drawn in tiles, builders who take time | Played once. Scheduling and taxiing rebuilt from what the playtest showed |
 | 1c. Executive airport | Private planes, a lounge, runway lights, closing part of a runway. Then the airline stages are moved onto the same foundation | After that playtest |
 | 2. Busy airport | Multiple floors, piers and bridges, basement belts, tag sorting, vehicle depots, weather, basic threats | |
 | 3. International | Passport control, second runway, serious attacks, flight map | |
@@ -21,7 +21,7 @@ Each step should end with a version that is playable and worth keeping. If the p
 
 ## Known limits of the recreational airfield
 
-- Checked only with an automatic player, which needs 10 to 12 days for the stage. The aim is 8 to 12.
+- The money has been checked mostly with an automatic player, which needs 6 to 9 days for the stage. The aim is that a person who saves for it paves the first runway after about two hours of play. Prices were raised and paving made cheaper after the first long playtest, and nobody has played with the new ones yet.
 - The longest quiet stretch between daytime requests is still up to about three game hours, a minute and a half at 10×.
 - Planes always land and take off in the same direction. There is no wind.
 - The sounds are made by code and balanced by measuring. The second version, with quieter nature, hasn't been judged by ear yet.

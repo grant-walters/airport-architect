@@ -312,26 +312,6 @@ def bench():
     return t
 
 
-def sock():
-    t = Thing('sock')
-    t.box(0, 0, 0, .9, .16, .9, 'concrete', r=.04); t.rod((0, .1, 0), (0, 3.2, 0), .085, 'trim', 10); t.rod((0, 3.2, 0), (0, 6.1, 0), .06, 'trim', 10)
-    ring = lambda x, r, y: [(x, y + math.cos(a) * r, math.sin(a) * r) for a in np.linspace(0, math.tau, 12, endpoint=False)]
-    for a in (0, math.pi / 2, math.pi, -math.pi / 2): t.rod((.02, 5.85, 0), (.3, 5.85 + math.cos(a) * .44, math.sin(a) * .44), .012, 'dark', 4)
-    x, y, r = .3, 5.85, .46
-    for i in range(5):
-        x1, y1, r1 = x + .72, y - .02 - i * .045, r - .055
-        for inv in (False, True):
-            k = len(t.uv)
-            t.loft([ring(x, r, y), ring((x + x1) / 2, (r + r1) / 2, (y + y1) / 2), ring(x1, r1, y1)], '', C['safety'] if i % 2 == 0 else C['trim'], uv2=(0, .9), cap0=False, cap1=False, invert=inv)
-            t.uv[k:] = [(LEAF, max(0, (v[0] - .3)) * .28) for v in t.v[k:]]
-        x, y, r = x1, y1, r1
-    t.box(0, 6.1, 0, .16, .14, .16, 'stop', LAMP, .04)
-    # a circle of white stones, as small fields have
-    for i in range(18):
-        a = i / 18 * math.tau; t.box(math.cos(a) * 3.2, -.03, math.sin(a) * 3.2, .42, .2, .34, 'trim', r=.1, rough=.9)
-    return t
-
-
 def pump():
     """A tank on its cradle, a dispenser and a small roof. Planes stop in the middle of the footprint."""
     t = Thing('pump')
@@ -619,7 +599,7 @@ def welcome():
     return t
 
 
-ALL = [hangar, hangar2, hangar3, frame1, frame2, frame3, supplies, rubble, barrier, stake, tie, cone, bench, sock, pump, shed, truck, tree1, tree2, tree3, bush, tuft, flowers, fence, pole, wires, bale, house1, house2, barn, welcome]
+ALL = [hangar, hangar2, hangar3, frame1, frame2, frame3, supplies, rubble, barrier, stake, tie, cone, bench, pump, shed, truck, tree1, tree2, tree3, bush, tuft, flowers, fence, pole, wires, bale, house1, house2, barn, welcome]
 
 if __name__ == '__main__':
     main(ALL)

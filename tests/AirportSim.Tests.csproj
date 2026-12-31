@@ -7,4 +7,8 @@
   </ItemGroup>
   <ItemGroup><Compile Include="../game/scripts/SoundMaker.cs" /></ItemGroup>
   <ItemGroup><ProjectReference Include="../sim/AirportSim.csproj" /></ItemGroup>
+  <ItemGroup>
+    <Compile Include="../tools/SimRunner/TightRun.cs" />
+    <None Include="data/**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

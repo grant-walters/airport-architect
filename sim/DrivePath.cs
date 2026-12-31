@@ -19,7 +19,7 @@ public readonly record struct Pose(Vector2 At, float Angle)
 public sealed record VehicleShape(float Front, float Back, float Half, float Turn, float Middle)
 {
     public static readonly VehicleShape
-        FuelTruck = new(6.15f, 1.85f, 1.2f, 6.5f, 2.1f), BagCart = new(4.05f, 1.15f, 0.8f, 3.4f, 0.6f), Tug = new(3.95f, 1.05f, 1.3f, 3.8f, 1.45f),
+        FuelTruck = new(6.15f, 1.85f, 1.2f, 7.2f, 2.1f), BagCart = new(4.05f, 1.15f, 0.8f, 3.4f, 0.6f), Tug = new(3.95f, 1.05f, 1.3f, 3.8f, 1.45f),
         FireTruck = new(7.9f, 2.75f, 1.5f, 8.5f, 2.5f), Pickup = new(4.7f, 1.2f, 1.1f, 5f, 1.75f), Car = new(3.65f, 0.95f, 0.95f, 4.6f, 1.35f);
     public static VehicleShape Of(VehicleKind k) => k switch { VehicleKind.FuelTruck => FuelTruck, VehicleKind.BagCart => BagCart, _ => Tug };
 }
@@ -35,15 +35,18 @@ public sealed class DriveSpace
     {
         for (; sorted < Posts.Count; sorted++)
         {
-            var post = Posts[sorted]; float r = post.Radius + 5.6f;      // no vehicle reaches further than this from its middle
+            var post = Posts[sorted]; float r = post.Radius + 5.6f + Roomy;      // no vehicle reaches further than this from its middle
             for (int y = Cell(post.At.Y - r); y <= Cell(post.At.Y + r); y++) for (int x = Cell(post.At.X - r); x <= Cell(post.At.X + r); x++)
             { if (!near.TryGetValue((x, y), out var l)) near[(x, y)] = l = []; l.Add(post); }
         }
     }
+    /// <summary>Drivers like to keep this much more away from things, in metres, when there is a way to.</summary>
+    public const float Roomy = 0.65f;
     /// <summary>Whether a wheel may go there.</summary>
     public Func<Vector2, bool> Open = _ => true;
 
-    public bool Fits(VehicleShape s, Pose p)
+    /// <param name="extra">More distance to keep from things, up to <see cref="Roomy"/>.</param>
+    public bool Fits(VehicleShape s, Pose p, float extra = 0)
     {
         var f = p.Face; var side = new Vector2(-f.Y, f.X); float middle = (s.Front - s.Back) / 2, half = (s.Front + s.Back) / 2;
         if (sorted < Posts.Count) Sort();
@@ -51,7 +54,7 @@ public sealed class DriveSpace
         if (near.TryGetValue((Cell(center.X), Cell(center.Y)), out var posts)) foreach (var (at, r) in posts)
         {
             var d = at - p.At; float x = MathF.Max(0, MathF.Abs(Vector2.Dot(d, f) - middle) - half), y = MathF.Max(0, MathF.Abs(Vector2.Dot(d, side)) - s.Half);
-            if (x * x + y * y < r * r) return false;
+            if (x * x + y * y < (r + extra) * (r + extra)) return false;
         }
         foreach (float k in stackalloc[] { -1f, 1f })
         {
@@ -68,9 +71,9 @@ public sealed class DriveSpace
 /// </summary>
 public sealed class Driver(VehicleShape shape)
 {
-    const float Step = 0.5f, Accel = 4, Straight = 15, Bending = 6.5f, Backing = 5, Crawl = 0.8f, Shortcut = 18;      // keep to the road unless leaving it saves this many metres
+    const float Step = 0.5f, Accel = 4, Straight = 15, Fastest = 24, Backing = 4, Sideways = 2.8f, Crawl = 0.8f, Shortcut = 18;      // keep to the road unless leaving it saves this many metres
     readonly List<Pose> path = []; readonly List<float> along = [], limit = []; readonly List<sbyte> gear = [];
-    float s, speed, joined, held, keep; Task<Way>? plan;
+    float s, speed, joined, keep; Task<Way>? plan;
     public VehicleShape Shape => shape;
     public Pose Now { get; private set; }
     public bool Backward { get; private set; }
@@ -80,37 +83,48 @@ public sealed class Driver(VehicleShape shape)
     /// <summary>Whether the last trip was planned without touching anything.</summary>
     public bool Clear { get; private set; } = true;
     public IReadOnlyList<Pose> Path => path;
+    public float Speed => speed;
+    /// <summary>How far it lags behind the simulation, in metres.</summary>
+    public float Behind { get; private set; }
+    /// <summary>Set by <see cref="RightOfWay"/>: how far it may go before it has to stop for someone, and its top speed.</summary>
+    public float Room = float.MaxValue, Pace = float.MaxValue;
+    internal float WaitedForVehicles, WaitedForOthers;
+
+    /// <summary>Where it will be over the next stretch, one pose every <paramref name="step"/> metres, starting with where it is.</summary>
+    internal void Ahead(float far, float step, List<Pose> to)
+    {
+        to.Add(Now); if (plan is not null || along.Count == 0) return;
+        float end = MathF.Min(along[^1], s + far); for (float d = s + step; d < end; d += step) to.Add(At(d, out _));
+        if (end > s + 0.05f) to.Add(At(end, out _));
+    }
 
     public void Put(Vector2 middle, Vector2 face)
     {
         float a = MathF.Atan2(face.Y, face.X); Now = new(middle - Vector2.Normalize(face) * shape.Middle, a);
-        path.Clear(); along.Clear(); limit.Clear(); gear.Clear(); s = speed = joined = held = keep = 0; plan = null;
+        path.Clear(); along.Clear(); limit.Clear(); gear.Clear(); s = speed = joined = keep = 0; plan = null;
     }
 
     // ---- Rolling along ----
 
     /// <param name="done">How much of the newest trip the simulation has finished, from 0 to 1.</param>
     /// <param name="hurry">Raises its speed when it has to be somewhere.</param>
-    /// <param name="room">How far it can go before it is too close to the vehicle ahead.</param>
-    public void Advance(float dt, float done, float hurry = 1, float room = float.MaxValue)
+    public void Advance(float dt, float done, float hurry = 1)
     {
         TakePlan(); if (along.Count == 0 || dt <= 0) return;
-        float target = MathF.Max(s, joined + (along[^1] - joined) * Math.Clamp(done, 0, 1)); if (plan is not null) target = MathF.Max(s, keep); float behind = target - s;
-        if (room < 30)
-        {   // slow down behind another vehicle, but not for ever: two that wait for each other have to get going again
-            held = speed < 0.3f ? held + dt : 0; if (held > 4) { room = float.MaxValue; if (held > 6) held = 0; }
-        }
-        else held = 0;
+        float target = MathF.Max(s, joined + (along[^1] - joined) * Math.Clamp(done, 0, 1)); if (plan is not null) target = MathF.Max(s, keep); float behind = target - s, room = Room; Behind = behind;
         hurry *= 1 + Math.Clamp((behind - 25) / 40, 0, 1.2f);
         for (float t = dt; t > 1e-5f && s < target; t -= 0.05f)
         {
-            float part = MathF.Min(t, 0.05f); speed = MathF.Min(speed + Accel * hurry * part, MathF.Min(Limit() * hurry, MathF.Sqrt(2 * Accel * MathF.Max(0, room)))); room -= speed * part; s += speed * part;
+            float part = MathF.Min(t, 0.05f); speed = MathF.Min(speed + Accel * hurry * part, MathF.Min(MathF.Min(Hurried(hurry), Pace), MathF.Sqrt(2 * Accel * MathF.Max(0, room)))); room -= speed * part; s += speed * part;
         }
+        if (room < 1e6f) Room = MathF.Max(0, room);
         if (s >= target) { s = target; speed = MathF.Min(speed, 9); }
         Now = At(s, out bool back); Backward = back;
     }
 
     int Index(float d) { int i = along.BinarySearch(d); if (i < 0) i = ~i - 1; return Math.Clamp(i, 0, along.Count - 1); }
+    /// <summary>Catching up is for the straights. In a bend it only goes a little faster.</summary>
+    float Hurried(float hurry) { float v = Limit(); return MathF.Min(Fastest, v * (1 + (hurry - 1) * MathF.Min(1, v * v / (Straight * Straight)))); }
     float Limit() { int i = Index(s), j = Math.Min(i + 1, along.Count - 1); float gap = along[j] - along[i]; return MathF.Max(Crawl, gap < 1e-4f ? limit[j] : limit[i] + (limit[j] - limit[i]) * (s - along[i]) / gap); }
 
     Pose At(float d, out bool back)
@@ -138,7 +152,7 @@ public sealed class Driver(VehicleShape shape)
         Way Work()
         {
             var goals = goal is { } g ? Array.ConvertAll(ways, f => new Pose(g - f * shape.Middle, MathF.Atan2(f.Y, f.X))) : [];
-            return Plan(from, Rounded(points, shape.Turn), goals, space, backIn);
+            return Plan(from, Rounded(points, MathF.Min(shape.Turn, 6.5f)), goals, space, backIn);
         }
         plan = aside ? Task.Run(Work) : Task.FromResult(Work());
         if (!aside) TakePlan();
@@ -159,26 +173,6 @@ public sealed class Driver(VehicleShape shape)
         Measure(points, gears);
     }
 
-    /// <summary>
-    /// How far each driver can go before getting too close to one that is ahead and going the same way.
-    /// </summary>
-    public static void Rooms(List<Driver> all, List<float> rooms, Nearby near)
-    {
-        near.Clear(all.Count); rooms.Clear(); var found = new List<int>(); for (int n = 0; n < all.Count; n++) near.Add(n, all[n].Middle);
-        foreach (var a in all)
-        {
-            float room = float.MaxValue; rooms.Add(room); if (a.Left < 0.1f) continue;
-            var d = a.Now.Face * (a.Backward ? -1 : 1); found.Clear(); near.Find(a.Middle, found); near.Find(a.Middle + d * 12, found);
-            foreach (int n in found)
-            {
-                var b = all[n]; if (b == a || b.Left < 0.5f || Vector2.Dot(d, b.Now.Face * (b.Backward ? -1 : 1)) < 0.7f) continue;
-                var gap = b.Middle - a.Middle; float ahead = Vector2.Dot(gap, d), aside = MathF.Abs(gap.X * d.Y - gap.Y * d.X);
-                if (ahead > 0.1f && aside < a.Shape.Half + b.Shape.Half) room = MathF.Min(room, ahead - (a.Shape.Front + a.Shape.Back + b.Shape.Front + b.Shape.Back) / 2 - 1.5f);
-            }
-            rooms[^1] = room;
-        }
-    }
-
     static void Add(float far, float bend, List<Pose> points, List<sbyte> gears)
     {
         int n = Math.Max(1, (int)MathF.Ceiling(MathF.Abs(far) / Step)); var p = points[^1];
@@ -193,7 +187,7 @@ public sealed class Driver(VehicleShape shape)
             float gap = i == 0 ? 0 : Vector2.Distance(points[i - 1].At, points[i].At); if (i > 0 && gap < 1e-4f) continue;
             d += gap; path.Add(points[i]); along.Add(d); gear.Add(gears[i]);
             float bend = gap < 1e-4f ? 0 : MathF.Abs(points[i].Angle - points[i - 1].Angle) / gap * shape.Turn;
-            limit.Add(MathF.Min(gears[i] < 0 ? Backing : Straight, Straight + (Bending - Straight) * MathF.Min(1, bend)));
+            limit.Add(MathF.Min(gears[i] < 0 ? Backing : Straight, bend < 0.01f ? Straight : MathF.Sqrt(Sideways * shape.Turn / bend)));      // slow enough in a bend not to throw its load about
         }
         for (int i = 1; i + 1 < gear.Count; i++) if (gear[i] != gear[i + 1]) limit[i] = Crawl;       // stop to change gear
         limit[^1] = Crawl;
@@ -260,7 +254,7 @@ public sealed class Driver(VehicleShape shape)
     /// </summary>
     Way Search(Pose[] starts, Pose[] ends, DriveSpace space, bool backOut, bool backIn, out int start, out int end, Func<int, float>? endCost = null, Func<int, float>? startCost = null)
     {
-        float r = shape.Turn; var tries = new List<(float cost, int a, int b, float out0, float out1, float out2, int side, float in1, float in2, int inSide, int word, float wide, Vector3 parts)>();
+        float r = shape.Turn, wideBack = r * 1.4f; var tries = new List<(float cost, int a, int b, float out0, float out1, float out2, int side, float in1, float in2, int inSide, int word, float wide, Vector3 parts)>();
         float reach = starts.Max(a => ends.Max(b => Vector2.Distance(a.At, b.At)));
         IEnumerable<(float, float, float, int)> Backs(bool allowed, bool three)
         {
@@ -271,28 +265,39 @@ public sealed class Driver(VehicleShape shape)
         var outs = Backs(backOut, true).ToArray(); var insides = Backs(backIn, false).ToArray();
         for (int a = 0; a < starts.Length; a++) for (int b = 0; b < ends.Length; b++) foreach (var (o0, o1, o2, os) in outs) foreach (var (_, i1, i2, ins) in insides)
         {
-            var p = starts[a].Roll(o0 * r, -os / r).Roll(-o1, 0).Roll(-o2 * r, os / r); var q = ends[b].Roll(i1, 0).Roll(i2 * r, ins / r);
+            float br = o0 > 0 ? r : wideBack;      // easy bends in reverse, unless it has to turn round in a narrow place
+            var p = starts[a].Roll(o0 * r, -os / r).Roll(-o1, 0).Roll(-o2 * br, os / br); var q = ends[b].Roll(i1, 0).Roll(i2 * wideBack, ins / wideBack);
             for (int w = 0; w < 8; w++) if ((w < 4 ? r : r * 2.5f) is var wide && Dubins(p, q, wide, w % 4) is { } v)      // gentle bends as well as tight ones
             {
-                float back = o1 + o2 * r + i1 + i2 * r, bend = (v.X + v.Z) * wide;
+                float back = o1 + o2 * br + i1 + i2 * wideBack, bend = (v.X + v.Z) * wide;
                 tries.Add((o0 * r + (o0 > 0 ? 6 : 0) + back * 1.8f + (o1 + o2 > 0 ? 4 : 0) + (i1 + i2 > 0 ? 4 : 0) + bend * 1.15f + v.Y + (endCost?.Invoke(b) ?? 0) + (startCost?.Invoke(a) ?? 0), a, b, o0, o1, o2, os, i1, i2, ins, w % 4, wide, v));
             }
         }
         tries.Sort((x, y) => x.cost.CompareTo(y.cost));
-        Way? best = null; start = end = 0; var points = new List<Pose>(); var gears = new List<sbyte>();
+        Way? best = null; start = end = 0; const float Detour = 12;      // how much more a roomy way may cost than a close one
+        var points = new List<Pose>(); var gears = new List<sbyte>();
         for (int n = 0; n < tries.Count && n < 600; n++)
         {
-            var t = tries[n]; var (one, two) = t.word switch { 0 => (-1, -1), 1 => (1, 1), 2 => (-1, 1), _ => (1, -1) };
+            var t = tries[n]; if (best is { Clear: true } && t.cost > best.Cost + Detour) break;
+            var (one, two) = t.word switch { 0 => (-1, -1), 1 => (1, 1), 2 => (-1, 1), _ => (1, -1) };
             List<(float, float)> moves = [];
             void Move(float far, float bend) { if (MathF.Abs(far) > 0.01f) moves.Add((far, bend)); }
-            Move(t.out0 * r, -t.side / r); Move(-t.out1, 0); Move(-t.out2 * r, t.side / r); Move(t.parts.X * t.wide, one / t.wide); Move(t.parts.Y, 0); Move(t.parts.Z * t.wide, two / t.wide); Move(-t.in2 * r, t.inSide / r); Move(-t.in1, 0);
+            Move(t.out0 * r, -t.side / r); Move(-t.out1, 0); Move(-t.out2 * (t.out0 > 0 ? r : wideBack), t.side / (t.out0 > 0 ? r : wideBack)); Move(t.parts.X * t.wide, one / t.wide); Move(t.parts.Y, 0); Move(t.parts.Z * t.wide, two / t.wide); Move(-t.in2 * wideBack, t.inSide / wideBack); Move(-t.in1, 0);
             points.Clear(); gears.Clear(); points.Add(starts[t.a]); gears.Add(0); foreach (var (far, bend) in moves) Add(far, bend, points, gears);
-            float good = 0; bool clear = true;
+            float good = 0; bool clear = true, roomy = true, near = true;
             // It may already be touching something where it stands, and has to be let out.
             bool leaving = !space.Fits(shape, points[0]);
-            for (int i = 1; i < points.Count; i++) { bool fits = space.Fits(shape, points[i]); if (fits) leaving = false; if (!fits && !leaving) { clear = false; break; } good += Vector2.Distance(points[i - 1].At, points[i].At); }
-            if (best is null || clear || good > best.Good) { best = new(t.cost, moves, clear, good); start = t.a; end = t.b; }
-            if (clear) break;
+            for (int i = 1; i < points.Count; i++)
+            {
+                bool fits = space.Fits(shape, points[i]); if (fits) leaving = false;
+                if (!fits && !leaving) { clear = false; break; }
+                good += Vector2.Distance(points[i - 1].At, points[i].At);
+                // Close to things is fine where it sets off and where it stops, such as beside a plane.
+                bool wide = space.Fits(shape, points[i], DriveSpace.Roomy); if (wide) near = false;
+                if (!wide && !near && Vector2.Distance(points[i].At, points[^1].At) > 5) roomy = false;
+            }
+            if (best is null || (clear && (roomy || !best.Clear)) || (!best.Clear && good > best.Good)) { best = new(t.cost, moves, clear, good); start = t.a; end = t.b; }
+            if (clear && roomy) break;
         }
         return best!;
     }
@@ -308,6 +313,136 @@ public sealed class Driver(VehicleShape shape)
         else { if (len < 2 * r) return null; straight = MathF.Sqrt(len * len - 4 * r * r); line += one * MathF.Atan2(2 * r, straight); }
         float Turn(float from, float to, int side) { float t = (to - from) * side % MathF.Tau; if (t < 0) t += MathF.Tau; return t > MathF.Tau - 1e-3f ? 0 : t; }
         return new(Turn(a.Angle, line, one), straight, Turn(line, b.Angle, two));
+    }
+}
+
+/// <summary>Someone or something that vehicles stop for: a person on foot, or part of a moving plane. Patience is how many seconds a driver waits before edging on.</summary>
+public readonly record struct Crosser(Vector2 At, float Radius, float Patience);
+
+/// <summary>
+/// Decides who waits for whom. Everyone looks a braking distance ahead along their own path. A vehicle keeps a gap behind another
+/// that goes the same way. Where two paths cross, whoever gets there first goes first. Nobody is ever made to wait for someone who is,
+/// directly or through others, waiting for them, so vehicles cannot lock each other in. It only affects how things look.
+/// </summary>
+public sealed class RightOfWay
+{
+    const float Step = 1.5f, Gap = 1.2f, Creep = 1.2f, GiveUp = 12;
+    readonly List<Pose> poses = []; readonly List<int> first = []; readonly List<List<int>> waits = []; readonly List<float> look = []; readonly List<(Vector2 Min, Vector2 Max)> box = [];
+    readonly Nearby near = new(); readonly List<int> found = []; readonly HashSet<int> seen = []; readonly Stack<int> todo = new();
+    /// <summary>How often a driver ran out of patience with another vehicle. Should stay at zero.</summary>
+    public int GaveUp { get; private set; }
+
+    float since; int count = -1;
+
+    static float Reach(VehicleShape s) => (s.Front + s.Back) / 2 + s.Half * 0.4f;
+    static Vector2 Center(VehicleShape s, Pose p) => p.At + p.Face * ((s.Front - s.Back) / 2);
+
+    static bool Touches(VehicleShape s, Pose p, Vector2 at, float r)
+    {
+        var f = p.Face; var d = at - Center(s, p); float x = MathF.Max(0, MathF.Abs(Vector2.Dot(d, f)) - (s.Front + s.Back) / 2), y = MathF.Max(0, MathF.Abs(d.X * f.Y - d.Y * f.X) - s.Half);
+        return x * x + y * y < r * r;
+    }
+    static bool Touch(VehicleShape a, Pose p, VehicleShape b, Pose q)
+    {
+        float reach = Reach(a) + Reach(b) + 0.5f; if (Vector2.DistanceSquared(Center(a, p), Center(b, q)) > reach * reach) return false;
+        var f = q.Face; for (float x = b.Half - b.Back; ; x += 1.6f) { bool last = x >= b.Front - b.Half; if (Touches(a, p, q.At + f * MathF.Min(x, b.Front - b.Half), b.Half + 0.45f)) return true; if (last) return false; }
+    }
+
+    bool Waits(int who, int on)
+    {   // directly or through others
+        seen.Clear(); todo.Clear(); todo.Push(who);
+        while (todo.TryPop(out int n)) foreach (int m in waits[n]) { if (m == on) return true; if (seen.Add(m)) todo.Push(m); }
+        return false;
+    }
+
+    public void Decide(float dt, IReadOnlyList<Driver> all, IReadOnlyList<Crosser> crossers)
+    {
+        // Many times a second is enough, however fast the pictures come
+        since += dt; if (since < 0.08f && all.Count == count) return;
+        dt = since; since = 0; count = all.Count;
+        poses.Clear(); first.Clear(); look.Clear(); box.Clear(); near.Clear(all.Count);
+        for (int n = 0; n < all.Count; n++)
+        {
+            var d = all[n]; if (waits.Count <= n) waits.Add([]); waits[n].Clear(); first.Add(poses.Count);
+            look.Add(d.Left < 0.1f ? 0 : Math.Clamp(d.Speed * d.Speed / 8 + 18, 18, 36));
+            d.Ahead(look[n], Step, poses);
+            Vector2 min = new(float.MaxValue), max = new(float.MinValue); float edge = Reach(d.Shape) + 0.3f;      // all the ground it may cover
+            for (int i = first[n]; i < poses.Count; i++) { var c = Center(d.Shape, poses[i]); min = Vector2.Min(min, c); max = Vector2.Max(max, c); }
+            box.Add((min - new Vector2(edge), max + new Vector2(edge)));
+            d.Room = d.Pace = float.MaxValue; near.Add(n, d.Middle);
+        }
+        first.Add(poses.Count);
+        for (int n = 0; n < all.Count; n++) if (look[n] > 0) Follow(all, n);
+        for (int n = 0; n < all.Count; n++) if (look[n] > 0) Cross(all, n);
+        for (int n = 0; n < all.Count; n++)
+        {
+            var d = all[n]; if (look[n] <= 0) { d.WaitedForVehicles = d.WaitedForOthers = 0; continue; }
+            // Never for ever, whatever happens
+            d.WaitedForVehicles = d.Room < 1 && d.Speed < 0.3f ? d.WaitedForVehicles + dt : MathF.Max(0, d.WaitedForVehicles - (d.Room < 1 ? dt * 4 : dt * 20));
+            if (d.WaitedForVehicles > GiveUp + 3) d.WaitedForVehicles = 0; else if (d.WaitedForVehicles > GiveUp) { if (d.WaitedForVehicles - dt <= GiveUp) GaveUp++; d.Room = float.MaxValue; d.WaitedForVehicles += dt; }
+            if (crossers.Count > 0) Stop(dt, d, n, crossers);
+        }
+    }
+
+    void Neighbours(IReadOnlyList<Driver> all, int n)
+    {   // squares along the way, so that both of two that will meet are found
+        found.Clear(); seen.Clear(); int a = first[n], b = first[n + 1];
+        for (int i = a; i < b; i += 5) near.Find(poses[i].At, found); near.Find(poses[b - 1].At, found);
+    }
+
+    void Follow(IReadOnlyList<Driver> all, int n)
+    {
+        var a = all[n]; var d = a.Now.Face * (a.Backward ? -1 : 1); Neighbours(all, n);
+        foreach (int m in found)
+        {
+            var b = all[m]; if (m == n || look[m] <= 0 || waits[n].Contains(m) || !Same(a, b)) continue;
+            var gap = b.Middle - a.Middle; float ahead = Vector2.Dot(gap, d), aside = MathF.Abs(gap.X * d.Y - gap.Y * d.X);
+            if (ahead < 0.1f || aside > a.Shape.Half + b.Shape.Half || ahead > look[n] + 8 || Waits(m, n)) continue;
+            a.Room = MathF.Min(a.Room, ahead - (a.Shape.Front + a.Shape.Back + b.Shape.Front + b.Shape.Back) / 2 - 1.5f); waits[n].Add(m);
+        }
+    }
+    static bool Same(Driver a, Driver b) => Vector2.Dot(a.Now.Face, b.Now.Face) * (a.Backward == b.Backward ? 1 : -1) > 0.7f;
+
+    void Cross(IReadOnlyList<Driver> all, int n)
+    {
+        var a = all[n]; var (amin, amax) = box[n];
+        for (int m = n + 1; m < all.Count; m++)
+        {   // only a few numbers for each pair, unless they are close
+            var b = all[m]; if (look[m] <= 0) continue;
+            var (bmin, bmax) = box[m]; if (amin.X > bmax.X || bmin.X > amax.X || amin.Y > bmax.Y || bmin.Y > amax.Y || waits[n].Contains(m) || waits[m].Contains(n)) continue;
+            int i0 = first[n], i1 = first[n + 1], j0 = first[m], j1 = first[m + 1], ia = -1, jb = j1; float close = Reach(a.Shape) + Reach(b.Shape) + 0.5f;
+            for (int i = i0; i < i1; i++)
+            {
+                var c = Center(a.Shape, poses[i]); if (c.X < bmin.X - close || c.X > bmax.X + close || c.Y < bmin.Y - close || c.Y > bmax.Y + close) continue;
+                for (int j = j0; j < jb; j++)
+                {   // poses are a fixed step apart, so a far one says how many to skip
+                    float away = Vector2.Distance(c, Center(b.Shape, poses[j])) - close; if (away > Step) { j += (int)(away / (Step * 1.4f)); if (away > Step * 1.4f) j--; continue; }
+                    if (Touch(a.Shape, poses[i], b.Shape, poses[j])) { if (ia < 0) ia = i; jb = j; break; }
+                }
+            }
+            if (ia < 0) continue;
+            float da = (ia - i0) * Step, db = (jb - j0) * Step; if (da == 0 && db == 0 && Touch(a.Shape, a.Now, b.Shape, b.Now)) continue;      // too late to help
+            // Whoever gets there first goes first, and the one who already waits keeps waiting.
+            bool aFirst = da / MathF.Max(a.Speed, 1.5f) <= db / MathF.Max(b.Speed, 1.5f);
+            if (Waits(aFirst ? n : m, aFirst ? m : n)) { aFirst = !aFirst; if (Waits(aFirst ? n : m, aFirst ? m : n)) continue; }
+            if (aFirst ? db == 0 : da == 0) continue;      // it stands in the way already, so waiting would only block it
+            if (aFirst) { b.Room = MathF.Min(b.Room, MathF.Max(0, db - Step - Gap)); waits[m].Add(n); } else { a.Room = MathF.Min(a.Room, MathF.Max(0, da - Step - Gap)); waits[n].Add(m); }
+        }
+    }
+
+    void Stop(float dt, Driver d, int n, IReadOnlyList<Crosser> crossers)
+    {
+        float room = float.MaxValue, patience = 0; int a = first[n], b = first[n + 1]; var (min, max) = box[n];
+        foreach (var c in crossers)
+        {
+            if (c.At.X < min.X - c.Radius || c.At.X > max.X + c.Radius || c.At.Y < min.Y - c.Radius || c.At.Y > max.Y + c.Radius) continue;
+            if (Touches(d.Shape, d.Now, c.At, c.Radius)) continue;      // beside or under it already
+            for (int i = a + 1; i < b; i++) if (Touches(d.Shape, poses[i], c.At, c.Radius)) { float r = MathF.Max(0, (i - a - 1) * Step - Gap); if (r < room) room = r; patience = MathF.Max(patience, c.Patience); break; }
+        }
+        // A driver who is far behind has less patience. After that they edge forward at walking pace.
+        if (room > 1 || d.Speed > 1.5f) d.WaitedForOthers = MathF.Max(0, d.WaitedForOthers - dt * 0.5f); else d.WaitedForOthers += dt;
+        if (d.WaitedForOthers > patience * (d.Behind > 45 ? 0.3f : 1)) { if (room < 3) d.Pace = Creep; }
+        else d.Room = MathF.Min(d.Room, room);
     }
 }
 

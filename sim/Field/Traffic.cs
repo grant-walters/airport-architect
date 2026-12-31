@@ -5,6 +5,9 @@ namespace AirportSim;
 
 public enum CraftState { Away, Circling, Landing, Taxiing, Parked, Pumping, Holding, TakingOff }
 
+/// <summary>A promise to stop short of a stretch of taxiway until another plane is through. Numbers count along the route of the plane that waits.</summary>
+public sealed class GiveWay { public int To, At, Until; }
+
 /// <summary>One plane.</summary>
 public sealed class Craft
 {
@@ -17,6 +20,8 @@ public sealed class Craft
     public Vector2[] Path = []; public int Leg;
     /// <summary>Tiles still ahead of it on taxiways. Planes going the other way wait until these are clear.</summary>
     public List<int> Route = []; public int Along;
+    /// <summary>Who goes first where its way meets another plane's.</summary>
+    public List<GiveWay> Lets = [];
     /// <summary>Where on its path it must be slow: the end of the landing roll, or where the takeoff run begins.</summary>
     public int Mark, Hold = -1, Runway; public Vector2 RollTo;
     public bool WantsFuel, Fueled; public float FuelLeft;
@@ -99,45 +104,136 @@ public sealed partial class Aerodrome
     static float ApproachSeconds(FieldPlane p) => FieldTuning.Approach / p.Speed;
     static double ApproachMinutes(FieldPlane p) => ApproachSeconds(p) / Tuning.SecondsPerGameMinute;
 
-    /// <summary>Game minutes a landing or takeoff keeps the runway, from the shape of the taxiways.</summary>
-    double RunwayMinutes(FieldPlane p, bool landing, Thing? spot)
+    /// <summary>Game minutes a landing or takeoff keeps the runway, before and after its time, from the shape of the taxiways.</summary>
+    (double lead, double takes) RunwayMinutes(FieldPlane p, bool landing, Thing? spot)
     {
-        var s = Ground.Strips.Find(s => s.CantUse(p) is null); if (s is null || spot is null) return 10;
-        float taxi = s.AllPaved ? FieldTuning.PavedTaxi : FieldTuning.DirtTaxi, seconds;
+        var s = Ground.Strips.Find(s => s.CantUse(p) is null); if (s is null || spot is null) return (landing ? ApproachMinutes(p) : 0, 6);
+        static double Half(double seconds) => Math.Round(seconds / Tuning.SecondsPerGameMinute * 2, MidpointRounding.AwayFromZero) / 2;
+        float taxi = s.AllPaved ? FieldTuning.PavedTaxi : FieldTuning.DirtTaxi;
         if (landing)
         {
             var r = LandingRoute(s, p, spot); int stop = StopSection(s, p), on = r is null ? 20 : r.TakeWhile(IsSection).Count(); bool turns = r is { Count: > 1 } && IsSection(r[1]) && r[1] < r[0];
-            seconds = ApproachSeconds(p) + (stop - FieldTuning.TouchdownSection) * Grounds.Cell / (p.Speed / 2) + (turns ? 8 : 0) + on * Grounds.Cell / taxi + 3;
+            // Roll to walking pace, or briskly to a turn-off further along, and then clear of the edge.
+            return (Half(ApproachSeconds(p)), Half((stop - FieldTuning.TouchdownSection) * Grounds.Cell / (p.Speed * 0.55f) + (turns ? 7 + on * Grounds.Cell / taxi : (on - 1) * Grounds.Cell / MathF.Max(taxi, 14)) + 1));
         }
-        else
-        {
-            var r = TakeoffRoute(s, p, spot); int on = r is null ? 10 : r.Count(IsSection);
-            seconds = 5 + (on > 1 ? 6 : 0) + on * Grounds.Cell / taxi + p.Speed / (s.AllPaved ? FieldTuning.PavedPull : FieldTuning.DirtPull) + 4;
-        }
-        return Math.Ceiling(seconds / Tuning.SecondsPerGameMinute);
+        var way = TakeoffRoute(s, p, spot); int run = way is null ? 10 : way.Count(IsSection), before = way is null ? 0 : way.TakeWhile(n => !IsSection(n)).Count();
+        double begin = 5 + before * Grounds.Cell / taxi - 3 * Tuning.SecondsPerGameMinute;       // it sets off three minutes early
+        return (Half(Math.Max(0, -begin)), Half(Math.Max(0, begin) + 3 + (run > 1 ? 6 : 0) + run * Grounds.Cell / taxi + p.Speed / (s.AllPaved ? FieldTuning.PavedPull : FieldTuning.DirtPull) + 3));
     }
 
     // ---- Keeping planes apart ----
 
-    static (int before, int after) Around(List<int> r, int i, int dest) => (i > 0 ? r[i - 1] : -1, i + 1 < r.Count ? r[i + 1] : -2 - dest);
+    /// <summary>Tiles two routes share, in one piece. "Same" when both go the same way along it. Mine are counted along my route, Theirs along the other one.</summary>
+    readonly record struct Shared(int Mine, int MineEnd, int Theirs, int TheirsEnd, bool Same);
+    const int Room = 2;         // tiles between where a plane waits and the stretch it waits for
+
+    static List<Shared> Meetings(List<int> mine, int from, int end, List<int> theirs, int along)
+    {
+        var list = new List<Shared>();
+        for (int k = from; k <= end; k++)
+        {
+            if (IsSection(mine[k])) continue; int i = theirs.IndexOf(mine[k], along); if (i < 0) continue;
+            int step = k < end && !IsSection(mine[k + 1]) && theirs.IndexOf(mine[k + 1], along) is var n && n >= 0 && Math.Abs(n - i) == 1 ? n - i : 0, last = k;
+            while (step != 0 && last < end && i + (last + 1 - k) * step is var at && at >= along && at < theirs.Count && theirs[at] == mine[last + 1]) last++;
+            int other = i + (last - k) * step; list.Add(new(k, last, Math.Min(i, other), Math.Max(i, other), step > 0)); k = last;
+        }
+        return list;
+    }
+
+    /// <summary>A plane that turns in or out of a parking place takes up all tiles in front of it, so they all count as part of its way.</summary>
+    List<int> Widen(List<int> r, Thing? from, Thing? to)
+    {
+        var w = new List<int>(r);
+        if (from is not null) foreach (int c in Doors(from)) if (!w.Contains(c)) w.Insert(0, c);
+        if (to is not null) foreach (int c in Doors(to)) if (!w.Contains(c)) w.Add(c);
+        return w;
+    }
+
+    /// <summary>The first tile of its route a plane still takes up. Its tail is on the last tile for a while.</summary>
+    int Tail(Craft c) => c.Along > 0 && c.Along < c.Route.Count && Vector2.Distance(c.Pos, PointOf(c.Route[c.Along - 1])) < 12.5f ? c.Along - 1 : Math.Min(c.Along, c.Route.Count);
+
+    float TaxiSpeed(int node) => (IsSection(node) ? StripOf(node).AllPaved : Ground[node] == Cover.Taxiway) ? FieldTuning.PavedTaxi : FieldTuning.DirtTaxi;
+
+    /// <summary>Seconds from now until a plane reaches each point of its route, if nobody holds it up.</summary>
+    float[] Arrivals(List<int> r, int from, float start)
+    {
+        var t = new float[r.Count];
+        for (int i = from; i < r.Count; i++)
+        {
+            t[i] = i == from ? start : t[i - 1] + Vector2.Distance(PointOf(r[i]), PointOf(r[i - 1])) / TaxiSpeed(r[i]);
+            if (i > from + 1 && MathF.Abs(Vector2.Dot(PointOf(r[i]) - PointOf(r[i - 1]), PointOf(r[i - 1]) - PointOf(r[i - 2]))) < 1) t[i] += 1.5f;       // slows for a corner
+        }
+        return t;
+    }
+
+    /// <summary>Seconds until a landing plane starts taxiing.</summary>
+    float RollLeft(Craft c)
+    {
+        var s = Ground.Strips.Find(s => s.Id == c.Strip); if (s is null) return 0;
+        float touch = MathF.Max(0, FieldTuning.TouchdownSection * Grounds.Cell - Vector2.Dot(c.Pos - s.Start, s.Along)), roll = MathF.Max(0, Vector2.Dot(c.RollTo - c.Pos, s.Along) - touch);
+        return touch / c.Type.Speed + roll / (c.Type.Speed * 0.55f) + (c.Mark == 1 ? 6 : 0);
+    }
 
     /// <summary>
-    /// The plane in the way of this route, or null. A route is only started when nobody is coming the other way on any of it, and it
-    /// always ends at a free place, so planes can't get stuck nose to nose.
+    /// Sees whether a plane may set off along this route now. Where its way meets another plane's, one of the two goes first: the new one if
+    /// it is through before the other gets there, else it stops short and lets the other pass. The other plane stops short too, if it turns out to be early.
+    /// Nobody sets off when that would leave planes waiting for each other in a circle, so they can't get stuck nose to nose.
+    /// Returns the plane in the way, or null after making those promises. Call it last, just before setting off.
     /// </summary>
-    Craft? InTheWay(List<int> route, int dest, Craft me)
+    /// <param name="end">The last tile it drives to before it stops or parks.</param>
+    /// <param name="stays">It will stand on that tile for a while, waiting for the runway.</param>
+    /// <param name="free">The first tile of the route where it could stop.</param>
+    /// <param name="strip">The runway it will wait for, or else the one it takes as it goes.</param>
+    Craft? InTheWay(List<int> route, Craft me, int end, bool stays, float start, int free, int strip)
     {
+        var mine = Arrivals(route, 0, start); var lets = new List<GiveWay>(); var others = new List<(Craft c, GiveWay g)>(); bool landing = me.State == CraftState.Circling;
         foreach (var o in Crafts)
         {
-            if (o == me || !o.Moves || o.Route.Count == 0) continue;
-            for (int i = o.Along; i < o.Route.Count; i++)
+            if (o == me || !o.Moves || o.Along >= o.Route.Count) continue;
+            int tail = Tail(o);
+            var meet = Meetings(route, 0, end, o.Route, tail); if (meet.Count == 0) continue;
+            bool stands = o.State == CraftState.Holding || o.State == CraftState.Taxiing && o.Dest == 0; int stop = stands ? o.Hold : o.Route.Count - 1, off = o.State == CraftState.Landing ? Math.Max(0, o.Mark == 1 ? 0 : o.Route.FindIndex(n => !IsSection(n)) - 1) : o.Along;
+            var theirs = Arrivals(o.Route, tail, o.State == CraftState.Landing ? RollLeft(o) : 0);
+            float Clear(float[] t, int i, int last) => i + 1 < t.Length && i < last ? t[i + 1] : t[i] + 6;
+            bool first = meet.TrueForAll(m => o.State != CraftState.Holding && m.Theirs - off >= Room + 1 && !(stays && m.MineEnd >= end - 1 && !(m.Same && o.State != CraftState.Landing)) && Clear(mine, m.Same ? m.Mine : m.MineEnd, end) + FieldTuning.TaxiMargin <= theirs[m.Theirs]);
+            if (first) { foreach (var m in meet) others.Add((o, new GiveWay { To = me.Id, At = m.Theirs, Until = m.Same ? m.Theirs : m.TheirsEnd })); continue; }
+            // Two at the same way onto the runway: the second waits where it's parked, off the taxiway, unless it has far to go.
+            if (stays && stands && meet[^1] is { Same: true } last && last.TheirsEnd >= stop - 1 && mine[end] < FieldTuning.QueueFrom) return o;
+            foreach (var m in meet)
             {
-                int n = o.Route[i]; if (IsSection(n)) continue;
-                int k = route.IndexOf(n); if (k == 0 || k > 0 && Around(route, k, dest) != Around(o.Route, i, o.Dest)) return o;
+                bool queue = m.Same && o.State != CraftState.Landing && m.Theirs <= o.Along && m.TheirsEnd >= o.Along && Vector2.Distance(o.Pos, PointOf(o.Route[o.Along])) < 6;        // it is in front already, so just drive behind it
+                if (queue && !landing) { if (Vector2.Distance(o.Pos, me.Pos) < FieldTuning.FollowGap - 2) return o; continue; }
+                if (stands && m.TheirsEnd >= stop - 1 && (!m.Same || landing)) return o;                // it will stand right there
+                float wait = Clear(theirs, m.Same ? m.Theirs : m.TheirsEnd, stop) + FieldTuning.TaxiMargin - mine[m.Mine];
+                if (wait > 0 && m.Mine - free < Room + 1 || wait > (landing ? 0 : FieldTuning.TaxiWaitAtMost) || o.Lets.Count > 0 && (landing || m.Mine - free < Room + 1)) return o;
+                if (m.Mine - free < Room + 1 && !landing) return o;
+                lets.Add(new GiveWay { To = o.Id, At = m.Mine, Until = m.Same ? m.Mine : m.MineEnd });
             }
         }
+        // Follow who waits for whom. Coming back to this plane would mean a circle.
+        var seen = new HashSet<int>(); var todo = new Stack<Craft>();
+        void Behind(Craft c, List<int> r, int along, int last)
+        {
+            foreach (var o in Crafts) if (o != c && o.Moves && o.Along < o.Route.Count && r.IndexOf(o.Route[Tail(o)], along) is var k && k >= 0 && k <= last && !IsSection(r[k]) && seen.Add(o.Id)) todo.Push(o);
+        }
+        foreach (var g in lets) if (seen.Add(g.To)) todo.Push(Crafts.Find(c => c.Id == g.To)!);
+        Behind(me, route, 0, end); if (stays) foreach (var o in Crafts) if (o != me && o.Strip == strip && seen.Add(o.Id)) todo.Push(o);
+        while (todo.TryPop(out var c))
+        {
+            if (others.Exists(x => x.c == c)) return c;
+            foreach (var g in c.Lets) if (seen.Add(g.To) && Crafts.Find(o => o.Id == g.To) is { } o) todo.Push(o);
+            Behind(c, c.Route, c.Along, c.Route.Count - 1);
+            if (c.Dest == 0 && c.State is CraftState.Taxiing or CraftState.Holding) { if (!stays && c.Runway == strip) return c; foreach (var o in Crafts) if (o != c && o.Strip == c.Runway && seen.Add(o.Id)) todo.Push(o); }
+        }
+        me.Lets = lets; foreach (var (c, g) in others) c.Lets.Add(g);
         return null;
     }
+
+    /// <summary>Forgets promises that have been kept: the other plane is past.</summary>
+    void KeepPromises(Craft c) => c.Lets.RemoveAll(g => Crafts.Find(o => o.Id == g.To) is not { Moves: true } o || g.Until < c.Along || !Enumerable.Range(g.At, g.Until - g.At + 1).Any(i => i < c.Route.Count && o.Route.IndexOf(c.Route[i], Tail(o)) >= 0));
+
+    string NameOf(Craft c) => Pilots.Find(p => p.Id == c.Pilot)?.Name ?? Trips.Find(t => t.Id == c.Trip)?.Name ?? "another plane";
+    string PassingBy(Craft c) => $"letting {NameOf(c)}'s plane pass";
 
     bool StripFree(Strip s) => !Crafts.Exists(c => c.Strip == s.Id) && !Trucks.Exists(t => t.Strip == s.Id);
     bool PlaceFree(Thing t, Craft me) => !Crafts.Exists(c => c != me && (c.At == t.Id || c.Dest == t.Id)) && busyThings.Contains(t.Id) is false;
@@ -148,6 +244,7 @@ public sealed partial class Aerodrome
 
     void StepCrafts()
     {
+        foreach (var c in Crafts) if (c.Lets.Count > 0) KeepPromises(c);
         if (Ticks % 5 == 0)
         {
             foreach (var c in Crafts.Where(c => c.State == CraftState.Circling).OrderBy(c => c.WaitFrom).ToList()) TryLand(c);
@@ -171,15 +268,26 @@ public sealed partial class Aerodrome
         {
             if (s.ClosedAt(Now)) { c.Why = "the runway is closed"; continue; }
             if (!StripFree(s)) { c.Why = "the runway is busy"; continue; }
+            // Someone at the edge of the runway who was due well before this one goes first.
+            if (Crafts.Find(o => o.State == CraftState.Holding && o.Runway == s.Id && o.WaitFrom + 2 < c.WaitFrom) is { } early) { c.Why = $"{NameOf(early)} takes off first"; continue; }
             // Straight to the pump if it is free, which saves a trip later.
             Thing to = spot; List<int>? r = null;
-            if (t.WantsFuel && !c.Fueled) foreach (var pump in Ground.Things.Where(p => p.Kind == ThingKind.Pump)) if (PlaceFree(pump, c) && LandingRoute(s, c.Type, pump) is { } way && InTheWay(way, pump.Id, c) is null) { to = pump; r = way; break; }
+            if (t.WantsFuel && !c.Fueled) foreach (var pump in Ground.Things.Where(p => p.Kind == ThingKind.Pump)) if (PlaceFree(pump, c) && LandingRoute(s, c.Type, pump) is { } way && Free(way) && MeetsLanding(c, s, way, pump) is null) { to = pump; r = way; break; }
             r ??= LandingRoute(s, c.Type, spot);
             if (r is null) { c.Why = "there is no way from the runway to its parking place"; continue; }
-            if (r.Skip(1).Any(n => IsSection(n) && StripOf(n) != s && !StripFree(StripOf(n)))) { c.Why = "another runway on its way is busy"; continue; }
-            if (InTheWay(r, to.Id, c) is not null) { c.Why = "another plane is using its way off the runway"; continue; }
+            if (!Free(r)) { c.Why = "another runway on its way is busy"; continue; }
+            if (to == spot && MeetsLanding(c, s, r, to) is { } who) { c.Why = $"{NameOf(who)}'s plane is using its way off the runway"; continue; }
             c.WantsFuel = t.WantsFuel && !c.Fueled; Land(c, s, r, to); return;
         }
+    }
+
+    /// <summary>Whether other runways on the way are free.</summary>
+    bool Free(List<int> r) => !r.Skip(1).Any(n => IsSection(n) && StripOf(n) != StripOf(r[0]) && !StripFree(StripOf(n)));
+    Craft? MeetsLanding(Craft c, Strip s, List<int> r, Thing to)
+    {
+        int stop = IndexOf(r[0]), off = Math.Max(1, r.FindIndex(n => !IsSection(n))); bool back = r.Count > 1 && r[1] < r[0];
+        float roll = (stop - FieldTuning.TouchdownSection) * Grounds.Cell / (c.Type.Speed * 0.55f);
+        r = Widen(r, null, to); return InTheWay(r, c, r.Count - 1, false, ApproachSeconds(c.Type) + roll + (back ? 6 : 0), back ? 0 : off - 1, s.Id);
     }
 
     void Land(Craft c, Strip s, List<int> r, Thing to)
@@ -190,10 +298,10 @@ public sealed partial class Aerodrome
         if (off > 1 && r[1] < r[0]) { TurnRound(pts, stop, along); c.Mark = 1; pts.Add(PointOf(r[off - 1])); }
         else { c.Mark = 0; pts.Add(PointOf(r[off - 1])); }
         AddRoute(pts, r, off); pts.Add(DoorPoint(to)); pts.Add(to.Center);
-        c.State = CraftState.Landing; c.Strip = s.Id; c.Pos = start; c.Heading = Angle(along); c.Speed = c.Type.Speed; c.Height = FieldTuning.Approach * 0.055f;
+        c.State = CraftState.Landing; c.Strip = s.Id; if (Trips.Find(t => t.Id == c.Trip)?.Next is { } now) { now.From = Now; now.Strip = s.Id; } c.Pos = start; c.Heading = Angle(along); c.Speed = c.Type.Speed; c.Height = FieldTuning.Approach * 0.055f;
         // The landing roll ends at the turn, or where it leaves the runway.
         float roll = Vector2.Dot((c.Mark == 1 ? stop - along * 10 : PointOf(r[off - 1])) - start, along);
-        Follow(c, pts, r, to.Id, 7); c.RollTo = start + along * roll; c.WaitFrom = 0; c.Why = "";
+        Follow(c, pts, Widen(r, null, to), to.Id, 7); c.RollTo = start + along * roll; c.WaitFrom = 0; c.Why = "";
     }
 
     /// <summary>Turns round inside the width of the runway and comes back along the middle.</summary>
@@ -224,10 +332,10 @@ public sealed partial class Aerodrome
     void Divert(Craft c, Trip t, Slot m)
     {
         c.Why = ""; Please(t, FieldTuning.Diverted);
-        if (t.Visitor) { Tell($"{t.Name} couldn't land and went elsewhere.", -1); c.State = CraftState.Away; End(t); return; }
+        if (t.Visitor) { Tell($"{t.Name} couldn't land and went elsewhere.", -1); c.State = CraftState.Away; End(t, "couldn't land"); return; }
         double at = Math.Floor(Now / 1440 + (Minute > 360 ? 1 : 0)) * 1440 + FieldTuning.Dawn + 45;
         while (Clash(t, m, at) is not null && at % 1440 < FieldTuning.Dusk) at += FieldTuning.SlotStep;
-        m.At = at; m.Started = false; c.State = CraftState.Away;
+        m.At = at; m.Wanted = null; m.Started = false; c.State = CraftState.Away;
         Tell($"{t.Name} couldn't land and spent the night elsewhere. They'll be back {When(at)}.", -1);
     }
 
@@ -274,10 +382,11 @@ public sealed partial class Aerodrome
         if (r is null) { c.Why = $"no taxiway leads from here to the {to.Def.Name.ToLowerInvariant()}"; return false; }
         var crossed = r.Where(IsSection).Select(StripOf).Distinct().ToList();
         if (crossed.Exists(s => !StripFree(s))) { c.Why = "the runway is busy"; return false; }
-        if (InTheWay(r, to.Id, c) is not null) { c.Why = "another plane is on the taxiway"; return false; }
+        var wide = Widen(r, from, to);
+        if (InTheWay(wide, c, wide.Count - 1, false, 5, -1, crossed.Count > 0 ? crossed[0].Id : 0) is { } who) { c.Why = PassingBy(who); return false; }
         var pts = new List<Vector2> { c.Pos, DoorPoint(from) }; AddRoute(pts, r, 0); pts.Add(DoorPoint(to)); pts.Add(to.Center);
         if (crossed.Count > 0) c.Strip = crossed[0].Id;
-        Follow(c, pts, r, to.Id, 7); c.State = CraftState.Taxiing; c.Why = ""; c.PumpWait = -1;
+        Follow(c, pts, wide, to.Id, 7); c.State = CraftState.Taxiing; c.Why = ""; c.PumpWait = -1;
         return true;
     }
 
@@ -289,16 +398,18 @@ public sealed partial class Aerodrome
         {
             if (s.ClosedAt(Now)) { c.Why = "the runway is closed"; continue; }
             if (TakeoffRoute(s, c.Type, at) is not { } r) { c.Why = "no taxiway leads to where the runway begins"; continue; }
-            if (InTheWay(r, 0, c) is not null) { c.Why = "another plane is on the taxiway"; continue; }
             int on = r.FindIndex(IsSection); bool crosses = r.Skip(on).Any(n => !IsSection(n));
-            // If a landing plane will need this way, let it come in first, unless this one has waited longer.
-            if (Crafts.Exists(o => o.State == CraftState.Circling && Trips.Find(x => x.Id == o.Trip) is { } ot && ot.Next!.At < m.At && o.Why != "no tie-down is free" && o.Why != "the runway is closed")) { c.Why = "a plane is about to land"; continue; }
             if (crosses && r.Where(IsSection).Select(StripOf).Distinct().Any(x => !StripFree(x)) || on == 0 && !StripFree(s)) { c.Why = "the runway is busy"; continue; }
+            int hold = crosses ? r.FindLastIndex(n => !IsSection(n)) : on - 1;
+            // Whoever is due first goes first, if both need the same bit of taxiway or this one would have to stand in the way.
+            if (Crafts.Find(o => o.State == CraftState.Circling && Trips.Find(x => x.Id == o.Trip) is { } ot && ot.Next!.At < m.At && Ground.Find(ot.Spot) is { } os && !s.ClosedAt(Now) && s.CantUse(o.Type) is null && LandingRoute(s, o.Type, os) is { } lr && Meetings(r, 0, hold, lr, 0).Count > 0) is { } soon && soon.Why != "no tie-down is free") { c.Why = $"{NameOf(soon)} is about to land"; continue; }
+            var wide = Widen(r, at, null); int more = wide.Count - r.Count;
+            if (InTheWay(wide, c, Math.Max(0, hold + more), true, 5, -1, s.Id) is { } who) { c.Why = PassingBy(who); continue; }
             m.Started = true;
-            var pts = new List<Vector2> { c.Pos, DoorPoint(at) }; int hold = crosses ? r.FindLastIndex(n => !IsSection(n)) : on - 1;
+            var pts = new List<Vector2> { c.Pos, DoorPoint(at) };
             AddRoute(pts, r.Take(hold + 1).ToList(), 0);
             if (crosses) c.Strip = s.Id;
-            Follow(c, pts, r, 0, 7); c.State = CraftState.Taxiing; c.Hold = hold; c.Runway = s.Id; c.Why = ""; c.PumpWait = -1; c.WaitFrom = Math.Max(c.WaitFrom, m.At);
+            Follow(c, pts, wide, 0, 7); c.State = CraftState.Taxiing; c.Hold = hold + more; c.Runway = s.Id; c.Why = ""; c.PumpWait = -1; c.WaitFrom = Math.Max(c.WaitFrom, m.At);
             if (Parties.Find(p => p.Trip == t.Id) is { } party) Parties.Remove(party);
             return;
         }
@@ -309,7 +420,7 @@ public sealed partial class Aerodrome
         var s = Ground.Strips.Find(s => s.Id == c.Runway);
         if (s is null || s.ClosedAt(Now)) { c.Why = "the runway is closed"; return; }
         if (c.Strip != s.Id && !StripFree(s)) { c.Why = "the runway is busy"; return; }
-        c.Strip = s.Id; c.Why = ""; var along = s.Along; var pts = new List<Vector2> { c.Pos };
+        c.Strip = s.Id; if (Trips.Find(t => t.Id == c.Trip)?.Next is { } now) { now.From = Now; now.Strip = s.Id; } c.Why = ""; c.Lets.Clear(); var along = s.Along; var pts = new List<Vector2> { c.Pos };
         var on = c.Route.Skip(c.Hold + 1).ToList(); var begin = PointOf(on[^1]);
         pts.Add(PointOf(on[0]));
         if (on.Count > 1 && on[^1] < on[0]) { var turn = new List<Vector2>(); TurnRound(turn, begin, -along); pts.AddRange(turn); }
@@ -366,8 +477,9 @@ public sealed partial class Aerodrome
         if (t.Visitor && t.Nights > 0) { Earn(MoneyKind.VisitorParking, t.Nights * FieldTuning.VisitorNight); pay += t.Nights * FieldTuning.VisitorNight; }
         Paid?.Invoke(c.Pos, pay);
         Judge(t, m); m.Done = true; if (Pilots.Find(p => p.Id == t.Pilot) is { } p) p.Flights++;
-        if (t.Next is { } next) next.At = Math.Max(next.At, Round(Now + 30));
+        if (t.Next is { } next) NotBefore(next, Now + 30);
     }
+    static void NotBefore(Slot m, double at) { if (Round(at) > m.At) { m.At = Round(at); m.Wanted = null; } }
 
     /// <summary>Goodwill for a flight, by how long it was kept waiting.</summary>
     void Judge(Trip t, Slot m)
@@ -389,9 +501,16 @@ public sealed partial class Aerodrome
             if (o == c || !o.Moves || o.State is CraftState.Landing or CraftState.TakingOff || o.Strip != 0) continue;
             // Only someone on the same way in front. Anyone coming across it was kept waiting before setting off.
             if (o.Along >= o.Route.Count) continue;
-            int k = c.Route.IndexOf(o.Route[o.Along], c.Along); if (k < 0) continue;
+            int k = c.Route.IndexOf(o.Route[Tail(o)], c.Along); if (k < 0) continue;
             var d = o.Pos - c.Pos; float dist = d.Length();
             if (dist < FieldTuning.FollowGap + 16 && (k > c.Along || Vector2.Dot(d, ahead) > 0.3f * dist)) top = MathF.Min(top, MathF.Max(0, (dist - FieldTuning.FollowGap) * 0.5f));
+        }
+        c.Why = "";
+        foreach (var g in c.Lets)
+        {   // stop short of where the ways meet
+            if (g.At <= c.Along || g.At >= c.Route.Count) continue;
+            float to = Vector2.Distance(c.Pos, PointOf(c.Route[c.Along + 1])); for (int i = c.Along + 1; i < g.At; i++) to += Vector2.Distance(PointOf(c.Route[i]), PointOf(c.Route[i + 1]));
+            float may = MathF.Max(0, (to - Room * Grounds.Cell) * 0.5f); if (may < top) top = may; if (may < 1 && Crafts.Find(o => o.Id == g.To) is { } first) c.Why = PassingBy(first);
         }
         foreach (var o in Trucks)
         {
@@ -400,7 +519,7 @@ public sealed partial class Aerodrome
         }
         c.Speed = c.Speed < top ? MathF.Min(top, c.Speed + 1.8f * Tuning.Tick) : MathF.Max(top, c.Speed - 5 * Tuning.Tick);
         Advance(c);
-        if (c.Strip != 0 && Ground.Strips.Find(s => s.Id == c.Strip) is { } strip && !OnStrip(strip, c) && !c.Route.Skip(c.Along).Any(IsSection)) c.Strip = 0;
+        if (c.Strip != 0 && Ground.Strips.Find(s => s.Id == c.Strip) is { } strip && !OnStrip(strip, c) && !c.Route.Skip(c.Along).Any(IsSection)) { c.Strip = 0; if (Trips.Find(t => t.Id == c.Trip)?.Moves.FindLast(m => m.Done) is { Landing: true, To: 0 } down) down.To = Now; }
         if (c.Leg < c.Path.Length - 1) return;
         c.Speed = 0;
         if (c.Dest == 0) { c.State = CraftState.Holding; return; }
@@ -415,7 +534,7 @@ public sealed partial class Aerodrome
 
     void Arrive(Craft c, Thing at)
     {
-        c.At = at.Id; c.Dest = 0; c.Route = []; c.Along = 0; c.Strip = 0; c.Path = [c.Pos]; c.Leg = 0;
+        c.At = at.Id; c.Dest = 0; c.Route = []; c.Lets.Clear(); c.Why = ""; c.Along = 0; c.Strip = 0; c.Path = [c.Pos]; c.Leg = 0;
         var t = Trips.Find(t => t.Id == c.Trip);
         if (at.Kind == ThingKind.Pump) { c.State = CraftState.Pumping; c.FuelLeft = c.Type.FuelMinutes; return; }
         c.State = CraftState.Parked;
@@ -434,7 +553,7 @@ public sealed partial class Aerodrome
         if (c.Height > 14 && c.Strip != 0)
         {
             c.Strip = 0; Handled++; Today.Takeoffs++;
-            if (Trips.Find(t => t.Id == c.Trip) is { } t) { var m = t.Next!; Judge(t, m); m.Done = true; if (t.Next is { } back) back.At = Math.Max(back.At, Round(Now + 30)); else t.State = TripState.Over; }
+            if (Trips.Find(t => t.Id == c.Trip) is { } t) { var m = t.Next!; Judge(t, m); m.Done = true; m.To = Now; if (t.Next is { } back) NotBefore(back, Now + 30); else t.State = TripState.Over; }
         }
         if (c.Leg >= c.Path.Length - 1 || Vector2.Dot(c.Pos - s.Start, s.Along) > s.Length * Grounds.Cell + 1000) { c.State = CraftState.Away; c.Height = 0; c.Fueled = false; c.Route = []; if (c.Trip != 0 && Trips.Find(t => t.Id == c.Trip) is not { State: TripState.Booked }) c.Trip = 0; }
     }

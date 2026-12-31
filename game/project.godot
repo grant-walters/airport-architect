@@ -37,3 +37,23 @@ night={
 "type": "float",
 "value": 0.0
 }
+wet={
+"type": "float",
+"value": 0.0
+}
+rain={
+"type": "float",
+"value": 0.0
+}
+mist={
+"type": "float",
+"value": 0.0
+}
+wind={
+"type": "vec2",
+"value": Vector2(3, 1)
+}
+blown={
+"type": "vec2",
+"value": Vector2(0, 0)
+}
