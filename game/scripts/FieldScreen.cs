@@ -15,8 +15,12 @@ public partial class FieldScreen : Node3D
     public readonly Main Main; public Aerodrome A; readonly string slot;
     public CameraRig Camera = null!; public FieldView View = null!; FieldHud hud = null!; FieldSound sound = null!;
     public float Speed = 1; float steady = 1; public bool Paused = true;
-    /// <summary>Drops to 1× whenever somebody asks for something.</summary>
-    public bool SlowForRequests;
+    /// <summary>Clock speeds. The fastest is only offered while nothing is going on.</summary>
+    public static readonly (float speed, bool quietOnly)[] Speeds = [(1, false), (3, false), (10, false), (20, false), (100, true)];
+    /// <summary>Drops to 1× when somebody needs an answer or a jet can't leave, and goes back afterwards.</summary>
+    public bool SlowForRequests = Volumes.SlowForRequests;
+    /// <summary>The speed to go back to after slowing down by itself, or 0.</summary>
+    public float Resume; double hold; int troubles; readonly HashSet<int> impatient = []; const double NoticeSeconds = 8;
     double carry; const double StepBudget = 14;
     public FieldTool Tool; public ThingKind Kind; public int Rot;
     /// <summary>What is chosen: a plane, a thing, a truck or a runway, by id.</summary>
@@ -34,7 +38,7 @@ public partial class FieldScreen : Node3D
         var park = A.Ground.Things.Find(t => t.Kind == ThingKind.TieDown)?.Center ?? default; Camera.Set(new(park.X + (A.Stage >= 2 ? 110 : 45), 0, park.Y - 8), 0, 47, A.Stage >= 2 ? 190 : 150);
         hud = new FieldHud(this); AddChild(hud);
         A.Paid = (at, sum) => { if (IsInsideTree()) Float(at, sum); };
-        asked = A.Trips.Count > 0 ? A.Trips.Max(t => t.Id) : 0;
+        asked = A.Trips.Count > 0 ? A.Trips.Max(t => t.Id) : 0; troubles = A.JetTrouble; impatient.UnionWith(A.Impatient.Select(t => t.Id));
         if (A.Ticks == 0 && !Main.Args.ContainsKey("nohud")) hud.Open(FieldWindow.Welcome);
         if (Main.Args.Count > 1) Automate();
     }
@@ -62,16 +66,26 @@ public partial class FieldScreen : Node3D
     public bool CanUse((float speed, bool quietOnly) s) => !s.quietOnly || A.Quiet;
     public void SetSpeed(float s)
     {
-        var pick = Array.Find(GameScreen.Speeds, x => x.speed == s);
+        var pick = Array.Find(Speeds, x => x.speed == s);
         if (!CanUse(pick)) { Say($"{s}× only works while nothing is happening."); return; }
-        if (!pick.quietOnly) steady = s; Speed = s; Paused = false;
+        if (!pick.quietOnly) steady = s; Speed = s; Paused = false; Resume = 0;      // what the player picks counts, also while it was slowed down
+    }
+    /// <summary>Slows down for something the player should see.</summary>
+    void Slow(double seconds = 0) { if (!SlowForRequests) return; hold = Math.Max(hold, seconds); if (Speed <= 1 && Resume == 0) return; if (Resume == 0) Resume = steady; Speed = 1; carry = Math.Min(carry, Tuning.Tick); }
+    /// <summary>Looks for jets that can't leave, and goes back to the speed from before once nobody waits for an answer.</summary>
+    void Mind(double delta)
+    {
+        if (A.JetTrouble != troubles) { troubles = A.JetTrouble; Slow(NoticeSeconds); }
+        foreach (var t in A.Impatient) if (impatient.Add(t.Id)) Slow();
+        if (Resume == 0) { hold = 0; return; } if (!Paused) hold -= delta;
+        if (SlowForRequests && (hold > 0 || A.Asking.Any() || A.Impatient.Any())) return; Speed = steady = Resume; Resume = 0; hold = 0;
     }
 
     public void Save() => Saves.WriteAirport(slot, A.Save());
 
     public override void _Process(double delta)
     {
-        float sdt = 0;
+        float sdt = 0; Mind(delta);
         if (!Paused)
         {
             sdt = (float)(Math.Min(delta, 0.1) * Speed); carry += sdt; double stopAt = Time.GetTicksUsec() / 1000.0 + StepBudget; int day = A.Day;
@@ -81,9 +95,9 @@ public partial class FieldScreen : Node3D
                 if (A.Trips.Count > 0 && A.Trips[^1] is { State: TripState.Asking } t && t.Id > asked)
                 {
                     asked = t.Id; Sounds.Request();
-                    if (Speed > 10 || SlowForRequests && Speed > 1) { Speed = Speed > 10 ? steady : 1; if (SlowForRequests) Speed = steady = 1; carry = 0; }
+                    Slow();
                 }
-                if (Speed > 10 && !A.Quiet) { Speed = steady; carry = 0; }
+                if (Speed == 100 && !A.Quiet) { Speed = steady; carry = 0; }
                 if (A.Day != day) { day = A.Day; Save(); Saves.KeepPrevious(slot); hud.DayOver(); }
                 if (Time.GetTicksUsec() / 1000.0 > stopAt) carry = Math.Min(carry, Tuning.Tick);
             }
@@ -360,7 +374,7 @@ public partial class FieldScreen : Node3D
             switch (k.Keycode)
             {
                 case Key.Space: Paused = !Paused; break;
-                case >= Key.Key1 and <= Key.Key6: SetSpeed(GameScreen.Speeds[k.Keycode - Key.Key1].speed); break;
+                case >= Key.Key1 and <= Key.Key5: SetSpeed(Speeds[k.Keycode - Key.Key1].speed); break;
                 case Key.R: Rot = (Rot + 1) & 3; turned = true; break;
                 case Key.M: Pick(FieldTool.Move); break;
                 case Key.X: Pick(FieldTool.Remove); break;
@@ -417,6 +431,11 @@ public partial class FieldScreen : Node3D
         if (a.TryGetValue("category", out var cat)) hud.OpenCategory(cat);
         if (a.TryGetValue("panel", out var panel)) { var w = Enum.Parse<FieldWindow>(panel, true); if (w == FieldWindow.Runway) hud.OpenRunway(A.Ground.Strips[0]); else hud.Open(w); }
         if (a.TryGetValue("trytime", out var later)) hud.Try(A.Asking.FirstOrDefault() ?? A.Trips.First(t => t.State == TripState.Booked && t.Next is { Started: false } m && m.At > A.Now + 60), int.Parse(later));      // --trytime 40 tries a flight 40 minutes later in the schedule
+        if (a.TryGetValue("park", out var row) && A.Trips.FirstOrDefault(Aerodrome.CanSwitch) is { } guest)
+        {   // --panel schedule --park 3 holds a visit over the third parking row
+            if ((int)(guest.Moves[0].At / 1440) > (int)(A.Now / 1440)) hud.ShowTomorrow(); await Frames(20); double mid = guest.Moves[0].At + 10; var over = hud.OnPlace(A.Ground.Things.Where(t => t.Parks).OrderBy(t => t.Kind).ElementAt(int.Parse(row) - 1), mid); var on = hud.OnPlace(A.Spot(guest.Spot)!, mid);
+            Point(on); await Frames(2); Input.ParseInputEvent(new InputEventMouseButton { Position = on, GlobalPosition = on, ButtonIndex = MouseButton.Left, Pressed = true }); await Frames(2); Point(on + new Vector2(0, 12)); await Frames(2); Point(over); await Frames(3);
+        }
         if (a.TryGetValue("tool", out var use))
         {   // --tool DirtTaxiway,10,-105,199,-132 drags from one place to another and holds
             var at = use.Split(','); if (Enum.TryParse<FieldTool>(at[0], out var t)) Pick(t); else Pick(FieldTool.Thing, Enum.Parse<ThingKind>(at[0]));
@@ -427,7 +446,7 @@ public partial class FieldScreen : Node3D
         if (a.ContainsKey("commit") && dragFrom is { } start) { Commit(start, Cell()); dragFrom = null; anchor = null; }
         if (a.TryGetValue("select", out var kind)) Chosen = A.Ground.Things.First(t => t.Kind == Enum.Parse<ThingKind>(kind, true)).Id;
         hud.Refresh(); if (a.ContainsKey("save")) Save();
-        if (a.TryGetValue("measure", out var rounds)) { if (a.TryGetValue("speed", out var pace)) Speed = steady = float.Parse(pace); Paused = false; AddChild(new FieldTest(hud, View, rounds.Length > 0 ? int.Parse(rounds) : 6)); return; }
+        if (a.ContainsKey("measure")) SlowForRequests = false; if (a.TryGetValue("measure", out var rounds)) { if (a.TryGetValue("speed", out var pace)) Speed = steady = float.Parse(pace); Paused = false; AddChild(new FieldTest(hud, View, rounds.Length > 0 ? int.Parse(rounds) : 6)); return; }
         if (a.TryGetValue("run", out var length))
         {
             if (a.TryGetValue("speed", out var fast)) Speed = steady = float.Parse(fast); Paused = false; if (length.Length == 0) return;
@@ -448,7 +467,7 @@ public partial class FieldScreen : Node3D
         Button Find(string text) => hud.FindChildren("*", "Button", true, false).OfType<Button>().FirstOrDefault(q => (q.Text.StartsWith(text) || q.Name == text.Replace(" ", "")) && q.IsVisibleInTree() && !q.Disabled) ?? throw new Exception($"There is no button \"{text}\".");
         async System.Threading.Tasks.Task Click(string text, bool last = false) { hud.Refresh(); await Frames(3); var p = (last ? hud.FindChildren("*", "Button", true, false).OfType<Button>().Last(q => (q.Text == text || q.Name == text.Replace(" ", "")) && q.IsVisibleInTree() && !q.Disabled) : Find(text)).GetGlobalRect().GetCenter() * GetViewport().GetScreenTransform().Scale; await Drag(p, p); }
         Vector2 Tile(int x, int y) { var p = Grounds.Mid(Grounds.At(x, y)); return OnScreen(p.X, p.Y); }
-        RenderingServer.RenderLoopEnabled = false; GetViewport().Disable3D = true; int fails = 0;
+        RenderingServer.RenderLoopEnabled = false; GetViewport().Disable3D = true; int fails = 0; SlowForRequests = false;
         void Expect(bool ok, string what) { GD.Print((ok ? "ok    " : "FAIL  ") + what); if (!ok) fails++; }
         Trip? Visitor() { for (int i = 0; i < 40000; i++) { A.Step(); if (A.Asking.FirstOrDefault(t => t.Visitor && A.Clashes(t).Count == 0) is { } t) return t; } return null; }
         try
@@ -479,12 +498,23 @@ public partial class FieldScreen : Node3D
                 await Click("Schedule"); hud.PickFlight(two[0]); hud.TryTime(0, two[0].Moves[0].At + 10, false); hud.PickFlight(two[1]); hud.TryTime(1, two[1].Moves[^1].At + 10, false); hud.PickFlight(two[0]); await Frames(3);
                 Expect(hud.Moved && hud.Draft(two[1]) is not null, "two flights can be tried at once"); await Click("Reset"); Expect(!hud.Moved && hud.Draft(two[1]) is not null, "resetting one keeps the other"); var was2 = two[1].State; two[1].State = TripState.Over; Expect(!hud.Drafted.Any(), "a flight that is over drops out"); two[1].State = was2; await Click("Close"); Expect(!hud.Drafted.Any(), "closing drops them");
             }
+            var guest = A.Trips.FirstOrDefault(Aerodrome.CanSwitch); for (int i = 0; i < 60000 && guest is null; i++) { if (i % 50 == 0) foreach (var q in A.Asking.Where(q => q.Visitor && A.CantApprove(q) is null).ToList()) A.Approve(q); A.Step(); guest = A.Trips.FirstOrDefault(Aerodrome.CanSwitch); }
+            A.Money += 1000; for (int n = 0; n < 31 * 9 * 4; n++) if (A.OrderThing(ThingKind.TieDown, 40 + n % 31, 12 + n / 31 % 9, n / 279) is null) { if (guest is not null && A.CantPark(guest, A.Jobs[^1].Thing!) is null) break; A.Withdraw(A.Jobs[^1]); }
+            Expect(guest is not null, "a booked visitor"); if (guest is not null)
+            {
+                await Click("Schedule"); if ((int)(guest.Moves[0].At / 1440) > (int)(A.Now / 1440)) await Click("Tomorrow"); await Frames(20); double mid = guest.Moves[0].At + 10, at1 = guest.Moves[0].At; int had = guest.Spot; var goal = A.Jobs[^1].Thing!;
+                await Drag(hud.OnPlace(A.Spot(had)!, mid), hud.OnPlace(goal, mid)); Expect(guest.Spot == goal.Id && guest.Moves[0].At == at1 && !hud.Moved, "drag a visit to another tie-down"); await Click("Close");
+            }
             bool pop = Sounds.RequestPop; await Click("RequestSound"); Expect(Sounds.RequestPop != pop, "the request sound switches"); await Click("RequestSound"); Expect(Sounds.RequestPop == pop, "and back");
             await Click("Money"); await Click("Close"); await Click("Office"); await Click("Build front desk"); Expect(A.Jobs.Exists(j => j.Kind == JobKind.Desk), "order the front desk"); await Click("Close");
             Camera.Set(new(120, 0, -140), 0, 60, 120); await Frames(3); await Drag(Tile(62, 10), Tile(62, 10)); await Click("LaterCloseat"); await Click("SetClosing"); Expect(A.Ground.Strips[0].Closed == Closure.Open, "scheduling a closure asks first"); await Click("Back"); A.Money += 2000; await Click("Landing beam"); Expect(A.Jobs.Exists(j => j.Kind == JobKind.Beam), "order a landing beam"); A.Withdraw(A.Jobs.Find(j => j.Kind == JobKind.Beam)!); await Frames(30); await Click("Close now"); Expect(A.Ground.Strips[0].Closed == Closure.Open, "closing shows who it hits first"); await Click("Close runway"); Expect(A.Ground.Strips[0].ClosedAt(A.Now), "close the runway");
             await Click("Reopen"); Expect(!A.Ground.Strips[0].ClosedAt(A.Now), "open it again"); A.Money += 20_000; await Frames(30); await Click("Pave at night"); await Click("Pave"); Expect(A.Jobs.Exists(j => j.Kind == JobKind.Pave), "pave at night"); await Click("Close");
             await Click("Runways"); await Click("Extend runway"); Expect(Tool == FieldTool.Lengthen, "pick the lengthening tool"); await Click("Paved runway"); Expect(Tool == FieldTool.PavedRunway, "pick the paved runway tool"); int jobs = A.Jobs.Count; Camera.Set(new(95, 0, -170), 0, 65, 300); await Frames(3); await Drag(Tile(46, 4), Tile(72, 4)); Expect(A.Jobs.Count == jobs + 1 && A.Jobs[^1].After?.AllPaved != false, "draw a paved runway"); await Click("Select");
             var tie = A.Ground.Things.First(x => x.Kind == ThingKind.TieDown && A.Locals.All(p => p.Home != x.Id) && A.Trips.All(q => q.Spot != x.Id)); A.Withdraw(A.Jobs[^1]); Camera.Set(new(tie.Center.X, 0, tie.Center.Y), 0, 65, 160); await Frames(3); await Drag(OnScreen(tie.Center.X, tie.Center.Y), OnScreen(tie.Center.X, tie.Center.Y)); Expect(Chosen == tie.Id, "click a tie-down"); await Click("Sell $"); Expect(A.Jobs.Exists(j => j.Kind == JobKind.Remove && j.Thing!.Id == tie.Id), "sell it"); await Click("Select");
+            // The clock slows down for a request, and goes back once it is answered.
+            foreach (var q in A.Asking.ToList()) A.Decline(q); SlowForRequests = true; await Click("20×"); Expect(Speed == 20, "20×"); double real = Time.GetTicksMsec(); while (!A.Asking.Any() && Time.GetTicksMsec() - real < 60000) await Frames(1); await Frames(2);
+            Expect(Speed == 1 && Resume == 20 && !Paused, "a request slows the clock"); foreach (var q in A.Asking.ToList()) A.Decline(q); await Frames(3); Expect(Speed == 20 && Resume == 0, "an answer speeds it up again");
+            while (!A.Asking.Any() && Time.GetTicksMsec() - real < 90000) await Frames(1); await Frames(2); await Click("3×"); foreach (var q in A.Asking.ToList()) A.Decline(q); await Frames(3); Expect(Speed == 3, "a speed picked meanwhile stays"); SlowForRequests = false; await Click("10×");
             while (A.Day == 1) A.Step(); A.Trips.RemoveAll(x => x.State == TripState.Asking); while (!A.Quiet) A.Step(); await Frames(2); await Click("100×"); Expect(Speed == 100, "a faster speed at night");
             while (A.Quiet) A.Step(); await Frames(3); Expect(Speed == 10, "which drops back when someone is up");
             await Click("Menu"); var slider = hud.FindChildren("VolumeNature", "HSlider", true, false).OfType<HSlider>().First(); var bar = slider.GetGlobalRect(); float loud = Volumes.Get(Channel.Nature), screen = GetViewport().GetScreenTransform().Scale.X;

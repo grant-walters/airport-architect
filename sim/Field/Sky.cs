@@ -93,7 +93,7 @@ public sealed partial class Aerodrome
         double was = m.At; bool here = t.Visitor && !m.Landing; var (first, second) = After(t, end);
         if (!m.Landing) foreach (var x in Parties) if (x.Trip == t.Id) GoHome(x);
         foreach (var (x, at) in new[] { (t.Moves[0], first), (t.Moves[^1], second) }) if (!x.Done && x.At != at) { Agreed(t, x, at); x.At = at; x.Wanted = null; }
-        m.HeldBy = s.Word; m.HeldFrom = was;
+        m.HeldBy = s.Word; m.HeldFrom = was; if (t.Jet && !m.Landing) JetTrouble++;
         if (t.Visitor && !t.Moves[0].Done && AnySpot(t, first, second + Unsure(t)) is { } spot) t.Spot = spot.Id;
         if (here && DayOf(m.At) > DayOf(was)) Earn(MoneyKind.VisitorParking, NightFee(t) * (DayOf(m.At) - DayOf(was)));
         if (!t.MovingIn) Please(t, FieldTuning.WaitedOut);

@@ -213,11 +213,13 @@ public sealed partial class Aerodrome
         && !Trips.Exists(o => o != t && o.Spot == s.Id && Needs(o, from, to, tight)) && !(from < Now + 60 && Stranded(s)));
     }
     /// <summary>Of the places that are free if everyone is on time, the smallest that fits, and then the one that has been free for longest.</summary>
-    Thing? RiskySpot(Trip t, double from, double to) => FreeSpots(t, from, to, true).MinBy(s => (s.Kind, Trips.Where(o => o != t && o.Spot == s.Id && o.State == TripState.Booked && o.Moves[0].At < from).Select(GoneBy).DefaultIfEmpty(0).Max()));
+    Thing? RiskySpot(Trip t, double from, double to) => FreeSpots(t, from, to, true).MinBy(s => (!Keeps(t, s), s.Kind, Trips.Where(o => o != t && o.Spot == s.Id && o.State == TripState.Booked && o.Moves[0].At < from).Select(GoneBy).DefaultIfEmpty(0).Max()));
     /// <summary>Someone stands there who has no flight booked, so nobody knows when they leave.</summary>
     bool Stranded(Thing s) => Crafts.Exists(c => c.At == s.Id && Trips.Find(o => o.Id == c.Trip) is not { State: TripState.Booked });
     /// <summary>A free tie-down for a visitor between two times, or null.</summary>
-    Thing? FreeSpot(Trip t, double from, double to, int not = 0) => FreeSpots(t, from, to, false, not).MinBy(s => s.Kind);
+    Thing? FreeSpot(Trip t, double from, double to, int not = 0) => FreeSpots(t, from, to, false, not).MinBy(s => (!Keeps(t, s), s.Kind));
+    /// <summary>A visitor who is booked stays on the spot they have as long as it fits, because the player may have chosen it.</summary>
+    static bool Keeps(Trip t, Thing s) => t.State == TripState.Booked && t.Spot == s.Id;
     /// <summary>The same, but if there is no safe one, one that is only free if everyone is on time.</summary>
     Thing? AnySpot(Trip t, double from, double to) => FreeSpot(t, from, to) ?? RiskySpot(t, from, to) ?? Unfinished(t, from, to)?.Thing;
 

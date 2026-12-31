@@ -531,4 +531,16 @@ public class FieldTests
         var a = New(); var seen = new HashSet<int>(); Until(a, 1440 * 3, null, () => { foreach (var t in a.Asking) if (seen.Add(t.Id)) Assert.Equal(Math.Clamp((t.Moves[0].At - t.Asked) * 0.75, 30, 240), t.Deadline - t.Asked, 3); }); Assert.True(seen.Count > 10);
         a.Shed.Desk = true; a.Hire(true); a.AutoVisitors = true; int booked = 0; Until(a, 1440 * 5, null, () => { Assert.DoesNotContain(a.Asking, t => a.Clashes(t).Count == 0 && a.Now > t.Asked + 0.3); booked = Math.Max(booked, a.Trips.Count(t => t.State == TripState.Booked)); }); Assert.True(booked > 0);
     }
+
+    [Fact]
+    public void A_booked_visitor_can_switch_to_another_tie_down()
+    {
+        var a = New(); var spots = a.Ground.Things.Where(x => x.Kind == ThingKind.TieDown && x.Pilot == 0).ToList(); Assert.True(spots.Count >= 2);
+        var t = Easy(Visit(a, 600, 700)); Assert.Null(a.Approve(t)); var u = Easy(Visit(a, 640, 760)); Assert.Null(a.Approve(u)); Assert.NotEqual(t.Spot, u.Spot);
+        var (mine, other) = (a.Ground.Find(t.Spot)!, a.Ground.Find(u.Spot)!); Assert.Contains(u.Name, a.CantPark(t, other)); Assert.NotNull(a.Park(t, other)); Assert.Equal(mine.Id, t.Spot);      // both at once
+        var v = Easy(Visit(a, 780, 860)); Assert.Null(a.Approve(v)); var to = a.Ground.Find(v.Spot == mine.Id ? other.Id : mine.Id)!; Assert.Null(a.Park(v, to)); Assert.Equal(to.Id, v.Spot);
+        v.Limit = 100; Assert.True(a.Propose(v, 785, 860).Item1); Assert.Equal(to.Id, v.Spot);      // a new time keeps the choice
+        Assert.Contains("Leased", a.CantPark(v, a.Ground.Things.First(x => x.Kind == ThingKind.TieDown && x.Pilot != 0))); Assert.NotNull(a.CantPark(v, a.Ground.Things.First(x => x.Kind == ThingKind.Pump)));
+        while (!v.Moves[0].Done) a.Step(); Assert.Contains("parked", a.CantPark(v, other)); Assert.Equal(to.Id, a.Crafts.Find(c => c.Trip == v.Id)!.Dest is > 0 and var d ? d : v.Spot);
+    }
 }

@@ -242,6 +242,18 @@ public class ExecutiveTests
     }
 
     [Fact]
+    public void A_jet_that_cannot_leave_is_noticed_and_explained()
+    {
+        var a = Ready(1, all); a.Trips.Clear(); a.JetCalls.Clear(); double w = Math.Ceiling(a.Now / 5) * 5 + 40; void Call(string name, params object[] with) => typeof(Aerodrome).GetMethod(name, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(a, with);
+        Trip Add(string plane, ThingKind where, double land, double leave) { var t = new Trip { Id = a.NextId++, State = TripState.Booked, Plane = plane, Name = plane + a.NextId, Spot = a.Ground.Things.First(x => x.Kind == where && x.Pilot == 0).Id, People = 1 }; t.Moves.Add(new Slot { Landing = true, At = land }); t.Moves.Add(new Slot { At = leave }); a.Trips.Add(t); Call("Measure", t); return t; }
+        var jet = Add("guzzy-violation", ThingKind.JetStand, a.Now - 60, w + 30); jet.Moves[0].Done = true; jet.Wanted = w; jet.DecideBy = a.Now + 12; var first = Add("guzzy-127", ThingKind.TieDown, w, w + 90);
+        double until = jet.DecideBy; while (a.Now < until - 1) a.Step(); Assert.Contains(jet, a.Impatient); while (a.Now < until + 1) a.Step(); Assert.Empty(a.Impatient);
+        Assert.Contains(a.News, n => n.Text.StartsWith(jet.Name) && n.Text.Contains(first.Name) && n.Text.Contains("didn't choose")); Assert.Equal(0, a.JetTrouble);
+        a.Trips.Clear(); a.Ground.Strips[0].Lit = false; while (a.Minute < 18 * 60 + 40) a.Step(); a.Trips.Clear();
+        var late = Add("guzzy-violation", ThingKind.JetStand, a.Now - 60, a.Now + 30); late.Moves[0].Done = true; late.Moves[1].Guess = true; Call("CallForPlane", late, late.Moves[1]); Assert.Equal(1, a.JetTrouble); Assert.Contains(a.News, n => n.Text.Contains("no runway lights"));
+    }
+
+    [Fact]
     public void Rents_in_older_saves_rise_to_the_new_prices()
     {
         var a = Ready(1); a.Pilots.Clear(); foreach (var (plane, hangar, rent) in new[] { ("guzzy-127", true, 100f), ("guzzy-127", false, 50), ("waltstream-w560", true, 950), ("guzzy-violation", true, 380), ("bybelcraft-jack-air", true, 240) }) a.Pilots.Add(new() { Id = a.NextId++, Name = "Pilot", Plane = plane, WantsHangar = hangar, Rent = rent });

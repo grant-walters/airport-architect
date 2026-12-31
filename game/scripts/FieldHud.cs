@@ -31,7 +31,7 @@ public partial class FieldHud : CanvasLayer
         var top = Panel(Control.LayoutPreset.TopWide, 10, 10, -10, 0); var bar = new HBoxContainer(); bar.AddThemeConstantOverride("separation", 6); top.AddChild(bar);
         clock = Ui.Text("", 22, Ui.Head); clock.CustomMinimumSize = new(272, 0); bar.AddChild(clock);
         pause = Ui.Button("Pause", () => g.Paused = !g.Paused, true); pause.TooltipText = "Space"; bar.AddChild(pause);
-        foreach (var s in GameScreen.Speeds) { var b = Ui.Button($"{s.speed}×", () => g.SetSpeed(s.speed), true); b.TooltipText = $"Key {speeds.Count + 1}" + (s.quietOnly ? ". Only while nothing is happening" : ""); b.Slim(); bar.AddChild(b); speeds.Add((b, s)); }
+        foreach (var s in FieldScreen.Speeds) { var b = Ui.Button($"{s.speed}×", () => g.SetSpeed(s.speed), true); b.TooltipText = $"Key {speeds.Count + 1}" + (s.quietOnly ? ". Only while nothing is happening" : ""); b.Slim(); bar.AddChild(b); speeds.Add((b, s)); }
         bar.AddChild(new VSeparator()); money = Ui.Text("", 20, Ui.Good); bar.AddChild(money); good = Ui.Text("", 16, Ui.White); good.TooltipText = "Brings more visitors and tenants"; good.MouseFilter = Control.MouseFilterEnum.Pass; bar.AddChild(good);
         bar.AddChild(new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill });
         foreach (var w in new[] { FieldWindow.Schedule, FieldWindow.Pilots, FieldWindow.Guests, FieldWindow.Builders, FieldWindow.Office, FieldWindow.Money, FieldWindow.Help, FieldWindow.Menu }) { var b = WithIcon(Ui.Button(w.ToString(), () => { if (open == w) Close(); else Open(w); }, true), w.ToString().ToLowerInvariant()); b.Slim(); b.Name = w.ToString(); if (w is FieldWindow.Help or FieldWindow.Menu) { b.Text = ""; b.TooltipText = w.ToString(); } bar.AddChild(b); doors[w] = b; }
@@ -111,7 +111,7 @@ public partial class FieldHud : CanvasLayer
     {
         if (g is null) return;
         clock.Text = $"{Aerodrome.DayName(A.Day)}, day {A.Day}   {Planner.Clock(Math.Floor(A.Minute))}"; shownMoney += (A.Money - shownMoney) * (1 - MathF.Exp(-(float)delta * 9)); if (MathF.Abs(A.Money - shownMoney) < 1) shownMoney = A.Money; money.Text = Ui.Money(MathF.Round(shownMoney)); money.LabelSettings.FontColor = A.Money < 0 ? Ui.Bad : Ui.Good; good.Text = $"Goodwill {A.Goodwill:F0}";
-        pause.SetPressedNoSignal(g.Paused); foreach (var (b, s) in speeds) { b.Disabled = !g.CanUse(s); b.SetPressedNoSignal(!g.Paused && g.Speed == s.speed); }
+        pause.SetPressedNoSignal(g.Paused); foreach (var (b, s) in speeds) { b.Disabled = !g.CanUse(s); b.SetPressedNoSignal(!g.Paused && g.Speed == s.speed); b.Modulate = g.Resume == s.speed ? Ui.Gold : Colors.White; }
         foreach (var (b, n) in categories) { b.SetPressedNoSignal(category == n); if (n == "Private jets") b.Visible = A.Stage >= 2; } doors[FieldWindow.Guests].Visible = A.Stage >= 2; foreach (var (b, t, k) in tools) b.SetPressedNoSignal(g.Tool == t && (t != FieldTool.Thing || g.Kind == k));
         // News turns up as a message for a moment, and stays on the left.
         if (A.News.Count > 0 && A.News[^1] != news) { news = A.News[^1]; g.Say(news.Text, news.Good < 0); }
@@ -303,9 +303,9 @@ public partial class FieldHud : CanvasLayer
         Head("Help");
         foreach (var (a, b) in new[]
         {
-            ("Camera", "Move: WASD or right drag. Zoom: wheel. Turn: Q, E or middle drag"), ("Speed", "Pause: Space. Speed: 1 to 6. The fastest two only work while nothing is happening"),
+            ("Camera", "Move: WASD or right drag. Zoom: wheel. Turn: Q, E or middle drag"), ("Speed", "Pause: Space. Speed: 1 to 5. 100× only works while nothing is happening. The clock drops to 1× when someone needs you (see Menu)"),
             ("Building", "Menu: B. Rotate: R. Move: M. Remove: X. Undo: Ctrl+Z. Put a tool away: right click. Drag to build a row. Shift + drag draws a straight road or taxiway"), ("Colors", "Green: fits. Yellow: no taxiway or road access yet. Red: doesn't fit. Blue: waiting for builders"),
-            ("Runway", "Click it to pave, light or close it. Planes land and take off from left to right"), ("Schedule", "Drag a flight or request to another time, then ask the pilot. Shift + drag moves both times. The further you move it, the lower the chance"),
+            ("Runway", "Click it to pave, light or close it. Planes land and take off from left to right"), ("Schedule", "Drag a flight or request to another time, then ask the pilot. Shift + drag moves both times. Drag a parking bar up or down to switch spots. The further you move it, the lower the chance"),
             ("Requests", "Gold text shows what matters most to the pilot. Change the other times first"), ("Weather", "Wind grounds small planes. Fog stops landings without a landing beam. Rain spaces landings out. Moving flights out of bad weather is free"),
             ("Goodwill", "Rises with flights on time. Drops with ignored requests, long waits on the ground, circling for a free spot and cancelled flights"), ("Night", "No flights after dusk without runway lights"),
         }) window.AddChild(Row(Wide(a, 15, Ui.Gold, 130), Wide(b, 15, Ui.White, Wd - 140)));
@@ -314,7 +314,7 @@ public partial class FieldHud : CanvasLayer
 
     void Menu()
     {
-        Head(A.FullName); var slow = new CheckBox { Text = "Slow to 1× on new requests", ButtonPressed = g.SlowForRequests, FocusMode = Control.FocusModeEnum.None }; slow.Toggled += on => g.SlowForRequests = on; window.AddChild(slow); window.AddChild(Volumes.Sliders());
+        Head(A.FullName); var slow = new CheckBox { Text = "Slow to 1× when someone needs you", ButtonPressed = g.SlowForRequests, FocusMode = Control.FocusModeEnum.None }; slow.Toggled += on => { g.SlowForRequests = Volumes.SlowForRequests = on; Volumes.Save(); }; window.AddChild(slow); window.AddChild(Volumes.Sliders());
         window.AddChild(Ui.Button("Save", () => { g.Save(); Close(); g.Say("Saved."); })); window.AddChild(Ui.Button("Save and exit", () => { g.Save(); g.Main.ShowMenu(); }));
     }
 

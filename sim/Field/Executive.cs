@@ -58,6 +58,9 @@ public sealed partial class Aerodrome
 
     [JsonIgnore] public IEnumerable<Trip> Impatient => Trips.Where(t => t.State == TripState.Booked && t.DecideBy > Now && t.Next is { Started: false });
 
+    /// <summary>Goes up when a jet wants to leave and can't, so the clock can slow down for it. Not saved.</summary>
+    [JsonIgnore] public int JetTrouble { get; private set; }
+
     public void BeginExecutive()
     {
         if (Stage >= 2) return;
@@ -178,6 +181,11 @@ public sealed partial class Aerodrome
     void StepJets()
     {
         if (Stage < 2) return; if (Ticks % 300 == 0) NewsTravels();
+        foreach (var t in Trips) if (t.DecideBy > 0 && Now >= t.DecideBy)
+        {   // nobody chose in time, so it waits
+            bool now = Now < t.DecideBy + 5; t.DecideBy = 0; if (!now || t.State != TripState.Booked || t.Next is not { Started: false } m) continue;
+            Tell($"{t.Name} leaves at {Planner.Clock(m.At % 1440)} instead of {Planner.Clock(t.Wanted % 1440)}: {(InFrontOf(t) is [var o, ..] ? $"{o.trip.Name} has the runway" : "the runway was taken")}, and you didn't choose who waits.", -1, Ground.Find(t.Spot)?.Center);
+        }
         for (int i = JetCalls.Count - 1; i >= 0; i--) if (JetCalls[i].At <= Now) { var c = JetCalls[i]; JetCalls.RemoveAt(i); AskForJet(c); }
         foreach (var t in Trips.Where(t => t.State == TripState.Booked && t.Jet && t.Moves[0].Done && Now >= t.CallAt && t.Next is { Guess: true }).ToList())
             if (Crafts.Exists(c => c.Id == t.Craft && c.State == CraftState.Parked) && Now > t.Moves[0].At + 40) CallForPlane(t, t.Next!);
@@ -191,12 +199,12 @@ public sealed partial class Aerodrome
         if (day > Dusk || day < Dawn)
         {   // nobody can leave in the dark
             t.Dark = day > Dusk; m.At = Math.Floor(want / 1440 + (day > Dusk ? 1 : 0)) * 1440 + Dawn + 45; while (Clash(t, m, m.At) is not null && m.At % 1440 < Dusk) m.At += FieldTuning.SlotStep;
-            t.Wanted = m.At; Earn(MoneyKind.VisitorParking, NightFee(t)); Tell($"{t.Name} wanted to leave at {Planner.Clock(day)}, but it's too dark here. They stay the night{(t.Dark ? " and aren't happy about it" : "")}.", -1, at); StaysOn(t, m.At); return;
+            t.Wanted = m.At; Earn(MoneyKind.VisitorParking, NightFee(t)); Tell($"{t.Name} can't leave at {Planner.Clock(day)}: {(Ground.Strips.Exists(s => s.Lit) ? "the airport is closed for the night" : "there are no runway lights")}. They stay the night{(t.Dark ? " and aren't happy about it" : "")}.", -1, at); JetTrouble++; StaysOn(t, m.At); return;
         }
         if (Stops(t.Type, false, want) is { } sky) { m.At = want; WaitOut(t, m, sky); return; }      // nobody's fault, so they don't hold it against you
         m.At = FirstFree(t, m, want, 240) ?? want; StaysOn(t, m.At);
         if (m.At <= want) return;      // nothing to decide, and the schedule shows it
-        t.DecideBy = Math.Min(Now + ExecutiveTuning.DecideWithin, want - 15);
+        JetTrouble++; t.DecideBy = Math.Min(Now + ExecutiveTuning.DecideWithin, want - 15);
         Tell($"{t.Name} wants to leave at {Planner.Clock(day)}, but the runway is taken. They'll wait until {Planner.Clock(m.At % 1440)} unless you let them go first.", -1, at);
     }
 

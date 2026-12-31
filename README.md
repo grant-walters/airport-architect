@@ -69,7 +69,7 @@ Open `game/project.godot` in Godot and press F5. The game targets Windows and Li
 | WASD or right-drag | Move the camera |
 | Mouse wheel | Zoom, down to eye level |
 | Middle-drag, Q, E | Turn and tilt |
-| Space, 1 to 6 | Pause, then 1×, 2×, 4×, 10×, and 30× and 100× in quiet hours |
+| Space, 1 to 5 | Pause, then 1×, 3×, 10×, 20×, and 100× in quiet hours |
 | B | Go through the build menu |
 | Right click | Put a tool away |
 | M | Move something you have built |

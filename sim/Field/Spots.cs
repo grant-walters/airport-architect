@@ -14,6 +14,28 @@ public sealed partial class Aerodrome
     Work? Unfinished(Trip t, double from, double to) => Jobs.Find(j => j.Kind == JobKind.Build && Suits(j.Thing!, t.Type) && WillReach(j.Thing!) && !Trips.Exists(o => o != t && o.Spot == j.Thing!.Id && Needs(o, from, to, false)));
     /// <summary>When a job could be finished at the earliest, with today's builders and what is ahead of it in line.</summary>
     public double ReadyAt(Work j) => Round(DoneAt(Jobs.TakeWhile(o => o != j).Where(o => o.Why.Length == 0).Sum(o => o.HoursLeft) + j.HoursLeft, j.Crew, Closure.Open, Now));
+    /// <summary>Whether the player can still pick another parking spot for this flight.</summary>
+    public static bool CanSwitch(Trip t) => t.Visitor && t.State == TripState.Booked && t.Moves.Count > 1 && t.Moves[0] is { Done: false, Started: false };
+    /// <summary>Why this visitor can't park here, or null. Close to another visit is fine, but not at the same time.</summary>
+    public string? CantPark(Trip t, Thing s)
+    {
+        string first = t.Name.Split(' ')[0]; if (!t.Visitor || t.State != TripState.Booked || t.Moves.Count < 2) return "Only booked visitors can switch.";
+        if (!CanSwitch(t)) return t.Moves[0].Done ? $"{first} is already parked." : $"{first} is already landing.";
+        if (s.Kind is ThingKind.Hangar or ThingKind.JetHangar) return "Hangars are only for leases."; if (!Suits(s, t.Type)) return $"Doesn't fit a {t.Type.Type.Model}.";
+        if (Pilots.Find(p => p.Id == s.Pilot) is { } owner) return $"Leased to {owner.Name}."; if (Going(s)) return "It's being removed.";
+        bool built = Ground.Things.Contains(s); if (built && Ground.Lacks(s) is { } lacks) return lacks; if (!built && !WillReach(s)) return "It won't have taxiway access.";
+        double from = t.Moves[0].At, to = Math.Max(from + 1, GoneBy(t) - Unsure(t));
+        if (Trips.Find(o => o != t && o.Spot == s.Id && Needs(o, from, to, true)) is { } other) return $"{other.Name} is there {Planner.Clock(other.Moves[0].At % 1440)} to {Planner.Clock(other.Moves[^1].At % 1440)}.";
+        return from < Now + 60 && Stranded(s) ? "Someone is still parked there." : null;
+    }
+    /// <summary>Switches a booked visitor to another parking spot.</summary>
+    public string? Park(Trip t, Thing s) { if (t.Spot == s.Id) return null; if (CantPark(t, s) is { } no) return no; t.Spot = s.Id; Measure(t); return null; }
+    /// <summary>What can go wrong on the spot this visitor would have, or null.</summary>
+    public string? TightAt(Trip t, Thing s)
+    {
+        int had = t.Spot; t.Spot = s.Id; var said = Tight(t); t.Spot = had; return said;
+    }
+
     /// <summary>Gives everyone who was promised this spot another one, if there is one.</summary>
     void Rehome(int spot)
     {

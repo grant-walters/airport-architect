@@ -36,7 +36,7 @@ public static class Volumes
         if (ready) return; ready = true; AudioServer.AddBusEffect(0, new AudioEffectHardLimiter { CeilingDb = -1 });
         foreach (var c in Enum.GetValues<Channel>().Skip(1)) { AudioServer.AddBus(); int i = AudioServer.BusCount - 1; AudioServer.SetBusName(i, Bus(c)); AudioServer.SetBusSend(i, "Master"); if (c is Channel.Planes or Channel.Vehicles or Channel.Builders) AudioServer.AddBusEffect(i, haze); }
         if (FileAccess.FileExists(OldSwitch)) level[(int)Channel.Buttons] = 0;      // turned off in an earlier version
-        var f = new ConfigFile(); if (f.Load(Setting) == Error.Ok) { RequestPop = f.GetValue("sounds", "request_pop", true).AsBool(); foreach (var c in Enum.GetValues<Channel>()) { float v = f.GetValue("volume", c.ToString(), level[(int)c]).AsSingle(); if (v is >= 0 and <= 1) level[(int)c] = v; } }
+        var f = new ConfigFile(); if (f.Load(Setting) == Error.Ok) { RequestPop = f.GetValue("sounds", "request_pop", true).AsBool(); SlowForRequests = f.GetValue("clock", "slow_for_requests", true).AsBool(); foreach (var c in Enum.GetValues<Channel>()) { float v = f.GetValue("volume", c.ToString(), level[(int)c]).AsSingle(); if (v is >= 0 and <= 1) level[(int)c] = v; } }
         foreach (var c in Enum.GetValues<Channel>()) Apply(c);
     }
 
@@ -45,7 +45,9 @@ public static class Volumes
     static void Apply(Channel c) { int i = AudioServer.GetBusIndex(Bus(c)); float g = Gain(level[(int)c]); AudioServer.SetBusVolumeDb(i, Db(g)); AudioServer.SetBusMute(i, g <= 0); }
     /// <summary>Use <see cref="Sounds.RequestPop"/>, which also saves it.</summary>
     internal static bool RequestPop = true;
-    internal static void Save() { var f = new ConfigFile(); f.SetValue("sounds", "request_pop", RequestPop); foreach (var c in Enum.GetValues<Channel>()) f.SetValue("volume", c.ToString(), level[(int)c]); f.Save(Setting); }
+    /// <summary>Whether the clock drops to 1× when somebody needs an answer. Kept here because it is saved with the sound settings.</summary>
+    internal static bool SlowForRequests = true;
+    internal static void Save() { var f = new ConfigFile(); f.SetValue("sounds", "request_pop", RequestPop); f.SetValue("clock", "slow_for_requests", SlowForRequests); foreach (var c in Enum.GetValues<Channel>()) f.SetValue("volume", c.ToString(), level[(int)c]); f.Save(Setting); }
 
     /// <summary>One slider for each channel. Letting go of one plays a sample, so it can be judged while the game is paused.</summary>
     public static Control Sliders(params Channel[] only)

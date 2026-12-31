@@ -27,6 +27,10 @@ public partial class FieldHud
         foreach (var gone in drafts.Keys.Where(x => x.State == TripState.Over || x.Next is not { Started: false } || !A.Trips.Contains(x)).ToList()) drafts.Remove(gone);
         bool fresh = t != Picked; Picked = t; detailKey = ""; if (t is null) return; TryFirst = t.Moves[0].At; TrySecond = t.Moves[^1].At; if (fresh && drafts.TryGetValue(t, out var d)) (TryFirst, TrySecond) = (t.Moves[0].Done ? TryFirst : d.first, d.second);
     }
+    /// <summary>Another parking spot for a booked visitor, dropped there by hand.</summary>
+    internal void Switch(Trip t, Thing to) { var no = A.Park(t, to); said2 = no ?? $"{t.Name} moved to {A.PlaceName(to)}."; if (no is not null) g.Say(no); Sounds.Play(no is null ? Sound.Place : Sound.Refuse); detailKey = flightsKey = ""; Refresh(); }
+    internal void ShowTomorrow() { tomorrow = true; windowKey = ""; Refresh(); }
+    internal Vector2 OnPlace(Thing p, double at) => chart!.GetGlobalTransform() * chart.PlaceAt(p, at) * GetViewport().GetScreenTransform().Scale;
     /// <summary>Opens the schedule on the day of this request, ready to try other times.</summary>
     void PickTimeFor(Trip t) { Open(FieldWindow.Schedule); tomorrow = (int)(t.Moves[0].At / 1440) > (int)(A.Now / 1440); PickFlight(t); windowKey = ""; Refresh(); }
 
@@ -123,7 +127,7 @@ public partial class FieldHud
         else if (asks && A.CantApprove(t) is { } no) Add(no, Ui.Bad);
         else Add(asks ? $"Request  ·  {(t.Visitor ? "stay" : "flight")} {Aerodrome.Span(TrySecond - TryFirst)}" : t.Next is { Started: true } ? "Under way" : $"Booked, {A.Whereabouts(t, t.Next ?? t.Moves[^1])}", Ui.Soft);
         if (clash is not null) Add(clash, Ui.Bad); v.AddChild(line); if (Tight(t) is { } tight) v.AddChild(Ui.Text(tight, 15, Ui.Gold));
-        v.AddChild(Ui.Text((said2.Length > 0 && !Moved ? said2 : $"{PlaneName(t.Plane)}, {(t.Visitor ? "visitor" : "local")}{(A.Cares(t) is { Length: > 0 } cares ? $"  ·  {cares}" : "")}{wanted}{(asks && t.Noes > 0 ? "  ·  One more no and they leave" : "")}{(t.Moves.Count > 1 && !t.Moves[0].Done ? "  ·  Shift + drag moves both times" : "")}"), 13, Ui.Soft)); said2 = "";
+        v.AddChild(Ui.Text((said2.Length > 0 && !Moved ? said2 : $"{PlaneName(t.Plane)}, {(t.Visitor ? "visitor" : "local")}{(A.Cares(t) is { Length: > 0 } cares ? $"  ·  {cares}" : "")}{wanted}{(asks && t.Noes > 0 ? "  ·  One more no and they leave" : "")}{(t.Moves.Count > 1 && !t.Moves[0].Done ? "  ·  Shift + drag moves both times" : "")}{(Aerodrome.CanSwitch(t) ? "  ·  Drag the parking bar up or down to switch spots" : "")}"), 13, Ui.Soft)); said2 = "";
         detail.AddChild(Card(v));
     }
     string said2 = "";
@@ -155,6 +159,8 @@ public partial class FieldChart : Control
 {
     readonly Aerodrome a; readonly FieldHud h; const float Left = 112, RowH = 22, Tall = 30, Top = 22;
     readonly List<(Rect2 r, Trip? t, int half, Func<string> text)> hits = []; (int half, double grab)? drag; bool pressed;
+    /// <summary>A parked visit held by its bar. Sideways moves its times, up or down moves it to another spot.</summary>
+    (Trip t, Vector2 from, bool lifted)? held; Vector2 mouse; float firstPlace;
     public FieldChart() : this(null!, null!) { }
     public FieldChart(FieldHud h, Aerodrome a) { this.h = h; this.a = a; }
     double From => h.FullDay ? 0 : Math.Min(6 * 60, a.Dawn - 30); double To => h.FullDay ? 1440 : Math.Max(20 * 60, a.Dusk + 30);
@@ -172,22 +178,44 @@ public partial class FieldChart : Control
     }
     internal Vector2 Spot(Trip t, double at) => new(X(at), Top + RowH + Tall / 2 + (t.State == TripState.Asking ? Tall * (a.Ground.Strips.Count + (a.Ground.Strips.Count > 1 ? 1 : 0)) : 0));
     /// <summary>What to say about the place under the mouse.</summary>
-    public string Under(Vector2 p) => drag is not null ? "" : Hit(p)?.text() ?? "";
+    public string Under(Vector2 p) => drag is not null || held is { lifted: true } ? "" : Hit(p)?.text() ?? "";
 
     public override void _GuiInput(InputEvent e)
     {
         if (e is InputEventMouseButton { ButtonIndex: MouseButton.Left } b)
         {
-            if (!b.Pressed) { drag = null; pressed = false; return; }
+            if (!b.Pressed)
+            {
+                if (held is { lifted: true } up && Row(b.Position.Y) is { } to && to.Id != up.t.Spot) h.Switch(up.t, to);
+                held = null; drag = null; pressed = false; QueueRedraw(); return;
+            }
             pressed = true; var hit = Hit(b.Position); if (hit?.t is not { State: not TripState.Over } t) return;
             if (h.Picked != t) h.PickFlight(t); int half = hit.Value.half < 0 ? 0 : hit.Value.half; bool both = hit.Value.half < 0; if (both && t.Moves[0].Done) { half = 1; both = false; }
-            if (FieldHud.CanMove(t, half)) drag = (both ? 2 : half, At(b.Position.X) - (half == 0 ? h.TryFirst : h.TrySecond)); h.Refresh(); AcceptEvent();
+            if (FieldHud.CanMove(t, half)) drag = (both ? 2 : half, At(b.Position.X) - (half == 0 ? h.TryFirst : h.TrySecond));
+            held = hit.Value.half < 0 && Aerodrome.CanSwitch(t) ? (t, b.Position, false) : null; mouse = b.Position; h.Refresh(); AcceptEvent();
         }
         if (e is InputEventMouseMotion m)
         {
+            mouse = m.Position;
+            if (held is { } g && pressed)
+            {
+                if (g.lifted) { QueueRedraw(); AcceptEvent(); return; }
+                var way = m.Position - g.from; if (way.Length() < 6) { AcceptEvent(); return; }
+                if (MathF.Abs(way.Y) > MathF.Abs(way.X)) { held = (g.t, g.from, true); drag = null; MouseDefaultCursorShape = CursorShape.Drag; QueueRedraw(); AcceptEvent(); return; }
+                held = null;
+            }
             if (drag is { } d && pressed) { h.TryTime(d.half == 1 ? 1 : 0, At(m.Position.X) - d.grab, d.half == 2 || m.ShiftPressed); AcceptEvent(); return; }
             var hit = Hit(m.Position); h.Pointed = hit?.t; MouseDefaultCursorShape = hit is { t: { State: not TripState.Over } t } && FieldHud.CanMove(t, Math.Max(0, hit.Value.half)) ? CursorShape.Hsize : CursorShape.Arrow;
         }
+    }
+    /// <summary>The parking place whose row this is.</summary>
+    Thing? Row(float y) => y < firstPlace ? null : Places().ElementAtOrDefault((int)((y - firstPlace) / RowH));
+    /// <summary>For the control check: the middle of a parking place's row, on screen, at this time.</summary>
+    internal Vector2 PlaceAt(Thing p, double at) => new(X(at), firstPlace + RowH * (Places().ToList().IndexOf(p) + 0.5f));
+    public override void _Process(double delta)
+    {   // near the edge of the window the list scrolls along
+        if (held is not { lifted: true } || GetParent() is not ScrollContainer s) return; float y = s.GetLocalMousePosition().Y, by = y < 24 ? -1 : y > s.Size.Y - 24 ? 1 : 0;
+        if (by != 0) { s.ScrollVertical += (int)MathF.Round(by * MathF.Max(1, (float)delta * 260)); mouse = GetLocalMousePosition(); QueueRedraw(); }
     }
     public override void _Notification(int what) { if (what == NotificationMouseExit && h is not null) h.Pointed = null; }
 
@@ -248,6 +276,7 @@ public partial class FieldChart : Control
         if (several) { Name("Flights", Tall); Lane(false); Overlaps(); y += Tall; }
         foreach (var s in a.Ground.Strips) { Name(s.Name, Tall); Shut(s); if (!several) { Lane(false); Overlaps(); } y += Tall; }
         Name("Requests", Tall); Lane(true); y += Tall + TagRow;
+        firstPlace = y;
         foreach (var p in Places())
         {
             Name(a.PlaceName(p).Replace("Small h", "H"), RowH); string place = a.PlaceName(p);
@@ -264,6 +293,15 @@ public partial class FieldChart : Control
                 Plain(f, e, new Color("b79be0") with { A = t.State == TripState.Over ? 0.35f : 1 }, t.Name, () => ""); var r = hits[^1].r; hits[^1] = (r, t, -1, () => $"{t.Name} parks at {place}\n{h.Moments(f, e)}"); if (lit) DrawRect(r.Grow(1), Colors.White, false, 2);
             }
             y += RowH;
+        }
+        if (held is { lifted: true } up)
+        {   // the visit in hand, on the row it would go to
+            var t = up.t; double f = t.Moves[0].At, e = t.Moves[^1].At; if (Row(mouse.Y) is { } to)
+            {
+                bool same = to.Id == t.Spot; var no = same ? null : a.CantPark(t, to); var warn = same || no is not null ? null : a.TightAt(t, to); var c = no is not null ? Ui.Bad : warn is not null ? Ui.Gold : Ui.Accent;
+                var r = new Rect2(X(f), firstPlace + RowH * Places().ToList().IndexOf(to) + 2, MathF.Max(6, X(e) - X(f)), RowH - 4); DrawRect(r, c with { A = 0.45f }); DrawRect(r.Grow(1), c, false, 2); DrawString(font, new(r.Position.X + 5, r.Position.Y + 14), t.Name, HorizontalAlignment.Left, r.Size.X - 7, 12, Ui.White);
+                string said = no ?? (warn is not null ? $"{a.PlaceName(to)}: tight" : a.PlaceName(to)); float half = Ui.Strong.GetStringSize(said, fontSize: 13).X / 2 + 14; Ui.Pill(this, new(Math.Clamp(mouse.X, Left + half, Size.X - half - 4), r.Position.Y > firstPlace + RowH * 1.5f ? r.Position.Y - 15 : r.End.Y + 15), said, c, 13);
+            }
         }
         if (a.Now >= day + From && a.Now < day + To) { float x = X(a.Now); DrawLine(new(x, 18), new(x, Size.Y - 6), Ui.Gold, 2); }
         var put = new List<Vector2>();
