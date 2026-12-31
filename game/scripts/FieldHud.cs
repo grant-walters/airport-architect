@@ -433,7 +433,7 @@ public partial class FieldChart : Control
         DrawRect(new(Left, y, w, Size.Y - y - 6), Ui.Well); foreach (var (f, t) in new[] { (From, (float)FieldTuning.Dawn), (FieldTuning.Dusk, To) }) DrawRect(new(X(day + f), y, X(day + t) - X(day + f), Size.Y - y - 6), new(0.16f, 0.2f, 0.36f, 0.6f));
         for (int h = 6; h <= 20; h += 2) { DrawLine(new(X(day + h * 60), y), new(X(day + h * 60), Size.Y - 6), new(1, 1, 1, 0.08f)); DrawString(font, new(X(day + h * 60) - 8, 15), $"{h}", HorizontalAlignment.Left, -1, 13, Ui.Soft); }
         void Name(string s) => DrawString(font, new(0, y + 17), s, HorizontalAlignment.Left, Left - 6, 13, Ui.Soft);
-        void Bar(double f, double t, Color c, string s) { float x0 = X(f), x1 = MathF.Max(x0 + 3, X(t)); if (t <= day + From || f >= day + To) return; DrawRect(new(x0, y + 3, x1 - x0, RowH - 6), c); if (x1 - x0 > 30) DrawString(font, new(x0 + 4, y + 17), s, HorizontalAlignment.Left, x1 - x0 - 6, 12, Ui.Well); }
+        void Bar(double f, double t, Color c, string s) { float x0 = X(f), x1 = MathF.Max(x0 + 3, X(t)); if (t <= day + From || f >= day + To) return; DrawRect(new(x0, y + 3, x1 - x0, RowH - 6), c); if (x1 - x0 > 30) DrawString(font, new(x0 + 4, y + 17), s, HorizontalAlignment.Left, x1 - x0 - 6, 12, Ui.Ink); }
         var booked = a.Trips.Where(t => t.State == TripState.Booked).ToList();
         // Planes pick a free runway when the time comes, so with several runways the flights get a row of their own.
         bool several = a.Ground.Strips.Count > 1; void Flights() { foreach (var t in booked) foreach (var m in t.Moves) if (!m.Done) Bar(m.At, m.At + m.Takes, m.Landing ? new("7fb8ee") : new("eec07a"), ""); }
