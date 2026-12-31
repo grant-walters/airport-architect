@@ -24,7 +24,10 @@ public static class FieldTuning
     public const float QueueFrom = 25;               // seconds of taxiing from which a plane sets off although another still waits at the same runway entry
 
     // Requests
-    public const float AnswerMinutes = 30, AnswerMinutesAhead = 180;
+    /// <summary>Minutes a pilot waits for an answer: this share of the time until the flight, within these limits. The further out, the longer. Guesses.</summary>
+    public const float AnswerShare = 0.75f, AnswerLeast = 30, AnswerMost = 240;
+    /// <summary>Minutes before a flight later the same day at which its pilot asks. A guess.</summary>
+    public const float AskLeast = 75, AskMost = 240;
     public const float VisitorsPerDay = 9f;         // at a goodwill of 50, on a weekday
     public const float WeekendFactor = 1.4f;
     public const int SlotStep = 5, OfferWithin = 150;
@@ -33,6 +36,11 @@ public static class FieldTuning
     /// Moving someone. A pilot's slack is their patience plus 15 minutes. Up to MoveSure of it they always say yes, from MoveNever on they never do, and in between it gets less likely in a straight line.
     /// </summary>
     public const double MoveSure = 0.4, MoveNever = 2.4;
+    /// <summary>
+    /// Some pilots mind one thing more than the rest: the first time, the last time, or how long they get. What they mind counts as this much further, and the rest as less.
+    /// CareShare is how many mind each of the three. Guesses.
+    /// </summary>
+    public const double CareShare = 0.17, CareMore = 2.5, CareLess = 0.5;
     public const int MostNoes = 2, MoveNotice = 20, ShortestStay = 30;
     /// <summary>Minutes people who are ready to go will wait when their flight is moved. For longer they go home first. A guess.</summary>
     public const float WaitAboard = 100;

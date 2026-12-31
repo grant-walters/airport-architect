@@ -4,6 +4,8 @@ using System.Text.Json.Serialization;
 namespace AirportSim;
 
 public enum TripState { Asking, Booked, Over }
+/// <summary>What matters most to a pilot when their times are moved.</summary>
+public enum Care { Nothing, First, Last, Length }
 
 /// <summary>One landing or takeoff that someone wants or has been promised.</summary>
 public sealed partial class Slot
@@ -34,7 +36,7 @@ public sealed partial class Trip
     public int Spot;
     /// <summary>How many days in a row they'd like the same times.</summary>
     public int Days = 1;
-    public bool WantsFuel, MovingIn;
+    public bool WantsFuel, MovingIn; public Care Care;
     /// <summary>A visitor's party has been sent on its way after landing.</summary>
     public bool Met;
     /// <summary>Asked for more than a few hours ahead.</summary>
@@ -105,7 +107,7 @@ public sealed partial class Aerodrome
     /// <summary>When someone asks for a flight later that day: one to three hours before. Early flights are asked for all through the morning, not all at six.</summary>
     double AskAt(double midnight, double fly)
     {
-        double open = midnight + 6 * 60 + 5, ask = fly - Between(55, 180);
+        double open = midnight + 6 * 60 + 5, ask = fly - Between(FieldTuning.AskLeast, FieldTuning.AskMost);
         return ask >= open ? ask : open + Dice() * Math.Max(5, Math.Min(150, fly - 50 - open));
     }
 
@@ -128,7 +130,7 @@ public sealed partial class Aerodrome
         if (Ticks % 50 == 0) BreakSilence();
         foreach (var t in Asking.ToList())
         {
-            if (Clerk && (t.Jet ? AutoJets : t.Visitor ? AutoVisitors : AutoLocals) && Now > t.Asked + 1 && Clashes(t).Count == 0) { Approve(t); continue; }
+            if (Clerk && (t.Jet ? AutoJets : t.Visitor ? AutoVisitors : AutoLocals) && Clashes(t).Count == 0) { Approve(t); continue; }
             if (Now < t.Deadline) continue;
             End(t); Today.Ignored++; Please(t, FieldTuning.Ignored);
             Tell($"{t.Name} never got an answer and gave up.", -1);
@@ -146,6 +148,9 @@ public sealed partial class Aerodrome
         if (home.Count > 0 && (!visit || Dice() < 0.5)) Ask(home[Dice(home.Count)], first, stay); else if (visit) Ask(null, first, stay); else LastAsked = Now - FieldTuning.QuietAtMost + 15;
     }
 
+    /// <summary>How long someone waits for an answer to a flight this many minutes away.</summary>
+    static double AnswerTime(double until, double least) => Math.Clamp(until * FieldTuning.AnswerShare, least, FieldTuning.AnswerMost);
+
     void Ask(Pilot? p, double first, int stay)
     {
         LastAsked = Now;
@@ -161,7 +166,7 @@ public sealed partial class Aerodrome
         }
         else { t.Pilot = p.Id; t.Name = p.Name; t.Plane = p.Plane; t.Paint = p.Paint; t.Flex = p.Flex; t.Spot = p.Home; t.WantsFuel = Dice() < p.FuelShare; t.People = 1 + Dice(p.Friends + 1); if (Dice() < 0.1) t.Days = 2 + Dice(FieldTuning.MaxSeveralDays - 1); }
         t.Limit = FieldTuning.MoveSure + Dice() * (FieldTuning.MoveNever - FieldTuning.MoveSure); t.Ahead = first - Now > 5 * 60;
-        t.Deadline = Now + (t.Ahead ? FieldTuning.AnswerMinutesAhead : FieldTuning.AnswerMinutes);
+        t.Deadline = Now + AnswerTime(first - Now, FieldTuning.AnswerLeast); double cares = Dice(); if (t.Days == 1 && cares < 3 * FieldTuning.CareShare) t.Care = (Care)(1 + (int)(cares / FieldTuning.CareShare));
         t.Moves.Add(new Slot { Landing = p is null, At = first }); t.Moves.Add(new Slot { Landing = p is not null, At = second });
         Measure(t); Trips.Add(t); Today.Requests++;
     }
@@ -214,12 +219,14 @@ public sealed partial class Aerodrome
     /// <summary>A free tie-down for a visitor between two times, or null.</summary>
     Thing? FreeSpot(Trip t, double from, double to, int not = 0) => FreeSpots(t, from, to, false, not).MinBy(s => s.Kind);
     /// <summary>The same, but if there is no safe one, one that is only free if everyone is on time.</summary>
-    Thing? AnySpot(Trip t, double from, double to) => FreeSpot(t, from, to) ?? RiskySpot(t, from, to);
+    Thing? AnySpot(Trip t, double from, double to) => FreeSpot(t, from, to) ?? RiskySpot(t, from, to) ?? Unfinished(t, from, to)?.Thing;
 
     /// <summary>What can go wrong with parking at these times if somebody is late, or null if there is time to spare. It is allowed: the later plane waits in the air.</summary>
     public string? Tight(Trip t, double first, double second)
     {
         if (!t.Visitor || t.Next is not { } next || next.Started) return null; double to = second + Unsure(t); bool here = t.Moves[0].Done;
+        if (!here && FreeSpot(t, first, to) is null && RiskySpot(t, first, to) is null && Unfinished(t, first, to) is { } job)
+            return $"The {ParkingFor(t.Type)} is still being built, ready {When(ReadyAt(job))} at the earliest. If it isn't, {t.Name} circles and you lose goodwill.";
         var spot = here ? Ground.Find(t.Spot) : FreeSpot(t, first, to) is null ? RiskySpot(t, first, to) : null; if (spot is null) return null;
         string kind = ParkingFor(t.Type);
         if (!here && Trips.Where(o => o != t && o.Spot == spot.Id && Needs(o, first, to, false) && About(o) <= first).MaxBy(GoneBy) is { } before)
@@ -274,7 +281,7 @@ public sealed partial class Aerodrome
         Book(t); int fits = 1;
         for (int d = 1; d < t.Days; d++)
         {   // the same again on the days after
-            var again = new Trip { Id = NextId++, Pilot = t.Pilot, Name = t.Name, Plane = t.Plane, Paint = t.Paint, Flex = t.Flex, Limit = t.Limit, AgreedTo = t.AgreedTo, Refused = t.Refused, People = t.People, Spot = t.Spot, WantsFuel = Dice() < 0.5, State = TripState.Asking, Asked = Now, Ahead = true };
+            var again = new Trip { Id = NextId++, Pilot = t.Pilot, Name = t.Name, Plane = t.Plane, Paint = t.Paint, Flex = t.Flex, Limit = t.Limit, AgreedTo = t.AgreedTo, Refused = t.Refused, People = t.People, Spot = t.Spot, Care = t.Care, WantsFuel = Dice() < 0.5, State = TripState.Asking, Asked = Now, Ahead = true };
             foreach (var m in t.Moves) again.Moves.Add(new Slot { Landing = m.Landing, At = m.At + d * 1440, Wanted = m.Asked + d * 1440, Lead = m.Lead, Takes = m.Takes });
             if (Clashes(again).Count > 0) continue;
             Trips.Add(again); Book(again); fits++;
@@ -319,7 +326,12 @@ public sealed partial class Aerodrome
     double Shift(Trip t, double first, double second) 
     {
         var (later, earlier) = Excuse(t); double Far(double by) => by > 0 ? Math.Max(0, by - later) : Math.Max(0, -by - earlier);
-        return Math.Max(t.Moves[0].Done ? 0 : Far(first - t.Moves[0].Asked), Far(second - t.Moves[^1].Asked)) / t.Slack;
+        double a = t.Moves[0].Done ? 0 : Far(first - t.Moves[0].Asked), b = Far(second - t.Moves[^1].Asked), less = FieldTuning.CareLess, more = FieldTuning.CareMore, lost = (t.Moves[^1].Asked - t.Moves[0].Asked) - (second - first);
+        return (t.Moves[0].Done || t.Moves.Count < 2 || (later, earlier) != (0, 0) ? Math.Max(a, b) : t.Care switch
+        {
+            Care.First => Math.Max(a * more, b * less), Care.Last => Math.Max(a * less, b * (second > t.Moves[^1].Asked ? more : less)),
+            Care.Length => Math.Max(Math.Max(a, b) * less, lost * more), _ => Math.Max(a, b),
+        }) / t.Slack;
     }
 
     /// <summary>How likely they are to say yes, from 0 to 1. A few minutes is always fine, and further is less and less likely. What they answered before counts.</summary>

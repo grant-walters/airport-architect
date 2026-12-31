@@ -145,7 +145,7 @@ public sealed partial class Aerodrome
         if (owner is null) { if (day > Dusk - 45) second += Dusk - 45 - day; if (day < Dawn + 60) second += Dawn + 60 - day; if (second < first + 60) return; }
         var type = FieldPlane.Get(c.Plane);
         var t = new Trip { Id = NextId++, Asked = Now, State = TripState.Asking, Plane = c.Plane, Name = owner?.Name ?? NewName(), Pilot = c.Pilot, Paint = owner?.Paint ?? Dice(300), Flex = owner is null ? 15 + Dice(4) * 10 : 15, Spot = owner?.Home ?? 0, WantsFuel = Dice() < 0.85, People = 1 + Dice(type.Size == 2 ? 10 : type.Jet ? 6 : 5) };
-        t.Ahead = first - Now > 5 * 60; t.Deadline = Now + (t.Ahead ? FieldTuning.AnswerMinutesAhead : ExecutiveTuning.AnswerMinutes);
+        t.Ahead = first - Now > 5 * 60; t.Deadline = Now + AnswerTime(first - Now, ExecutiveTuning.AnswerMinutes);
         t.Moves.Add(new Slot { Landing = owner is null, At = first }); t.Moves.Add(new Slot { Landing = owner is not null, At = second, Guess = owner is null });
         if (owner is null) t.CallAt = second + Between(-ExecutiveTuning.EarlierBy, ExecutiveTuning.LaterBy) - ExecutiveTuning.NoticeLeast; else t.Wanted = first;
         Measure(t); Trips.Add(t); Today.Requests++; LastAsked = Now;
@@ -166,7 +166,7 @@ public sealed partial class Aerodrome
         double last = about + ExecutiveTuning.LaterBy + 5 * ExecutiveTuning.NoticeSteps, first = about - ExecutiveTuning.EarlierBy; if (o.Moves[0].Done) first = Math.Max(first, Now + ExecutiveTuning.NoticeLeast);
         return first >= last ? at < last ? 1 : 0 : Math.Clamp((last - at) / (last - first), 0, 1);
     }
-    static string Odds(double chance) => $"There's about a {Math.Clamp((int)Math.Round(chance * 10), 1, 9)} in 10 chance";
+    static string Odds(double chance) => $"The chance is about {Math.Clamp((int)Math.Round(chance * 10), 1, 9)} in 10";
     /// <summary>The latest moment a visitor may still be on its parking place.</summary>
     static double GoneBy(Trip o) => o.Moves.Count < 2 ? o.Moves[0].At : o.Moves[1].At + Unsure(o);
     static double Unsure(Trip o) => o.Moves[^1].Guess ? ExecutiveTuning.LaterBy + 10 : 0;
