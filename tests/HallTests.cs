@@ -167,4 +167,11 @@ public class HallTests
         var b = Aerodrome.Load(a.Save()); Assert.True(b.TerminalOpen, b.Report?.Closed); Assert.Equal(1, b.BuiltComfort); b.SetOpen(b.Terminal!.Hall!.Fittings.Find(f => f.Kind == "stove")!, true); Assert.Equal(3, b.BuiltComfort);
         Assert.Empty(b.Jobs); Assert.Equal(had + 4500, b.Money); Assert.Null(b.Terminal.Rooms); Assert.Equal(b.Terminal.Hall!.Squares, Aerodrome.Load(b.Save()).Terminal!.Hall!.Squares);
     }
+
+    [Fact]
+    public void An_order_that_is_taken_up_again_keeps_its_place_and_its_price()
+    {
+        var a = Field(); a.Money = 50000; Assert.Null(a.OrderHall(HallDesigns.Ready(0).At(75, 23, 0).Hall!)); Assert.Null(a.OrderDesk()); var j = a.HallJob!; float had = a.Money;
+        a.Withdraw(j); Assert.True(a.Money > had); a.Resume(j, 0); Assert.Equal(had, a.Money); Assert.Same(j, a.Jobs[0]); a.Resume(j, 0); Assert.Equal(2, a.Jobs.Count);
+    }
 }

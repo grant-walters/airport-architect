@@ -270,7 +270,7 @@ public sealed partial class Aerodrome
     static readonly JsonSerializerOptions Json = new() { IncludeFields = true };
     sealed record Header(string Name, string Code, string Title, int Day, string Mode);
     sealed record File(int Version, Header Career, Aerodrome Field);
-    public const int SaveVersion = 3;
+    public const int SaveVersion = 4;
     public string Save() => JsonSerializer.Serialize(new File(SaveVersion, new(Name, Code, Title, Day, "Airfield"), this), Json);
     public static bool IsField(string json) { using var d = JsonDocument.Parse(json); return d.RootElement.TryGetProperty("Field", out _); }
     public static Aerodrome Load(string json)

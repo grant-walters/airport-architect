@@ -237,6 +237,8 @@ public sealed partial class Aerodrome
         foreach (var t in Trucks.Where(t => t.Job == j.Id)) { t.Job = 0; t.State = BuilderState.Idle; }
         GroundVersion++; if (j.Kind == JobKind.Build && j.Thing!.Parks) Rehome(j.Thing.Id);
     }
+    /// <summary>Takes a withdrawn job up again, as if it had never left its place in line. What was paid back is paid again.</summary>
+    public void Resume(Work j, int place) { if (Jobs.Contains(j)) return; Earn(MoneyKind.Returned, -MathF.Round(j.Cost * (1 - j.Progress))); Jobs.Insert(Math.Clamp(place, 0, Jobs.Count), j); GroundVersion++; }
     /// <summary>Puts a job at this place in line, counting from 0. Trucks take jobs from the top.</summary>
     public void PutAt(Work j, int place) { if (Jobs.Remove(j)) Jobs.Insert(Math.Clamp(place, 0, Jobs.Count), j); }
 

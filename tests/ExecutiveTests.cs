@@ -230,7 +230,7 @@ public class ExecutiveTests
     [Fact]
     public void Saves_from_before_the_largest_jet_was_renamed_still_load()
     {
-        var a = Ready(1, all); a.HappyJets["waltstream-w560"] = 2; a.CouldCome.Add("waltstream-w560"); string old = a.Save().Replace("waltstream", "waltstream"); Assert.Contains("waltstream-w560", old);
+        var a = Ready(1, all); a.HappyJets["waltstream-w560"] = 2; a.CouldCome.Add("waltstream-w560"); string old = a.Save().Replace("waltstream", "walterstream"); Assert.Contains("walterstream-w560", old);
         Assert.Equal(a.Save(), Aerodrome.Load(old).Save());
     }
 

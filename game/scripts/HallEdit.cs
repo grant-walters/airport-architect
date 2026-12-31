@@ -17,7 +17,7 @@ public partial class FieldScreen
     public Hall? Draft; public bool Designing => Draft is not null;
     /// <summary>What is in the hand: nothing (pick things up), "erase", or the name of a room or a piece of furniture.</summary>
     public string Piece = "";
-    readonly Stack<Hall> undone = new(), past = new(); Hall? basis; (Hall? basis, Hall? order, Hall draft)? kept; Hall? taken; (Hall? draft, string piece, Vector2I from, Vector2I to, Hall next, string? why) painted; Fitting? lifted; Hall? without; Vector2I? squareFrom; V2 squareAt; bool pulled; int pieceRot;
+    readonly Stack<Hall> undone = new(), past = new(); Hall? basis; (Hall? basis, Hall? order, Hall draft)? kept; Work? taken; int takenAt; (Hall? draft, string piece, Vector2I from, Vector2I to, Hall next, string? why) painted; Fitting? lifted; Hall? without; Vector2I? squareFrom; V2 squareAt; bool pulled; int pieceRot;
     public bool CanUndo => past.Count > 0; public bool CanRedo => undone.Count > 0; public bool Changed => Draft is { } d && Hall.Change(basis, d) is not (0, 0, 0);
     (Hall? hall, int ground, int jobs, HallReport? report) judged;
     /// <summary>What the plan would be good for.</summary>
@@ -32,7 +32,7 @@ public partial class FieldScreen
         if (A.HallJob is { } job)
         {   // the order goes back to the drawing board
             if (job.Started || A.Terminal is not null && job.Kind == JobKind.Build) { Say("Work is already ordered."); return; }
-            taken = job.Thing!.Hall!; open = kept is { } mine && mine.basis == A.Terminal?.Hall && mine.order == taken ? mine.draft : taken.Copy(); A.Withdraw(job);
+            taken = job; takenAt = A.Jobs.IndexOf(job); var order = job.Thing!.Hall!; open = kept is { } mine && mine.basis == A.Terminal?.Hall && mine.order == order ? mine.draft : order.Copy(); A.Withdraw(job);
         }
         else if (A.Terminal is { } home && A.Jobs.Exists(j => j.Thing?.Id == home.Id)) { Say("Work is already ordered."); return; }
         Pick(FieldTool.Select); Chosen = 0; hud.Close(); basis = A.Terminal?.Hall; if (open is null && kept is { } gone && gone.basis != basis) Say("The terminal has changed since, so your old plan is gone."); Draft = open ?? (kept is { } k && k.basis == basis ? k.draft : basis?.Copy() ?? new Hall()); kept = null; past.Clear(); undone.Clear(); lifted = null; squareFrom = null; Piece = Draft.Empty ? "lounge" : "";
@@ -44,7 +44,7 @@ public partial class FieldScreen
         if (Draft is not { } d) return; bool drawn = Changed;
         if (keep && taken is not null)
         {   // it was ordered already, so that order goes back in line
-            bool same = Hall.Change(taken, d) is (0, 0, 0); if (A.OrderHall(taken) is { } no) Say(no, true); else Say(same ? "Order unchanged." : "Changes not ordered. Your earlier order still stands."); if (!same) kept = (basis, A.HallJob?.Thing!.Hall, d);
+            var order = taken.Thing!.Hall!; bool same = Hall.Change(order, d) is (0, 0, 0); A.Resume(taken, takenAt); Say(same ? "Order unchanged." : "Changes not ordered. Your earlier order still stands."); if (!same) kept = (basis, order, d);
         }
         else if (keep && drawn) { kept = (basis, null, d); Say("Plan kept until you quit."); }
         taken = null;
@@ -52,7 +52,7 @@ public partial class FieldScreen
     }
     public void BuildDesign()
     {
-        if (Draft is not { } d) return; bool ok = Did(A.OrderHall(d)); if (ok) taken = null; Sounds.Play(ok ? Sound.Place : Sound.Refuse); if (!ok) return;
+        if (Draft is not { } d) return; bool ok = Did(A.OrderHall(d)); if (ok && taken is not null) { A.PutAt(A.HallJob!, takenAt); taken = null; } Sounds.Play(ok ? Sound.Place : Sound.Refuse); if (!ok) return;
         View.Plan.Fine.Flash(Area(d.X, d.Y, d.W, d.H), PlanView.Tint(Fit.Ordered) with { A = 1 }); EndDesign(false);
     }
     public void ResetDesign() { if (Draft is null) return; Become(basis?.Copy() ?? new Hall()); Sounds.Play(Sound.Drop); }
