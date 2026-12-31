@@ -2,10 +2,10 @@ using System.Numerics;
 
 namespace AirportSim;
 
-public enum PartyState { Driving, ToPlane, Aboard, Leaving }
+public enum PartyState { Driving, ToPlane, Aboard, Leaving, Lounge, Entering, Exiting }
 
 /// <summary>A pilot and their friends, who walk about together.</summary>
-public sealed class Party
+public sealed partial class Party
 {
     public int Trip, Size; public PartyState State; public Vector2 Pos; public float Heading; public Vector2[] Path = []; public int Leg;
 }
@@ -51,7 +51,7 @@ public sealed partial class Aerodrome
         float Cost(int c)
         {
             int x = c % Grounds.W, y = c / Grounds.W;
-            if (Ground.ThingAt(x, y) is { Kind: not (ThingKind.CarPark or ThingKind.Bench or ThingKind.TieDown) }) return float.PositiveInfinity;
+            if (Ground.ThingAt(x, y) is { Kind: not (ThingKind.CarPark or ThingKind.Bench or ThingKind.TieDown or ThingKind.JetStand or ThingKind.LargeStand) }) return float.PositiveInfinity;
             return Ground.StripAt(x, y) is not null ? 30 : Ground.Taxiable(c) ? 1.6f : 1;
         }
         var way = Walkway([start], c => c == goal, Cost, true); if (way is null) return [from, to];
@@ -83,6 +83,7 @@ public sealed partial class Aerodrome
         if (Parties.Exists(p => p.Trip == t.Id)) return;
         var craft = Crafts.Find(c => t.Pilot != 0 ? c.Pilot == t.Pilot : c.Trip == t.Id); if (craft is null) return;
         int early = t.Visitor ? 22 : FieldTuning.ShowUpLatest + t.Id * 7 % (FieldTuning.ShowUpEarliest - FieldTuning.ShowUpLatest);
+        if (BringGuests(t, m, craft)) return;
         if (Now < m.At - early || craft.State != CraftState.Parked || craft.Trip != 0 && craft.Trip != t.Id) return;
         craft.Trip = t.Id; t.Craft = craft.Id; craft.Fueled = craft.Fueled && t.Visitor; craft.PumpWait = -1;
         var party = new Party { Trip = t.Id, Size = t.People }; Parties.Add(party);
@@ -112,6 +113,7 @@ public sealed partial class Aerodrome
     /// <summary>After landing, people walk back to their car, or to the shed for a lift into town.</summary>
     void SendHome(Trip t, Craft c)
     {
+        if (WelcomeGuests(t, c)) return;
         var car = Cars.Find(x => x.Trip == t.Id); var from = c.Pos + new Vector2(3, 2);
         if (car is null && t.MovingIn) return;
         Parties.Add(new Party { Trip = t.Id, Size = t.People, State = PartyState.Leaving, Pos = from, Path = WalkPath(from, car?.Pos + new Vector2(1.5f, 0) ?? Shed.Center + Shed.Front * 6) });
@@ -119,6 +121,7 @@ public sealed partial class Aerodrome
 
     void GoHome(Party p)
     {
+        if (p.State >= PartyState.Lounge || p.Departing && p.State == PartyState.Driving) return;      // jet guests turn round in the terminal
         var car = Cars.Find(x => x.Trip == p.Trip);
         if (p.State == PartyState.Driving && car is not null) { p.State = PartyState.Leaving; p.Pos = car.Path[^1]; p.Path = [p.Pos]; p.Leg = 0; return; }
         p.State = PartyState.Leaving; p.Path = WalkPath(p.Pos, car?.Pos ?? Shed.Center + Shed.Front * 6); p.Leg = 0;
@@ -150,8 +153,8 @@ public sealed partial class Aerodrome
         }
         for (int i = Parties.Count - 1; i >= 0; i--)
         {
-            var p = Parties[i]; if (p.State is PartyState.Driving or PartyState.Aboard) continue;
-            if (!Go(ref p.Pos, ref p.Heading, p.Path, ref p.Leg, FieldTuning.Walk, 0.5f)) continue;
+            var p = Parties[i]; if (p.State is PartyState.Driving or PartyState.Aboard or >= PartyState.Lounge) continue;
+            if (!Go(ref p.Pos, ref p.Heading, p.Path, ref p.Leg, p.Cart ? ExecutiveTuning.CartSpeed : FieldTuning.Walk, 0.5f)) continue;
             if (p.State == PartyState.ToPlane) { p.State = PartyState.Aboard; continue; }
             var car = Cars.Find(c => c.Trip == p.Trip);
             if (car is { State: CarState.Coming }) continue;       // called off on the way here: turn round once parked

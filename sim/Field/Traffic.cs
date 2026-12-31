@@ -83,8 +83,7 @@ public sealed partial class Aerodrome
         return null;
     }
 
-    HashSet<int> Doors(Thing t) => [.. t.FrontCells().Where(Taxiable)];
-    static Vector2 DoorPoint(Thing t) => t.Center + t.Front * (Grounds.Cell * 0.75f);
+    HashSet<int> Doors(Thing t) { var mid = MiddleOfFront(t).Where(Taxiable).ToHashSet(); return mid.Count > 0 ? mid : [.. t.FrontCells().Where(Taxiable)]; }
 
     int StopSection(Strip s, FieldPlane p) => Math.Min(s.Length - 1, FieldTuning.TouchdownSection + p.RollSections(s.AllPaved));
     List<int>? LandingRoute(Strip s, FieldPlane p, Thing to) { var doors = Doors(to); return doors.Count == 0 ? null : FindRoute([SectionNode(Ground.Strips.IndexOf(s), StopSection(s, p))], doors.Contains); }
@@ -140,7 +139,7 @@ public sealed partial class Aerodrome
     }
 
     bool StripFree(Strip s) => !Crafts.Exists(c => c.Strip == s.Id) && !Trucks.Exists(t => t.Strip == s.Id);
-    bool PlaceFree(Thing t, Craft me) => !Crafts.Exists(c => c != me && (c.At == t.Id || c.Dest == t.Id)) && busyThings.Contains(t.Id) is false;
+    bool PlaceFree(Thing t, Craft me) => (t.Kind == ThingKind.JetHangar || !Crafts.Exists(c => c != me && (c.At == t.Id || c.Dest == t.Id))) && busyThings.Contains(t.Id) is false;
     readonly HashSet<int> busyThings = [];
     static Vector2 V(Vector2 a, Vector2 b, float across, float along) => a * along + b * across;
 
@@ -161,19 +160,20 @@ public sealed partial class Aerodrome
     {
         var t = Trips.Find(t => t.Id == c.Trip)!; var m = t.Next!;
         if (Now < m.At - ApproachMinutes(c.Type)) return;
-        if (Now > m.At + FieldTuning.GiveUpAfter || Minute > FieldTuning.Dusk + 10 || Minute < FieldTuning.Dawn - 10) { Divert(c, t, m); return; }
+        if (Now > m.At + FieldTuning.GiveUpAfter || Minute > Dusk + 10 || Minute < Dawn - 10) { Divert(c, t, m); return; }
         c.Why = "";
         var spot = Ground.Find(t.Spot);
-        if (spot is null || t.Visitor && (!PlaceFree(spot, c) || spot.Pilot != 0)) { spot = FreeSpot(t, Now, t.Moves[^1].At); if (spot is null || !PlaceFree(spot, c)) { c.Why = "no tie-down is free"; return; } t.Spot = spot.Id; }
+        if (spot is null || t.Visitor && (!PlaceFree(spot, c) || spot.Pilot != 0)) { spot = FreeSpot(t, Now, GoneBy(t)); if (spot is null || !PlaceFree(spot, c)) { c.Why = $"no {ParkingFor(c.Type)} is free"; return; } t.Spot = spot.Id; }
         var usable = Ground.Strips.Where(s => s.CantUse(c.Type) is null).ToList();
         if (usable.Count == 0) { c.Why = "no runway is long enough"; return; }
         foreach (var s in usable)
         {
             if (s.ClosedAt(Now)) { c.Why = "the runway is closed"; continue; }
+            if (s.DarkAt(Minute + 9.99) && s.DarkAt(Minute - 9.99)) { c.Why = "that runway has no lights"; continue; }
             if (!StripFree(s)) { c.Why = "the runway is busy"; continue; }
             // Straight to the pump if it is free, which saves a trip later.
             Thing to = spot; List<int>? r = null;
-            if (t.WantsFuel && !c.Fueled) foreach (var pump in Ground.Things.Where(p => p.Kind == ThingKind.Pump)) if (PlaceFree(pump, c) && LandingRoute(s, c.Type, pump) is { } way && InTheWay(way, pump.Id, c) is null) { to = pump; r = way; break; }
+            if (t.WantsFuel && !c.Fueled && UsesPump(c.Type)) foreach (var pump in Ground.Things.Where(p => p.Kind == ThingKind.Pump)) if (PlaceFree(pump, c) && LandingRoute(s, c.Type, pump) is { } way && InTheWay(way, pump.Id, c) is null) { to = pump; r = way; break; }
             r ??= LandingRoute(s, c.Type, spot);
             if (r is null) { c.Why = "there is no way from the runway to its parking place"; continue; }
             if (r.Skip(1).Any(n => IsSection(n) && StripOf(n) != s && !StripFree(StripOf(n)))) { c.Why = "another runway on its way is busy"; continue; }
@@ -189,7 +189,7 @@ public sealed partial class Aerodrome
         var stop = PointOf(r[0]);
         if (off > 1 && r[1] < r[0]) { TurnRound(pts, stop, along); c.Mark = 1; pts.Add(PointOf(r[off - 1])); }
         else { c.Mark = 0; pts.Add(PointOf(r[off - 1])); }
-        AddRoute(pts, r, off); pts.Add(DoorPoint(to)); pts.Add(to.Center);
+        AddRoute(pts, r, off); pts.Add(DoorPoint(to, c)); pts.Add(ParkPoint(to, c));
         c.State = CraftState.Landing; c.Strip = s.Id; c.Pos = start; c.Heading = Angle(along); c.Speed = c.Type.Speed; c.Height = FieldTuning.Approach * 0.055f;
         // The landing roll ends at the turn, or where it leaves the runway.
         float roll = Vector2.Dot((c.Mark == 1 ? stop - along * 10 : PointOf(r[off - 1])) - start, along);
@@ -226,7 +226,7 @@ public sealed partial class Aerodrome
         c.Why = ""; Please(t, FieldTuning.Diverted);
         if (t.Visitor) { Tell($"{t.Name} couldn't land and went elsewhere.", -1); c.State = CraftState.Away; End(t); return; }
         double at = Math.Floor(Now / 1440 + (Minute > 360 ? 1 : 0)) * 1440 + FieldTuning.Dawn + 45;
-        while (Clash(t, m, at) is not null && at % 1440 < FieldTuning.Dusk) at += FieldTuning.SlotStep;
+        while (Clash(t, m, at) is not null && at % 1440 < Dusk) at += FieldTuning.SlotStep;
         m.At = at; m.Started = false; c.State = CraftState.Away;
         Tell($"{t.Name} couldn't land and spent the night elsewhere. They'll be back {When(at)}.", -1);
     }
@@ -245,10 +245,11 @@ public sealed partial class Aerodrome
             var m = t!.Next!;
             if (t.WantsFuel && !c.Fueled && c.State == CraftState.Parked)
             {
-                if (ToPump(c)) return;
+                if (UsesPump(c.Type) ? ToPump(c) : FuelTrucks.Exists(f => f.Craft == c.Id && f.State == FuelState.Filling)) { if (!UsesPump(c.Type)) c.Why = "the fuel truck is still filling it up"; return; }
+                if (!UsesPump(c.Type)) c.Why = FuelTrucks.Count == 0 ? "there is no fuel truck" : "it hasn't been fueled yet";
                 if (c.PumpWait < 0) c.PumpWait = Now;
-                if (Now < c.PumpWait + 35 && Ground.Things.Exists(p => p.Kind == ThingKind.Pump)) return;
-                t.WantsFuel = false; Please(t, FieldTuning.NoFuel);
+                if (Now < c.PumpWait + 35 && (UsesPump(c.Type) ? Ground.Things.Exists(p => p.Kind == ThingKind.Pump) : FuelTrucks.Count > 0)) return;
+                t.WantsFuel = false; if (t.Jet) t.NoFuel = true; else Please(t, FieldTuning.NoFuel);
                 Tell($"{t.Name} gave up on fuel: {(c.Why.Length > 0 ? c.Why : "there is no pump")}.", -1, c.Pos);
             }
             if (Now < m.At - 3) return;
@@ -275,7 +276,7 @@ public sealed partial class Aerodrome
         var crossed = r.Where(IsSection).Select(StripOf).Distinct().ToList();
         if (crossed.Exists(s => !StripFree(s))) { c.Why = "the runway is busy"; return false; }
         if (InTheWay(r, to.Id, c) is not null) { c.Why = "another plane is on the taxiway"; return false; }
-        var pts = new List<Vector2> { c.Pos, DoorPoint(from) }; AddRoute(pts, r, 0); pts.Add(DoorPoint(to)); pts.Add(to.Center);
+        var pts = new List<Vector2> { c.Pos, DoorPoint(from, c) }; AddRoute(pts, r, 0); pts.Add(DoorPoint(to, c)); pts.Add(ParkPoint(to, c));
         if (crossed.Count > 0) c.Strip = crossed[0].Id;
         Follow(c, pts, r, to.Id, 7); c.State = CraftState.Taxiing; c.Why = ""; c.PumpWait = -1;
         return true;
@@ -292,10 +293,10 @@ public sealed partial class Aerodrome
             if (InTheWay(r, 0, c) is not null) { c.Why = "another plane is on the taxiway"; continue; }
             int on = r.FindIndex(IsSection); bool crosses = r.Skip(on).Any(n => !IsSection(n));
             // If a landing plane will need this way, let it come in first, unless this one has waited longer.
-            if (Crafts.Exists(o => o.State == CraftState.Circling && Trips.Find(x => x.Id == o.Trip) is { } ot && ot.Next!.At < m.At && o.Why != "no tie-down is free" && o.Why != "the runway is closed")) { c.Why = "a plane is about to land"; continue; }
+            if (Crafts.Exists(o => o.State == CraftState.Circling && Trips.Find(x => x.Id == o.Trip) is { } ot && ot.Next!.At < m.At && !o.Why.EndsWith("is free") && o.Why != "the runway is closed")) { c.Why = "a plane is about to land"; continue; }
             if (crosses && r.Where(IsSection).Select(StripOf).Distinct().Any(x => !StripFree(x)) || on == 0 && !StripFree(s)) { c.Why = "the runway is busy"; continue; }
             m.Started = true;
-            var pts = new List<Vector2> { c.Pos, DoorPoint(at) }; int hold = crosses ? r.FindLastIndex(n => !IsSection(n)) : on - 1;
+            var pts = new List<Vector2> { c.Pos, DoorPoint(at, c) }; int hold = crosses ? r.FindLastIndex(n => !IsSection(n)) : on - 1;
             AddRoute(pts, r.Take(hold + 1).ToList(), 0);
             if (crosses) c.Strip = s.Id;
             Follow(c, pts, r, 0, 7); c.State = CraftState.Taxiing; c.Hold = hold; c.Runway = s.Id; c.Why = ""; c.PumpWait = -1; c.WaitFrom = Math.Max(c.WaitFrom, m.At);
@@ -363,7 +364,7 @@ public sealed partial class Aerodrome
     {
         var t = Trips.Find(t => t.Id == c.Trip)!; var m = t.Next!; Handled++; Today.Landings++;
         Earn(MoneyKind.Landing, c.Type.LandingFee); float pay = c.Type.LandingFee;
-        if (t.Visitor && t.Nights > 0) { Earn(MoneyKind.VisitorParking, t.Nights * FieldTuning.VisitorNight); pay += t.Nights * FieldTuning.VisitorNight; }
+        if (t.Visitor && t.Nights > 0) { Earn(MoneyKind.VisitorParking, t.Nights * NightFee(t)); pay += t.Nights * NightFee(t); }
         Paid?.Invoke(c.Pos, pay);
         Judge(t, m); m.Done = true; if (Pilots.Find(p => p.Id == t.Pilot) is { } p) p.Flights++;
         if (t.Next is { } next) next.At = Math.Max(next.At, Round(Now + 30));
@@ -372,6 +373,7 @@ public sealed partial class Aerodrome
     /// <summary>Goodwill for a flight, by how long it was kept waiting.</summary>
     void Judge(Trip t, Slot m)
     {
+        if (t.Jet) { JudgeJet(t, m); return; }
         double late = Now - m.At - (m.Landing ? 0 : 6); int benches = Math.Min(FieldTuning.UsefulBenches, Ground.Things.Count(b => b.Kind == ThingKind.Bench));
         if (late > FieldTuning.LateAfter) { Please(t, FieldTuning.LongWait); Tell($"{t.Name} waited {late:F0} minutes to {(m.Landing ? "land" : "take off")}.", -1); }
         else Please(t, FieldTuning.GoodFlight + benches * FieldTuning.Bench);
@@ -390,8 +392,8 @@ public sealed partial class Aerodrome
             // Only someone on the same way in front. Anyone coming across it was kept waiting before setting off.
             if (o.Along >= o.Route.Count) continue;
             int k = c.Route.IndexOf(o.Route[o.Along], c.Along); if (k < 0) continue;
-            var d = o.Pos - c.Pos; float dist = d.Length();
-            if (dist < FieldTuning.FollowGap + 16 && (k > c.Along || Vector2.Dot(d, ahead) > 0.3f * dist)) top = MathF.Min(top, MathF.Max(0, (dist - FieldTuning.FollowGap) * 0.5f));
+            var d = o.Pos - c.Pos; float dist = d.Length(), gap = FieldTuning.FollowGap + (c.Type.Size + o.Type.Size) * 5;
+            if (dist < gap + 16 && (k > c.Along || Vector2.Dot(d, ahead) > 0.3f * dist)) top = MathF.Min(top, MathF.Max(0, (dist - gap) * 0.5f));
         }
         foreach (var o in Trucks)
         {

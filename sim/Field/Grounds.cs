@@ -6,13 +6,14 @@ namespace AirportSim;
 /// <summary>What covers one 9 metre tile. Runways are <see cref="Strip"/>s and not in here.</summary>
 public enum Cover : byte { Grass, DirtTaxiway, Taxiway, Road }
 
-public enum ThingKind { TieDown, Hangar, Pump, CarPark, Bench, Shed }
+public enum ThingKind { TieDown, Hangar, Pump, CarPark, Bench, Shed, JetStand, LargeStand, JetHangar, Terminal, FuelDepot }
 
 /// <summary>What a kind of building costs and needs. The list lives in data/field-things.json.</summary>
 /// <param name="Hours">Builder hours: two builders finish in half this many hours.</param>
 /// <param name="Crew">Most builders who can work on it at once.</param>
-/// <param name="Needs">What must touch its open side: "taxiway", "road" or nothing.</param>
-public sealed record ThingDef(ThingKind Kind, string Name, int W, int H, int Cost, float Hours, int Crew, float Upkeep, string Needs, string Help)
+/// <param name="Needs">What must touch its open side: "taxiway", "road" or nothing. With "road behind" it is the back that needs a road.</param>
+/// <param name="Stage">The stage in which it can first be built.</param>
+public sealed record ThingDef(ThingKind Kind, string Name, int W, int H, int Cost, float Hours, int Crew, float Upkeep, string Needs, string Help, int Stage = 1)
 {
     static readonly Dictionary<ThingKind, ThingDef> all = DataFile.Read<ThingDef>("field-things.json").ToDictionary(d => d.Kind);
     public static ThingDef Get(ThingKind k) => all[k];
@@ -22,7 +23,12 @@ public sealed record ThingDef(ThingKind Kind, string Name, int W, int H, int Cos
 /// <summary>How a plane behaves and pays at a small airfield. The list lives in data/field-planes.json.</summary>
 /// <param name="Speed">Speed at which it lands and lifts off, in metres a second.</param>
 /// <param name="Local">Share of local pilots who own one.</param>
-public sealed record FieldPlane(string Id, float Speed, bool Paved, float LandingFee, float FuelProfit, float FuelMinutes, float Local, float Visitor)
+/// <param name="Size">0 for small planes, 1 and 2 for private planes that need a jet stand or a large one.</param>
+/// <param name="Expects">The comfort its guests expect, from 0 to 4.</param>
+/// <param name="Calls">Its share of private flights, once it comes.</param>
+/// <param name="Tank">How much of a fuel truck's tank it takes.</param>
+public sealed record FieldPlane(string Id, float Speed, bool Paved, float LandingFee, float FuelProfit, float FuelMinutes, float Local, float Visitor,
+    int Size = 0, int Expects = 0, float Calls = 0, float Night = 0, float Rent = 0, float Tank = 0, bool Jet = false)
 {
     static readonly List<FieldPlane> all = DataFile.Read<FieldPlane>("field-planes.json");
     public static IReadOnlyList<FieldPlane> All => all;
@@ -37,7 +43,7 @@ public sealed record FieldPlane(string Id, float Speed, bool Paved, float Landin
 }
 
 /// <summary>Something that stands on the field. It has an open side, which <see cref="Rot"/> turns: 0 north, 1 east, 2 south, 3 west.</summary>
-public sealed class Thing
+public sealed partial class Thing
 {
     public int Id, X, Y, Rot; public ThingKind Kind;
     /// <summary>The pilot who leases it, or 0.</summary>
@@ -49,8 +55,8 @@ public sealed class Thing
     [JsonIgnore] public int H => Rot % 2 == 0 ? Def.H : Def.W;
     [JsonIgnore] public Vector2 Center => Grounds.Corner(X, Y) + new Vector2(W, H) * Grounds.Cell / 2;
     [JsonIgnore] public Vector2 Front => Grounds.Dir(Rot);
-    [JsonIgnore] public bool ForPlanes => Kind is ThingKind.TieDown or ThingKind.Hangar or ThingKind.Pump;
-    [JsonIgnore] public bool Parks => Kind is ThingKind.TieDown or ThingKind.Hangar;
+    [JsonIgnore] public bool ForPlanes => Kind is ThingKind.TieDown or ThingKind.Hangar or ThingKind.Pump or ThingKind.JetStand or ThingKind.LargeStand or ThingKind.JetHangar;
+    [JsonIgnore] public bool Parks => Kind is ThingKind.TieDown or ThingKind.Hangar or ThingKind.JetStand or ThingKind.LargeStand or ThingKind.JetHangar;
     public bool Covers(int x, int y) => x >= X && y >= Y && x < X + W && y < Y + H;
     public IEnumerable<int> Cells() { for (int y = Y; y < Y + H; y++) for (int x = X; x < X + W; x++) yield return Grounds.At(x, y); }
 
@@ -63,6 +69,8 @@ public sealed class Thing
             if (Grounds.In(x, y)) yield return Grounds.At(x, y);
         }
     }
+    /// <summary>The tiles along the side that needs a road or a taxiway, which for some is the back.</summary>
+    public IEnumerable<int> NeedCells() { if (Def.Needs != "road behind") return FrontCells(); var t = Copy(); t.Rot = (Rot + 2) & 3; return t.FrontCells(); }
     public Thing Copy() => (Thing)MemberwiseClone();
 }
 
@@ -72,7 +80,7 @@ public enum Closure { Open, From, Nights }
 /// A straight runway, drawn in tiles. Its length is counted in sections, one tile long and as wide as the runway.
 /// Planes always land and take off toward higher sections: east, or south for an upright one.
 /// </summary>
-public sealed class Strip
+public sealed partial class Strip
 {
     public int Id, X, Y, Length, Wide = 2; public bool Upright;
     /// <summary>One for each section: 1 when it is paved.</summary>
@@ -105,7 +113,7 @@ public sealed class Strip
     public bool ClosedAt(double minute)
     {
         double day = minute % 1440;
-        return Closed switch { Closure.From => minute >= ClosedFrom, Closure.Nights => day >= FieldTuning.NightWorkFrom || day < FieldTuning.NightWorkTo, _ => false };
+        return Closed switch { Closure.From => minute >= ClosedFrom, Closure.Nights => day >= WorkFrom || day < WorkTo, _ => false };
     }
     /// <summary>Why this plane can't use it, or null.</summary>
     public string? CantUse(FieldPlane p)
@@ -146,6 +154,7 @@ public sealed class Grounds
     {
         "taxiway" => t.FrontCells().Any(Taxiable) ? null : "Planes can't reach it. Its open side must touch a taxiway.",
         "road" => t.FrontCells().Any(c => this[c] == Cover.Road) ? null : "Cars can't reach it. Its open side must touch a road.",
+        "road behind" => t.NeedCells().Any(c => this[c] == Cover.Road) ? null : "Cars can't reach it. Its back must touch a road.",
         _ => null,
     };
 

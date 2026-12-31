@@ -27,9 +27,10 @@ public sealed partial class Aerodrome
         foreach (var j in Jobs.Where(j => j.Why == "The truck can't get there")) list.Add(new($"{JobTitle(j)}: the truck can't get there.", SiteOf(j)));
         foreach (bool hangar in new[] { true, false })
         {
-            int n = Waiting.Count(p => p.WantsHangar == hangar); if (n == 0) continue; string what = hangar ? "hangar" : "tie-down"; bool free = FreeHomes.Any(h => h.Kind == (hangar ? ThingKind.Hangar : ThingKind.TieDown));
+            int n = Waiting.Count(p => !p.Jet && p.WantsHangar == hangar); if (n == 0) continue; string what = hangar ? "hangar" : "tie-down"; bool free = FreeHomes.Any(h => h.Kind == (hangar ? ThingKind.Hangar : ThingKind.TieDown));
             list.Add(new($"{n} {(n == 1 ? "pilot wants" : "pilots want")} to lease a {what}{(free ? ", and one is free. See Pilots." : hangar ? ". Build one and lease it in Pilots." : ", and none is free.")}", null, 0, false));
         }
+        JetAlerts(list);
         if (Money < 0) list.Add(new($"You owe ${-Money:N0}. Nothing can be built until that's paid.", null));
         return list;
     }
@@ -51,5 +52,6 @@ public sealed partial class Aerodrome
     }
 
     public string Describe(Truck t) => Jobs.Find(j => j.Id == t.Job) is { } j ? $"{(t.State == BuilderState.Driving ? "On the way to: " : "Working on: ")}{JobTitle(j)}." : t.State == BuilderState.Driving ? "Heading back to the shed." : "Waiting for work.";
-    public string Describe(Party p) => Trips.Find(t => t.Id == p.Trip) is not { } t ? "Heading home." : p.State switch { PartyState.ToPlane => $"{t.Name}{(p.Size > 1 ? $" and {p.Size - 1} {(p.Size == 2 ? "friend" : "friends")}" : "")}, walking to the plane.", PartyState.Leaving => $"{t.Name}{(p.Size > 1 ? " and company" : "")}, done flying.", _ => $"{t.Name}, getting ready." };
+    public string Describe(Party p) => Trips.Find(t => t.Id == p.Trip) is not { } t ? "Heading home." : p.State switch { PartyState.Lounge => $"{t.Name}{(p.Size > 1 ? $" and {p.Size - 1} more" : "")}, waiting in the terminal.", PartyState.Entering => $"{t.Name}, going into the terminal.", PartyState.Exiting => $"{t.Name}, leaving for town.",
+        PartyState.ToPlane => $"{t.Name}{(p.Size > 1 ? $" and {p.Size - 1} {(p.Size == 2 ? "friend" : "friends")}" : "")}, walking to the plane.", PartyState.Leaving => $"{t.Name}{(p.Size > 1 ? " and company" : "")}, done flying.", _ => $"{t.Name}, getting ready." };
 }
