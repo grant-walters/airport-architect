@@ -140,6 +140,6 @@ public partial class SizeTags : Control
 {
     readonly Stretch s = null!; readonly Func<Camera3D> cam = null!; public SizeTags() { }
     public SizeTags(Stretch s, Func<Camera3D> cam) { this.s = s; this.cam = cam; MouseFilter = MouseFilterEnum.Ignore; }
-    public override void _Process(double delta) => QueueRedraw();
+    bool any; public override void _Process(double delta) { bool now = s.Sizes.Count > 0; if (now || any) QueueRedraw(); any = now; }
     public override void _Draw() { var c = cam(); foreach (var (at, text) in s.Sizes) if (!c.IsPositionBehind(at)) Ui.Pill(this, c.UnprojectPosition(at), text, Ui.White); }
 }
