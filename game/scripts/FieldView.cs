@@ -251,13 +251,15 @@ public partial class FieldView : Node3D
         grass.End();
     }
 
+    /// <summary>Every tree and bush, for the sounds that come from them.</summary>
+    public readonly List<Vector2> Trees = [];
     readonly List<(Vector3 at, float strength)> homes = [];
     /// <summary>Farms, hedges, woods and power poles beyond the fence. Drawn once.</summary>
     void DrawCountry()
     {
         var rng = new Random(11); country.Begin(); wires.Begin(); float F() => rng.NextSingle();
         string[] kinds = ["tree1", "tree1", "tree1", "tree2", "tree3"];
-        void Tree(float x, float z, string? kind = null, float size = 1) { if (MathF.Abs(z - RoadZ) < 9 || Land.Grow(5).HasPoint(new(x, z)) || homes.Exists(h => new Vector2(h.at.X - x, h.at.Z - z).Length() < 13)) return; country.Add(kind ?? kinds[rng.Next(5)], x, z, F() * 6.3f, size * (0.75f + F() * 0.5f), new Color("ffffff").Lerp(new("ffe3a8"), F() * F()).Darkened(F() * 0.2f), 0.85f + F() * 0.35f); }
+        void Tree(float x, float z, string? kind = null, float size = 1) { if (MathF.Abs(z - RoadZ) < 9 || Land.Grow(5).HasPoint(new(x, z)) || homes.Exists(h => new Vector2(h.at.X - x, h.at.Z - z).Length() < 13)) return; Trees.Add(new(x, z)); country.Add(kind ?? kinds[rng.Next(5)], x, z, F() * 6.3f, size * (0.75f + F() * 0.5f), new Color("ffffff").Lerp(new("ffe3a8"), F() * F()).Darkened(F() * 0.2f), 0.85f + F() * 0.35f); }
         void Bush(float x, float z) => Tree(x, z, "bush", 1.3f);
         void Wood(float x, float z, float w, float d, int n, string? kind = null) { for (int i = 0; i < n; i++) { float a = F() * Mathf.Tau, r = MathF.Sqrt(F()); Tree(x + MathF.Cos(a) * r * w, z + MathF.Sin(a) * r * d, F() < 0.7f ? kind : null); } }
         Color[] walls = [new("e9e3d2"), new("b9c7c9"), new("d8c39a"), new("c9d1bd"), new("efece4"), new("b98f77")];

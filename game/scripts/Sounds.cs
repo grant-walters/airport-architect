@@ -9,19 +9,12 @@ public enum Sound { Tap, Tick, Place, Refuse, Drop }
 /// <summary>Small sounds for building and buttons. They are worked out here from sine waves, so there are no sound files.</summary>
 public partial class Sounds : Node
 {
-    const int Rate = 44100; const string Setting = "user://sound-off.txt";
-    static Sounds? here; static bool? off; static ulong lastTick; readonly Dictionary<Sound, AudioStreamWav> all = []; readonly AudioStreamPlayer[] players = new AudioStreamPlayer[8]; int next;
-
-    public static bool Off
-    {
-        get => off ??= FileAccess.FileExists(Setting);
-        set { off = value; if (value) { using var f = FileAccess.Open(Setting, FileAccess.ModeFlags.Write); f?.StoreString("Sounds are off."); } else if (FileAccess.FileExists(Setting)) DirAccess.RemoveAbsolute(Setting); }
-    }
-    public static CheckBox Switch() { var c = new CheckBox { Text = "Building and button sounds", ButtonPressed = !Off, FocusMode = Control.FocusModeEnum.None }; c.Toggled += on => Off = !on; return c; }
+    const int Rate = 44100;
+    static Sounds? here; static ulong lastTick; readonly Dictionary<Sound, AudioStreamWav> all = []; readonly AudioStreamPlayer[] players = new AudioStreamPlayer[8]; int next;
 
     public override void _Ready()
     {
-        here = this; for (int i = 0; i < players.Length; i++) AddChild(players[i] = new());
+        here = this; Volumes.Setup(); for (int i = 0; i < players.Length; i++) AddChild(players[i] = new() { Bus = Volumes.Bus(Channel.Buttons) });
         // start pitch, end pitch, seconds, how fast it dies, loudness
         all[Sound.Tap] = Make(0.05f, (900, 700, 90, 0.5f)); all[Sound.Tick] = Make(0.05f, (1250, 1180, 110, 0.6f), (2500, 2400, 190, 0.18f)); all[Sound.Place] = Make(0.32f, (210, 105, 15, 0.9f), (640, 640, 26, 0.28f), (960, 960, 20, 0.22f));
         all[Sound.Refuse] = Make(0.22f, (196, 150, 17, 0.7f), (185, 141, 17, 0.4f)); all[Sound.Drop] = Make(0.12f, (520, 260, 32, 0.45f));
@@ -41,7 +34,7 @@ public partial class Sounds : Node
 
     public static void Play(Sound s, float pitch = 1, float quieter = 0)
     {
-        if (here is null || Off) return; var p = here.players[here.next++ % here.players.Length]; p.Stream = here.all[s]; p.PitchScale = pitch; p.VolumeDb = -quieter - (s switch { Sound.Tap => 24, Sound.Tick => 20, Sound.Place => 11, _ => 14 }); p.Play();
+        if (here is null) return; var p = here.players[here.next++ % here.players.Length]; p.Stream = here.all[s]; p.PitchScale = pitch; p.VolumeDb = -quieter - (s switch { Sound.Tap => 24, Sound.Tick => 20, Sound.Place => 11, _ => 14 }); p.Play();
     }
     /// <summary>One more tile, or one fewer: a tick that climbs as the area grows.</summary>
     public static void Tick(int size) { ulong now = Time.GetTicksMsec(); if (now - lastTick < 28) return; lastTick = now; Play(Sound.Tick, 0.8f + 0.7f * (1 - MathF.Exp(-size / 26f))); }
