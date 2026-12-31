@@ -17,6 +17,7 @@ Time moves in steps of 0.1 seconds. At 4× speed the game runs more steps, not l
 | `Crowd.cs` | Moves every person, split over all processor cores |
 | `Passengers.cs` | What each person wants next, lines, missed flights |
 | `Baggage.cs` | Belts, sorting and ground vehicles |
+| `DrivePath.cs` | How vehicles really drive, for the picture only |
 | `Planes.cs` | Runway, taxiway, stands and the turnaround |
 | `Emergencies.cs` | Engine fires, fuel spills, fire trucks and response times |
 | `Outdoors.cs` | The walk between a gate and its plane, round the building |
@@ -148,6 +149,17 @@ All of them are made by scripts, so a change is an edit and a rerun, not a new d
 Any airline fits any plane, because paint is placed by share of the body and not by model. To add an airline, give it a folder with `body.png` and `tail.png`, an optional `title.png`, and an entry in `liveries.json`. `aircraft.json` picks the model with `shape`.
 
 Parked planes line up by their front door, so stairs and passengers meet the door whatever the size. See `PlaneView.StandShift`.
+
+## How vehicles drive
+
+The simulation moves vehicles along straight lines with square corners. That is all its timing needs, and it keeps a day exactly repeatable. `DrivePath.cs` turns each trip into something a driver could steer, and the game draws that. It never changes the outcome of a day.
+
+- **Turning circles.** Each kind has its own size and tightest turn (guesses, close to real ones): 3.4 m for a bag cart, 6.5 m for a fuel truck, 8.5 m for a fire truck.
+- **A planned path.** For each trip it tries several hundred ways and takes the best one that touches nothing: back out or make a three-point turn if needed, join the right-hand lane, follow it, turn off, and back in where that is wanted. Light poles, parked planes and stopped vehicles are in the way, and wheels stay on the paving. If every way touches something, it takes the one that gets furthest first. This happens on another processor core, because it can take longer than a frame.
+- **Speed.** Vehicles speed up, brake before bends, stop to change gear and keep a gap behind the one ahead. They hurry a little when they fall behind the simulation.
+- **Parking.** At the depot each vehicle has its own bay, a few meters from its spot in the simulation. Fire trucks go home by the taxiway and back down their drive. On the way to a fire they may cross the grass.
+
+Moving vehicles going different ways do not avoid each other yet, and nobody slows down for people on foot.
 
 ## Runways, taxiways and roads
 
