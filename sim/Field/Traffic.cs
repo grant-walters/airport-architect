@@ -526,7 +526,8 @@ public sealed partial class Aerodrome
         foreach (var o in Trucks)
         {
             var d = o.Pos - c.Pos; float dist = d.Length();
-            if (o.State == BuilderState.Driving && dist < 20 && Vector2.Dot(d, ahead) > 0.75f * dist) top = MathF.Min(top, MathF.Max(0, (dist - 12) * 0.6f));
+            if (o.State != BuilderState.Driving || o.Waits && !o.Aside || dist >= 20 || Vector2.Dot(d, ahead) <= 0.75f * dist) continue;     // one that waits has moved aside as far as it can
+            float may = MathF.Max(0, (dist - 12) * 0.6f); if (may < top) top = may; if (may < 1) c.Why = "a builders' truck is in the way";
         }
         c.Speed = c.Speed < top ? MathF.Min(top, c.Speed + 1.8f * Tuning.Tick) : MathF.Max(top, c.Speed - 5 * Tuning.Tick);
         Advance(c);

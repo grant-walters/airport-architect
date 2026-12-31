@@ -32,6 +32,8 @@ public sealed class Truck
 {
     public int Id, Job, Strip; public BuilderState State; public Vector2 Pos; public float Heading; public Vector2[] Path = []; public int Leg;
     public Vector2 Site; public float WalkLeft;
+    /// <summary>It waits for a runway to come free, and whether it is just now moving aside for a plane.</summary>
+    public bool Waits, Aside;
 }
 
 public sealed partial class Aerodrome
@@ -388,9 +390,40 @@ public sealed partial class Aerodrome
     }
     readonly int[] part = new int[Grounds.Cells]; bool joined;
 
+    /// <summary>A truck that waits at a runway moves off the way of a plane that comes by, or the two would wait for each other forever.</summary>
+    bool MakeWay(Truck t)
+    {
+        foreach (var c in Crafts)
+        {
+            if (c.State != CraftState.Taxiing || Vector2.Distance(c.Pos, t.Pos) > FieldTuning.TruckSeesPlane) continue;
+            float near = Off(t.Pos, c); if (near >= FieldTuning.TruckRoom) continue;
+            // The direction that leads away from its way fastest, over open ground.
+            Vector2 best = default; float most = near + 0.01f, step = FieldTuning.TruckGrassSpeed * Tuning.Tick;
+            for (int i = 0; i < 16; i++)
+            {
+                float turn = i * MathF.Tau / 16; var p = t.Pos + new Vector2(MathF.Cos(turn), MathF.Sin(turn)) * step; var (x, y) = Grounds.CellOf(p);
+                if (!Grounds.In(x, y) || Shut(Grounds.At(x, y)) || Ground.StripAt(x, y) is not null) continue;
+                if (Off(p, c) is var off && off > most) { most = off; best = p; }
+            }
+            if (best == default) continue;
+            t.Heading += Math.Clamp(MathF.IEEERemainder(Angle(best - t.Pos) - t.Heading, MathF.Tau), -0.2f, 0.2f); t.Pos = best; return true;
+        }
+        return false;
+        static float Off(Vector2 p, Craft c)
+        {
+            float least = Vector2.Distance(p, c.Pos); var from = c.Pos;
+            for (int i = c.Leg; i < c.Path.Length && Vector2.Distance(from, c.Pos) < FieldTuning.TruckSeesPlane * 2; i++)
+            {
+                var d = c.Path[i] - from; float k = d.LengthSquared() < 1e-6f ? 0 : Math.Clamp(Vector2.Dot(p - from, d) / d.LengthSquared(), 0, 1);
+                least = MathF.Min(least, Vector2.Distance(p, from + d * k)); from = c.Path[i];
+            }
+            return least;
+        }
+    }
+
     void StepTruck(Truck t)
     {
-        if (t.WalkLeft > 0) t.WalkLeft -= Tuning.Tick;
+        t.Waits = t.Aside = false; if (t.WalkLeft > 0) t.WalkLeft -= Tuning.Tick;
         if (t.State != BuilderState.Driving && !(t.State == BuilderState.Idle && t.Strip != 0)) return;
         // Never on a runway that a plane is using or about to use.
         var here = Ground.Strips.Find(s => s.Covers(Grounds.CellOf(t.Pos).x, Grounds.CellOf(t.Pos).y));
@@ -400,7 +433,7 @@ public sealed partial class Aerodrome
             var (x, y) = Grounds.CellOf(t.Path[t.Leg]);
             if (Ground.StripAt(x, y) is { } s && t.Strip != s.Id && here != s)
             {
-                if (s.ClosedAt(Now) ? Crafts.Exists(c => c.Strip == s.Id) : !StripFree(s)) return;
+                if (s.ClosedAt(Now) ? Crafts.Exists(c => c.Strip == s.Id) : !StripFree(s)) { t.Waits = true; t.Aside = MakeWay(t); return; }
                 if (!s.ClosedAt(Now)) t.Strip = s.Id;
             }
         }

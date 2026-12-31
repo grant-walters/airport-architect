@@ -63,6 +63,8 @@ public static class FieldTuning
 
     // Getting about, in metres a second
     public const float CarSpeed = 11f, TruckRoadSpeed = 11f, TruckGrassSpeed = 5f, Walk = 1.9f;
+    /// <summary>Meters: from how far a truck waiting at a runway moves aside for a plane, and how far off the plane's way it goes. Guesses.</summary>
+    public const float TruckSeesPlane = 40f, TruckRoom = 10f;
     public const int CarSpaces = 8;
     public const int ShowUpEarliest = 45, ShowUpLatest = 28;    // minutes before a takeoff
 

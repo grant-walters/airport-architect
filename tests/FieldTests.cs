@@ -400,4 +400,18 @@ public class FieldTests
         var (a, _, t) = AlmostOff(); t.Limit = 1e9; t.Refused = 2e9; int came = a.Parties.Count(x => x.Trip == t.Id); Assert.Equal(1, came); Assert.True(a.Propose(t, 620, 690).yes); Assert.DoesNotContain(a.Parties, x => x.Trip == t.Id && x.State == PartyState.Leaving);
         while (!t.Moves[0].Done) a.Step(); Assert.InRange(t.Moves[0].From, 615, 635);
     }
+
+    [Theory, InlineData(false), InlineData(true)]
+    public void A_truck_waiting_for_the_runway_lets_the_plane_off_it(bool shutIn)
+    {
+        var a = New(); foreach (int c in FirstTaxiway) a.Ground[c] = Cover.Taxiway; a.GroundVersion++; var t = FirstVisitor(a); Assert.Null(a.Approve(t)); a.Coming.Clear();
+        Craft? P() => a.Crafts.Find(c => c.Trip == t.Id && c.State == CraftState.Taxiing && c.Strip != 0 && !t.Moves[1].Started);
+        while (P() is null) { a.Step(); Assert.True(a.Now < t.Moves[0].At + 60); }
+        var plane = P()!; int off = plane.Route.First(n => n < Grounds.Cells && a.Ground.StripAt(n % Grounds.W, n / Grounds.W) is null); var at = Grounds.Mid(off); var strip = a.Ground.Strips[0];
+        if (shutIn) for (int dx = -1; dx <= 1; dx += 2) a.Ground.Things.Add(new Thing { Id = a.NextId++, Kind = ThingKind.Bench, X = off % Grounds.W + dx, Y = off / Grounds.W });
+        var truck = new Truck { Id = a.NextId++, State = BuilderState.Driving, Pos = at, Path = [at with { Y = strip.Start.Y }, at with { Y = strip.Start.Y - 40 }] }; a.Trucks.Add(truck);
+        double from = a.Now; bool waited = false; float least = 99; while (plane.State == CraftState.Taxiing) { a.Step(); waited |= truck.Waits; if (truck.Waits) least = MathF.Min(least, Vector2.Distance(truck.Pos, plane.Pos)); Assert.True(a.Now < from + 30, $"the plane is stuck, {plane.Why}"); }
+        Assert.True(waited); Assert.Equal(0, plane.Strip); if (!shutIn) Assert.True(least > 6, $"{least} m apart");
+        while (truck.State == BuilderState.Driving && truck.Leg < 2) { a.Step(); Assert.True(a.Now < from + 60, "the truck is stuck"); }
+    }
 }
