@@ -101,6 +101,10 @@ public partial class Stretch : Node3D
         }
     }
 
+    Sheet? under; bool underUsed;
+    /// <summary>A plate under something in the hand or under the mouse, for this frame.</summary>
+    public void Under(Rect2 r, Color c) { under ??= new(this, cell, origin); under.Set(r, r, c, 0.16f); underUsed = true; }
+
     /// <summary>The drag is over: what was drawn is placed, or refused.</summary>
     public void Release(bool ok) => Leave(ok ? End.Placed : End.Refused);
     /// <summary>The drag is called off, and the area shrinks back to where it began.</summary>
@@ -116,7 +120,7 @@ public partial class Stretch : Node3D
         Now += delta; float dt = (float)delta; press *= MathF.Exp(-dt * 9);
         if (!wanted) { shown *= MathF.Exp(-dt * 26); Sizes.Clear(); }
         if (shown > 0.02f) sheet.Set(Part(0), Part(4), color, held ? 0.24f : 0.16f, shown, press * 0.8f, press > 0.02f ? new(from.X, from.Y, (1 - press) * cell * 2.5f) : null, MathF.Max(0, height.V), solid); else sheet.Hide();
-        wanted = false;
+        wanted = false; if (!underUsed) under?.Hide(); underUsed = false;
         for (int i = echoes.Count - 1; i >= 0; i--)
         {
             var e = echoes[i]; float age = (float)(Now - e.Born); if (age < 0) { e.Sheet.Hide(); continue; }

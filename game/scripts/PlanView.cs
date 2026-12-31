@@ -26,7 +26,7 @@ public partial class PlanView : Node3D
 
     public override void _Ready()
     {
-        Hand = new Stretch(Cell, Corner0); AddChild(Hand);
+        Hand = new Stretch(Cell, Corner0); AddChild(Hand); Fine = new Stretch(1, Corner0); AddChild(Fine);
         flat = BoxBatch.Make(this, glow: true); puffs = BoxBatch.Make(this, shadows: false, shader: "puff", flat: true);
         for (int i = 0; i < 4; i++) { looks[i] = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/preview.gdshader") }; looks[i].SetShaderParameter("tint", Tints[i]); arrowLooks[i] = new() { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, Transparency = BaseMaterial3D.TransparencyEnum.Alpha, CullMode = BaseMaterial3D.CullModeEnum.Disabled, AlbedoColor = Tints[i].Lerp(Colors.White, 0.35f) with { A = 0.95f } }; }
         gridLook = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/grid.gdshader") }; gridLook.SetShaderParameter("cell", Cell); gridLook.SetShaderParameter("origin", new Vector2(Grounds.X0, Grounds.Y0));
@@ -37,10 +37,11 @@ public partial class PlanView : Node3D
     public void Begin() { flat.Begin(); used = usedSheets = usedArrows = heldNow = 0; }
     public void End() { flat.End(); for (int i = used; i < models.Count; i++) models[i].Visible = false; for (int i = usedSheets; i < sheets.Count; i++) sheets[i].Hide(); for (int i = usedArrows; i < arrows.Count; i++) arrows[i].Visible = false; for (int i = heldNow; i < held.Count; i++) held[i].Live = false; }
 
-    float gridShown;
+    float gridShown; bool fineGrid;
     /// <summary>The grid opens outward from the mouse and closes the same way.</summary>
-    public void Grid(bool on, V2 focus)
+    public void Grid(bool on, V2 focus, bool fine = false)
     {
+        if (fine != fineGrid) { fineGrid = fine; gridLook.SetShaderParameter("cell", fine ? 1 : Cell); gridLook.SetShaderParameter("reach", fine ? 38 : 120); gridLook.SetShaderParameter("tint", new Color(1, 1, 1, fine ? 0.13f : 0.16f)); }
         gridShown += ((on ? 1 : 0) - gridShown) * (1 - MathF.Exp(-(float)GetProcessDeltaTime() * 9)); grid.Visible = gridShown > 0.01f; if (!grid.Visible) return;
         gridLook.SetShaderParameter("focus", new Vector2(focus.X, focus.Y)); gridLook.SetShaderParameter("shown", gridShown);
     }
@@ -50,6 +51,8 @@ public partial class PlanView : Node3D
     readonly List<Sheet> sheets = []; int usedSheets; static readonly Vector2 Corner0 = new(Grounds.X0, Grounds.Y0);
     /// <summary>What is being drawn out by hand. It springs, rings and shakes.</summary>
     public Stretch Hand = null!;
+    /// <summary>The same for rooms, on squares of one metre.</summary>
+    public Stretch Fine = null!;
     public static Rect2 Tiles(int x, int y, int w, int h) => new(Grounds.X0 + x * Cell, Grounds.Y0 + y * Cell, w * Cell, h * Cell);
     static Rect2 Around(V2 center, float w, float h) => new(center.X - w / 2, center.Y - h / 2, w, h);
     void Plate(Rect2 r, Color c, float fill) { if (usedSheets == sheets.Count) sheets.Add(new(this, Cell, Corner0)); sheets[usedSheets++].Set(r, r, c with { A = 1 }, fill, c.A); }
@@ -67,30 +70,44 @@ public partial class PlanView : Node3D
     /// <summary>A building in the hand: it glides from place to place, and each one in a row slides out of the one before it.</summary>
     sealed class Held { public Spring X, Y, Turn, Size, High; public bool Live; }
     readonly List<Held> held = []; int heldNow;
-    public void Hold(Thing t, Fit fit)
+    public void Hold(Thing t, Fit fit) { var (shift, turn, size, up) = Glide(t.Center, t.Front, 0.7f); Thing(t, fit, 1, shift, turn, Vector3.One * size, up); }
+    /// <summary>Furniture or a door in the hand.</summary>
+    public void Hold(string model, V2 center, V2 front, Fit fit) { var (shift, turn, size, up) = Glide(center, front, 0.18f); Model(model, At(center + shift, 0.05f + up), turn, fit, Vector3.One * size); }
+    (V2 shift, float turn, float size, float up) Glide(V2 center, V2 front, float rest)
     {
-        while (held.Count <= heldNow) held.Add(new()); var h = held[heldNow]; float turn = MathF.Atan2(-t.Front.X, -t.Front.Y), dt = (float)GetProcessDeltaTime();
-        if (!h.Live) { var o = heldNow > 0 ? held[heldNow - 1] : null; h.Live = true; h.X = Spring.At(o?.X.V ?? t.Center.X); h.Y = Spring.At(o?.Y.V ?? t.Center.Y); h.Turn = Spring.At(turn); h.Size = Spring.At(0.55f); h.High = Spring.At(o is null ? 3 : 0.7f); }
+        while (held.Count <= heldNow) held.Add(new()); var h = held[heldNow]; float turn = MathF.Atan2(-front.X, -front.Y), dt = (float)GetProcessDeltaTime();
+        if (!h.Live) { var o = heldNow > 0 ? held[heldNow - 1] : null; h.Live = true; h.X = Spring.At(o?.X.V ?? center.X); h.Y = Spring.At(o?.Y.V ?? center.Y); h.Turn = Spring.At(turn); h.Size = Spring.At(0.55f); h.High = Spring.At(o is null ? rest * 4 : rest); }
         while (turn - h.Turn.V > MathF.PI) h.Turn.V += MathF.Tau; while (turn - h.Turn.V < -MathF.PI) h.Turn.V -= MathF.Tau;
-        h.X.Step(t.Center.X, dt, 700, 0.8f); h.Y.Step(t.Center.Y, dt, 700, 0.8f); h.Turn.Step(turn, dt, 420, 0.7f); h.Size.Step(1, dt, 420, 0.6f); h.High.Step(0.7f, dt, 300, 0.6f); heldNow++;
-        Thing(t, fit, 1, new(h.X.V - t.Center.X, h.Y.V - t.Center.Y), h.Turn.V, Vector3.One * h.Size.V, h.High.V);
+        h.X.Step(center.X, dt, 700, 0.8f); h.Y.Step(center.Y, dt, 700, 0.8f); h.Turn.Step(turn, dt, 420, 0.7f); h.Size.Step(1, dt, 420, 0.6f); h.High.Step(rest, dt, 300, 0.6f); heldNow++;
+        return (new(h.X.V - center.X, h.Y.V - center.Y), h.Turn.V, h.Size.V, h.High.V);
     }
 
     /// <summary>A building as it will stand, on its tiles, with an arrow at the side that has to touch a taxiway or a road.</summary>
     public void Thing(Thing t, Fit fit, float strength = 1, V2 shift = default, float? turned = null, Vector3? scaled = null, float up = 0)
     {
+        if (t.Hall is { } hall) { Blueprint(hall, fit, shift); return; }
         var c = Tint(fit); var f = t.Front; var size = scaled ?? Vector3.One; float w = t.W * Cell, h = t.H * Cell, turn = turned ?? MathF.Atan2(-f.X, -f.Y); var center = t.Center + shift;
         Plate(Around(center, (w - 0.5f) * size.X, (h - 0.5f) * size.Z), c with { A = strength }, fit == Fit.Ordered ? 0.16f : 0.22f);
-        string? model = t.Kind switch { ThingKind.Hangar => "hangar", ThingKind.TieDown => "tie", ThingKind.Pump => "pump", ThingKind.Bench => "bench", ThingKind.Shed => "shed", ThingKind.JetHangar => "jet_hangar", ThingKind.FuelDepot => "fuel_depot", ThingKind.Terminal => "terminal", _ => null };
+        string? model = t.Kind switch { ThingKind.Hangar => "hangar", ThingKind.TieDown => "tie", ThingKind.Pump => "pump", ThingKind.Bench => "bench", ThingKind.Shed => "shed", ThingKind.JetHangar => "jet_hangar", ThingKind.FuelDepot => "fuel_depot", _ => null };
         if (model is not null) Model(model, At(center, 0.03f + up), turn, fit, size);
         if (t.Kind == ThingKind.CarPark) for (int i = 0; i <= 4; i++) foreach (float z in new[] { -4.8f, 4.8f }) Box(center + new V2(-8.4f + i * 4.2f, z) * size.X, 0.2f, 5.2f * size.Z, c with { A = 0.9f * strength });
-        if (t.Kind == ThingKind.Terminal) Model("terminal_roof", At(center, 0.03f + up), turn, fit, size);
-        if (t.Def.Needs.Length == 0) return; if (t.Def.Needs == "road behind") { f = -f; turn += MathF.PI; }
+        if (t.Def.Needs.Length == 0) return;
         // An arrow just outside the open side, nudging toward what it needs
         float nudge = fit == Fit.Ordered ? 0 : 0.5f * MathF.Sin((float)(clock * 6 % Math.Tau)); var tip = center + f * ((t.Rot % 2 == 0 ? h : w) / 2 + 2.6f + nudge);
         if (usedArrows == arrows.Count) { var n = new MeshInstance3D { Mesh = arrow ??= Arrow(), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off }; AddChild(n); arrows.Add(n); }
         var a = arrows[usedArrows++]; a.Visible = true; a.MaterialOverride = arrowLooks[(int)fit]; a.Transform = new(new Basis(Vector3.Up, turn), At(tip, 0.22f));
     }
+    /// <summary>A terminal as it will be: its floor, lines where walls go, and the furniture.</summary>
+    public void Blueprint(Hall h, Fit fit, V2 shift = default)
+    {
+        var c = Tint(fit); foreach (var (x, y, w, d) in HallView.Plates(h, (i, j) => h[i, j] != 0)) Box(Hall.Corner(x, y) + new V2(w, d) / 2 + shift, w, d, c with { A = 0.3f });
+        for (int y = h.Y; y <= h.Y + h.H; y++) for (int x = h.X; x <= h.X + h.W; x++)
+        {
+            if (h.Wall(x, y, 0) && h.DoorAt(x, y, 0) is null) Box(Hall.Corner(x, y) + new V2(0.5f, 0) + shift, 1, 0.16f, c with { A = 0.75f }, 0.7f); if (h.Wall(x, y, 3) && h.DoorAt(x, y, 3) is null) Box(Hall.Corner(x, y) + new V2(0, 0.5f) + shift, 0.16f, 1, c with { A = 0.75f }, 0.7f);
+        }
+        foreach (var f in h.Fittings) { var face = Grounds.Dir(f.Rot); if (f.Def.Door && h.Outer(f) && h[f.Sides.Item1.x, f.Sides.Item1.y] != 0) face = -face; Model(PieceOf(h, f), At(f.Center + shift, 0.1f), MathF.Atan2(-face.X, -face.Y), fit, Vector3.One); }
+    }
+    public static string PieceOf(Hall h, Fitting f) => f.Kind == "car" ? "hall_car_door" : f.Def.Door && h.Outer(f) ? "hall_glass_door" : "hall_" + f.Kind;
     readonly List<MeshInstance3D> arrows = []; int usedArrows; static ArrayMesh? arrow; readonly StandardMaterial3D[] arrowLooks = new StandardMaterial3D[4];
     /// <summary>A chevron on the ground that points along -Z.</summary>
     static ArrayMesh Arrow()
@@ -112,6 +129,7 @@ public partial class PlanView : Node3D
     {
         foreach (var j in a.Jobs)
             if (j.Thing is { } t && j.Kind is JobKind.Build or JobKind.Move) { if (j.Progress < 0.02f) { float age = Age(j.Id), drop = MathF.Exp(-age * 9) * MathF.Cos(age * 17); Thing(t, Fit.Ordered, 1, default, null, new(1 + drop * 0.07f, 1 - drop * 0.22f, 1 + drop * 0.07f)); } else Outline(t.Center, t.W * Cell - 0.5f, t.H * Cell - 0.5f, Tint(Fit.Ordered) with { A = 0.8f }); }
+            else if (j.Kind == JobKind.Hall) { }
             else if (j.Kind == JobKind.Remove) Outline(j.Thing!.Center, j.Thing.W * Cell - 0.5f, j.Thing.H * Cell - 0.5f, Tint(Fit.Bad) with { A = 0.8f });
             else if (j.Tiles.Count > 0) foreach (int c in j.Tiles.Skip(j.Done)) Tile(c, j.Kind == JobKind.Clear ? Fit.Bad : Fit.Ordered, 0.75f);
             else if (j.After is { } s) for (int i = 0; i < s.Length; i++) foreach (int c in s.SectionCells(i)) if (!a.Ground.Strips.Exists(o => o.Covers(c % Grounds.W, c / Grounds.W))) Tile(c, Fit.Ordered, 0.75f);

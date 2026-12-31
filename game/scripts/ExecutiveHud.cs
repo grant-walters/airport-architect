@@ -27,7 +27,7 @@ public partial class FieldHud
     /// <summary>For a chosen building of this stage. Returns false for all others.</summary>
     bool FillJetThing(VBoxContainer v, Thing t)
     {
-        void Take() { if (A.CantRemove(t) is null) v.AddChild(Ui.Button($"Take it away, for {Ui.Money(t.Def.Cost * FieldTuning.SellShare)} back", () => g.Did(A.OrderRemove(t)))); }
+        void Take() { if (A.CantRemove(t) is null) v.AddChild(Sell(t)); }
         switch (t.Kind)
         {
             case ThingKind.JetStand or ThingKind.LargeStand:
@@ -36,7 +36,8 @@ public partial class FieldHud
                 foreach (var p in A.Locals.Where(p => p.Home == t.Id)) v.AddChild(Wide($"{p.Name}, {PlaneName(p.Plane)}, {Ui.Money(p.Rent)} a day", 15, Ui.White, 326));
                 int left = Aerodrome.Bays - A.Locals.Where(p => p.Home == t.Id).Sum(p => p.Type.Size); v.AddChild(Wide(left == 0 ? "All three spaces are leased." : $"{left} of {Aerodrome.Bays} spaces free. Lease them to jet owners on the waiting list.", 14, Ui.Soft, 326)); v.AddChild(Ui.Button("See who is waiting", () => Open(FieldWindow.Pilots))); Take(); return true;
             case ThingKind.Terminal:
-                v.AddChild(Live(rightLive, () => $"Comfort {A.Comfort} of {ComfortPlan.Top}, {Aerodrome.LevelName(A.Comfort).ToLowerInvariant()}. {A.InLounge} of {A.Seats} seats taken.", 15, Ui.White, true, 326)); v.AddChild(Ui.Main(Ui.Button("Rooms and guests", () => Open(FieldWindow.Guests)))); Take(); return true;
+                v.AddChild(Live(rightLive, () => $"{A.InLounge} of {A.Seats} seats taken", 15, Ui.White, true, 326)); v.AddChild(Ladder(A.Comfort, 326)); if (A.Crowded) v.AddChild(Wide("One level lower for now, because guests had to stand.", 14, Ui.Bad, 326)); if (A.Report is { } r) Checklist(v, r, 326); v.AddChild(new HSeparator()); Staff(v, 326); v.AddChild(Pair("Running costs", $"{Ui.Money(t.Hall!.Wages + t.Upkeep)} a day"));
+                var edit = Ui.Main(Ui.Button("Edit terminal", g.Design)); edit.Disabled = A.HallJob is { Started: true } || A.Jobs.Exists(j => j.Thing?.Id == t.Id && j.Kind != JobKind.Hall); edit.TooltipText = edit.Disabled ? "Builders are already on it" : ""; var acts = Row(edit, Ui.Button("Guests", () => Open(FieldWindow.Guests))); if (A.CantRemove(t) is null) acts.AddChild(Sell(t)); v.AddChild(acts); return true;
             case ThingKind.FuelDepot:
                 foreach (var f in A.FuelTrucks.Where(f => f.Depot == t.Id)) v.AddChild(Live(rightLive, () => A.Describe(f), 14, Ui.White, true, 326));
                 var buy = Ui.Button($"Buy a fuel truck, {Ui.Money(ExecutiveTuning.TruckCost)}", () => { g.Did(A.BuyFuelTruck(t)); rightKey = ""; Refresh(); }); buy.Disabled = A.FuelTrucks.Count(f => f.Depot == t.Id) >= ExecutiveTuning.MostTrucks; buy.TooltipText = $"A depot has room for {ExecutiveTuning.MostTrucks}. Each costs {Ui.Money(ExecutiveTuning.TruckWage)} a day"; v.AddChild(buy); Take(); return true;
@@ -44,15 +45,26 @@ public partial class FieldHud
         return false;
     }
 
+    SoftButton Sell(Thing t) { var b = Ui.Button($"Sell {Ui.Money(MathF.Round(t.Cost * FieldTuning.SellShare))}", () => g.Did(A.OrderRemove(t))); b.Rest = new(1, 0.42f, 0.36f, 0.24f); b.Lit = new(1, 0.42f, 0.36f, 0.42f); return b; }
+
+    /// <summary>Everyone who works in the terminal, each with a switch that saves the wage.</summary>
+    void Staff(VBoxContainer v, float width)
+    {
+        foreach (var f in A.Terminal?.Hall?.Fittings.Where(f => f.Def.Wage > 0).OrderBy(f => f.Def.Wage) ?? Enumerable.Empty<Fitting>())
+        {
+            var b = Ui.Button(f.Shut ? "Open" : "Close", () => { A.SetOpen(f, f.Shut); rightKey = windowKey = ""; Refresh(); }); b.Name = $"Staff{f.Id}"; b.TooltipText = f.Shut ? "" : "Saves the wage from tomorrow, but guests will miss it"; b.CustomMinimumSize = new(64, 0); var name = Wide(f.Def.Name, 14, f.Shut ? Ui.Soft : Ui.White, 0); name.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill; var row = Row(name, Ui.Text(f.Shut ? "Closed" : $"{Ui.Money(f.Def.Wage)} a day", 14, f.Shut ? Ui.Bad : Ui.Soft), b); row.CustomMinimumSize = new(width, 0); v.AddChild(row);
+        }
+    }
+
     // ---- Guests ----
 
-    string GuestsKey() => $"{A.BuiltComfort}{A.Comfort}{A.Reviews.Count}{A.Reviews.LastOrDefault()?.At}{string.Join(',', A.Terminal?.Rooms ?? [])}/{string.Join(',', A.Terminal?.Shut ?? [])}{A.Jobs.Count(j => j.Kind == JobKind.Room)}{string.Join('|', Aerodrome.Jets.SelectMany(p => A.Wish(p).Lacks))}{ComfortPlan.Now.Rooms.Count(r => r.Cost <= A.Money)}";
+    string GuestsKey() => $"{A.BuiltComfort}{A.Comfort}{A.Reviews.Count}{A.Reviews.LastOrDefault()?.At}{A.Terminal?.Hall?.GetHashCode()}/{string.Join(',', A.Terminal?.Hall?.Fittings.Where(f => f.Shut).Select(f => f.Id) ?? [])}/{A.HallJob?.Started}{string.Join('|', Aerodrome.Jets.SelectMany(p => A.Wish(p).Lacks))}";
     static string Stars(int n) => new string('★', n) + new string('☆', 5 - n);
 
     void Guests()
     {
         int level = A.Comfort; Head("Guests", "Private planes choose where they land. Comfort decides which of them come here, and goodwill decides how many.");
-        if (A.Terminal is null) { Line("There is no private terminal yet, so guests would wait in the shed. Build one next to a road, close to the jet stands.", Ui.Gold); window.AddChild(Ui.Button("Show me the buildings", () => { Close(); OpenCategory("Private jets"); })); }
+        if (A.Terminal is null) { Line("There is no private terminal yet, so only a rare guest puts up with the shed.", Ui.Gold); window.AddChild(Ui.Main(Ui.Button("Design a terminal", g.Design))); }
 
         // The comfort ladder
         var ladder = new HBoxContainer(); ladder.AddThemeConstantOverride("separation", 6); window.AddChild(ladder);
@@ -62,7 +74,7 @@ public partial class FieldHud
             var t = Ui.Text($"{i}  {Aerodrome.LevelName(i)}", 15, on ? Ui.Ink : i < level ? Ui.White : Ui.Soft); t.HorizontalAlignment = HorizontalAlignment.Center; p.AddChild(t); ladder.AddChild(p);
         }
         if (A.Crowded) Line($"The rooms are good for {Aerodrome.LevelName(A.BuiltComfort).ToLowerInvariant()}, but guests had to stand, so until {Moment(A.CrowdedUntil, A.Now)} comfort counts one level lower.", Ui.Bad, 14);
-        else if (A.Terminal is not null && level < ComfortPlan.Top) Line($"For {Aerodrome.LevelName(level + 1).ToLowerInvariant()}: {string.Join(", ", A.MissingFor(level + 1).Select(r => r.Name.ToLowerInvariant()))}.", Ui.Soft, 14);
+        else if (A.Terminal is not null && level < ComfortPlan.Top) Line($"For {Aerodrome.LevelName(level + 1).ToLowerInvariant()}: {string.Join(", ", A.MissingFor(level + 1).Select(n => n.Text.ToLowerInvariant()))}.", Ui.Soft, 14);
 
         float spend = ComfortPlan.Now.Spend[level]; if (A.Terminal is not null) Line($"Each guest of a visiting plane spends about {Ui.Money(spend)} in the terminal{(level < ComfortPlan.Top ? $", and would spend {Ui.Money(ComfortPlan.Now.Spend[level + 1])} at {Aerodrome.LevelName(level + 1).ToLowerInvariant()}" : "")}.", Ui.Soft, 14);
 
@@ -74,18 +86,7 @@ public partial class FieldHud
             v.AddChild(Wide(w.Comes ? w.Curious ? $"Guests expect comfort {plane.Expects}, so they will miss something and many go elsewhere." : $"Guests expect comfort {plane.Expects}, and find it here." : string.Join(" ", w.Lacks), 14, w.Comes ? Ui.Soft : Ui.White, 650)); list.AddChild(Card(v));
         }
 
-        list.AddChild(Ui.Text("Rooms and services in the terminal", 18, Ui.Head));
-        foreach (var r in ComfortPlan.Now.Rooms.OrderBy(r => r.Level))
-        {
-            var v = Column(660); v.AddThemeConstantOverride("separation", 2); bool has = A.Terminal?.Rooms.Contains(r.Id) == true, on = A.Terminal?.Open(r.Id) == true, coming = A.Jobs.Exists(j => j.Kind == JobKind.Room && j.Room == r.Id); var cant = A.CantAddRoom(r);
-            float day = r.Wage + r.Upkeep; SoftButton b;
-            if (has) { b = Ui.Button(on ? "Close it" : "Open it", () => { A.SetOpen(r, !on); Refresh(); }); b.TooltipText = on ? $"Saves {Ui.Money(r.Wage)} a day in wages from tomorrow, but guests will miss it. Today is paid either way" : $"Costs {Ui.Money(r.Wage)} a day in wages"; b.Visible = r.Wage > 0; }
-            else { b = Ui.Button(coming ? "Being built" : $"Build, {Ui.Money(r.Cost)}", () => g.Did(A.OrderRoom(r))); b.Disabled = coming || cant is not null || r.Cost > A.Money; b.TooltipText = cant ?? (r.Cost > A.Money ? "You can't afford it yet" : ""); if (!b.Disabled) Ui.Main(b); }
-            b.Name = "Room" + r.Id;
-            v.AddChild(Row(Wide(r.Name, 16, has && !on ? Ui.Soft : Ui.White, 190), Wide(has ? on ? $"Open, {Ui.Money(day)} a day" : "Closed" : $"Counts for comfort {r.Level}, {Ui.Money(day)} a day", 14, has ? on ? Ui.Good : Ui.Bad : Ui.Soft, 300), new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill }, b));
-            var brings = Aerodrome.Jets.Where(p => p.Expects == r.Level).ToList(); string who = has || brings.Count == 0 ? "" : $" {Aerodrome.LevelName(r.Level)} is what guests of the {string.Join(" and the ", brings.Select(p => $"{AircraftType.Get(p.Id).Model} expect, about {Ui.Money(p.LandingFee + p.FuelProfit)} a visit"))}.";
-            v.AddChild(Wide(r.Help + (r.Seats > 0 ? $" {r.Seats} seats." : "") + who + (cant is not null && !has && !coming && A.Terminal is not null ? " " + cant : ""), 14, Ui.Soft, 650)); list.AddChild(Card(v));
-        }
+        if (A.Terminal is not null) { var v = Column(660); v.AddThemeConstantOverride("separation", 4); list.AddChild(Row(Ui.Text("Terminal", 18, Ui.Head), new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill }, Ui.Button("Edit terminal", g.Design))); Staff(v, 650); list.AddChild(Card(v)); }
 
         list.AddChild(Ui.Text(A.Reviews.Count == 0 ? "No guest has told you what they thought yet." : "What guests said", 18, Ui.Head));
         foreach (var n in A.Reviews.TakeLast(12).Reverse()) list.AddChild(Row(Wide(Stars(n.Stars), 16, n.Stars >= 4 ? Ui.Gold : n.Stars == 3 ? Ui.Soft : Ui.Bad, 96), Wide($"{n.Name}, {AircraftType.Get(n.Plane).Model}", 14, Ui.Soft, 200), Wide(n.Text, 15, Ui.White, 350)));
@@ -94,8 +95,8 @@ public partial class FieldHud
     void JetWelcome()
     {
         Head($"Welcome to {A.FullName}"); Line("Your small airfield has a paved runway, full hangars and a good name. Now private jets have heard of you. Fewer of them come than small planes, but each one pays several times as much and expects a lot more.");
-        Line("Give jets a place", Ui.Head, 17); Line("Private jets has its own button at the bottom. Start with a jet stand on a taxiway, and a private terminal with a road behind it. A shed won't do for most of these guests.");
-        Line("Comfort decides who comes", Ui.Head, 17); Line("Guests shows what each plane needs before it visits. Rooms in the terminal raise comfort, and longer runways and larger stands let bigger jets in.");
+        Line("Give jets a place", Ui.Head, 17); Line("Private jets has its own button at the bottom. Start with a jet stand on a taxiway, and a private terminal near a road. A shed won't do for most of these guests.");
+        Line("Comfort decides who comes", Ui.Head, 17); Line("Guests shows what each plane needs before it visits. Rooms and furniture in the terminal raise comfort, and longer runways and larger stands let bigger jets in.");
         Line("Guests change their minds", Ui.Head, 17); Line("A jet tells you roughly when it leaves. When the guests are done they call, and want to go in about half an hour. If the runway is taken then, you choose who waits.");
         Line("The front desk already answers simple requests. Change that in Office.", Ui.Soft); window.AddChild(Row(Ui.Button("Start the day", () => { Close(); g.SetSpeed(1); }), Ui.Button("Look around first", () => Close())));
     }

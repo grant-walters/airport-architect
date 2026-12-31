@@ -26,6 +26,7 @@ public static class Pictures
         "help" => "<circle cx='12' cy='12' r='9'/><path d='M9.500 9.500c0-3.500 5.200-3.200 5.200 0 0 2-2.700 2.200-2.700 4.200M12 17v.4'/>",
         "guests" => "<path d='M4 12a3 3 0 0 1 3 3v2h10v-2a3 3 0 0 1 3-3M6 12V8a3 3 0 0 1 3-3h6a3 3 0 0 1 3 3v4M4 12v7h16v-7M7 19v2M17 19v2'/>",
         "private" => "<path d='M12 3c1.200 1.500 1.500 3 1.500 5v2l7.500 4v2l-7.500-2v4l2.500 2v1.500L12 20.500l-4 1V20l2.500-2v-4L3 16v-2l7.500-4V8c0-2 .3-3.500 1.500-5z'/>",
+        "redo" => "<path d='M16 5l4 4-4 4M20 9H10a6 6 0 0 0 0 12h4'/>", "rooms" => "<path d='M3 4h18v16H3zM12 4v6M12 14v6M3 12h5'/>",
         "undo" => "<path d='M8 5L4 9l4 4M4 9h10a6 6 0 0 1 0 12h-4'/>",
         "menu" => "<path d='M4 6h16M4 12h16M4 18h16'/>",
         "open" => "<path d='M6 9l6 6 6-6'/>", "closed" => "<path d='M9 6l6 6-6 6'/>",
@@ -39,16 +40,45 @@ public static class Pictures
         return icons[name] = ImageTexture.CreateFromImage(image);
     }
 
-    /// <summary>Sets up a tiny scene for one menu card and takes its picture once.</summary>
-    public static Control Of(FieldTool tool, ThingKind kind, Vector2I size)
+    static (SubViewport view, Control picture) Scene(Vector2I size)
     {
         var view = new SubViewport { Size = size * 2, OwnWorld3D = true, TransparentBg = true, Msaa3D = Viewport.Msaa.Msaa4X, RenderTargetUpdateMode = SubViewport.UpdateMode.Once };
         var picture = new TextureRect { CustomMinimumSize = size, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, MouseFilter = Control.MouseFilterEnum.Ignore };
         picture.AddChild(view); picture.Texture = view.GetTexture();
         view.AddChild(new WorldEnvironment { Environment = new Godot.Environment { BackgroundMode = Godot.Environment.BGMode.Color, BackgroundColor = new(0, 0, 0, 0), AmbientLightSource = Godot.Environment.AmbientSource.Color, AmbientLightColor = new("c8d6e6"), AmbientLightEnergy = 0.7f, TonemapMode = Godot.Environment.ToneMapper.Filmic } });
         view.AddChild(new DirectionalLight3D { RotationDegrees = new(-48, 148, 0), LightEnergy = 1.25f });
+        return (view, picture);
+    }
+    static void Look(SubViewport view, float far, float up) { var cam = new Camera3D { Fov = 30, Current = true }; view.AddChild(cam); var look = new Vector3(0, up, 0); cam.LookAtFromPosition(look + new Vector3(-0.55f, 0.72f, -0.95f).Normalized() * far * 1.08f, look, Vector3.Up); }
+
+    static readonly Dictionary<(string, Vector2I), SubViewport> taken = [];
+    /// <summary>A card for the terminal designer: a piece of furniture, a small room, or a whole terminal. Each picture is taken once and then kept.</summary>
+    /// <param name="keeper">What the pictures live in. They go when it goes.</param>
+    public static Control Piece(string id, Vector2I size, Node keeper)
+    {
+        if (!taken.TryGetValue((id, size), out var had) || !GodotObject.IsInstanceValid(had)) { var made = Piece(id, size); had = taken[(id, size)] = made.GetChild<SubViewport>(0); made.RemoveChild(had); keeper.AddChild(had); made.QueueFree(); }
+        return new TextureRect { Texture = had.GetTexture(), CustomMinimumSize = size, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, MouseFilter = Control.MouseFilterEnum.Ignore };
+    }
+    static Control Piece(string id, Vector2I size)
+    {
+        var (view, picture) = Scene(size); void Inside(Hall h, float far) { var v = HallView.Make(view); v.Set(1, 0); v.Show(h, true); var c = Hall.Corner(h.X, h.Y); v.Position = new(-c.X - h.W / 2f, 0, -c.Y - h.H / 2f); Look(view, far, 0.4f); }
+        if (id == "terminal") { Inside(HallDesigns.Make("seats"), 29); return picture; }
+        if (FieldScreen.IsRoom(id))
+        {
+            var h = new Hall(); h.Paint(id, 10, 10, id == "hall" ? 16 : 14, id == "hall" ? 12 : 13); void Put(string kind, int x, int y, int rot) => h.Put(kind, x, y, rot);
+            switch (id) { case "lounge": Put("sofa", 12, 13, 0); Put("armchair", 14, 11, 3); Put("plant", 14, 13, 0); break; case "kitchen": Put("stove", 12, 13, 0); Put("counter", 10, 13, 0); break; case "quiet": Put("armchair", 11, 13, 0); Put("armchair", 13, 13, 0); Put("plant", 12, 13, 0); break; case "private": Put("table", 11, 11, 0); break; }
+            Inside(h, id == "hall" ? 14 : 12.5f); return picture;
+        }
+        var d = HallPlan.Fitting(id); float wide = MathF.Max(d.W, d.H); view.AddChild(new MeshInstance3D { Mesh = FieldModels.Get(id == "car" ? "hall_car_door" : "hall_" + id), RotationDegrees = new(0, 20, 0) }); Look(view, id == "door" ? 6.5f : id == "car" ? 11 : 2.6f + wide * 2.1f, id is "door" or "car" ? 1.1f : 0.45f); return picture;
+    }
+
+    /// <summary>Sets up a tiny scene for one menu card and takes its picture once.</summary>
+    public static Control Of(FieldTool tool, ThingKind kind, Vector2I size)
+    {
+        var (view, picture) = Scene(size);
         void Slab(float x, float z, float w, float d, string c, float y = 0) => view.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new(w, 0.25f, d) }, Position = new(x, y - 0.13f, z), MaterialOverride = new StandardMaterial3D { AlbedoColor = new(c), Roughness = 1 } });
         void Model(string name) => view.AddChild(new MeshInstance3D { Mesh = FieldModels.Get(name) });
+        if (kind == ThingKind.Terminal && tool == FieldTool.Thing) return Piece("terminal", size);
         float far = 34; const string grass = "6f8a45", dirt = "a5805f", gravel = "a9a296", tar = "4a4e52", white = "e8e8e0";
         switch (tool)
         {
@@ -58,7 +88,7 @@ public static class Pictures
                 if (kind == ThingKind.TieDown) { foreach (float x in new[] { -8.3f, 8.3f }) Slab(x, 0, 0.4f, 16.4f, white, 0.08f); Slab(0, 8.2f, 17, 0.4f, white, 0.08f); Model("tie"); view.AddChild(new PlaneView(FieldPlane.All[0].Type.Shape, Liveries.For("local-pilots", 3)) { RotationDegrees = new(0, 180, 0) }); }
                 if (kind == ThingKind.Hangar) { Model("hangar"); far = 37; } if (kind == ThingKind.Pump) { Slab(0, 0, 17, 17, dirt, 0.06f); Model("pump"); far = 27; } if (kind == ThingKind.Bench) { Model("bench"); far = 14; }
                 if (kind is ThingKind.JetStand or ThingKind.LargeStand) { float s = lawn; Slab(0, 0, s, s, "8d9091", 0.06f); foreach (float x in new[] { -s / 2 + 1.2f, s / 2 - 1.2f }) Slab(x, 0, 0.5f, s, white, 0.1f); Slab(0, 0, 0.5f, s - 8, "e0ab25", 0.1f); view.AddChild(new PlaneView(FieldPlane.Get(kind == ThingKind.JetStand ? "guzzy-violation" : "walterstream-w560").Type.Shape, Liveries.For("local-pilots", 2))); far = s * 1.5f; }
-                if (kind == ThingKind.JetHangar) { Model("jet_hangar"); far = 84; } if (kind == ThingKind.FuelDepot) { Model("fuel_depot"); far = 44; } if (kind == ThingKind.Terminal) { Model("terminal"); far = 47; }
+                if (kind == ThingKind.JetHangar) { Model("jet_hangar"); far = 84; } if (kind == ThingKind.FuelDepot) { Model("fuel_depot"); far = 44; } 
                 break;
             case FieldTool.Runway: case FieldTool.Lengthen: Slab(0, 0, 36, 18, grass); Slab(tool == FieldTool.Runway ? 0 : -6, 0, tool == FieldTool.Runway ? 36 : 24, 11, dirt, 0.08f); for (int i = -1; i < 2; i++) Slab(i * 11, 0, 5, 0.6f, "7a5a40", 0.14f); if (tool == FieldTool.Lengthen) { for (int i = 0; i < 4; i++) Slab(15 - i * 0.9f, 0, 0.9f, 1.5f + i * 2, "f4c95d", 0.2f); Slab(9.5f, 0, 5, 1.8f, "f4c95d", 0.2f); } far = 46; break;
             default:

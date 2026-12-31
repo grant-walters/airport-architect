@@ -17,12 +17,14 @@ public partial class FieldScreen
         A.Money += 200_000; Camera.Set(new(165, 0, -40), 0, 65, 330); await Frames(3);
         await click("Taxiways"); await click("Paved taxiway"); await drag(tile(72, 15), tile(80, 15)); await click("Road"); await drag(tile(53, 25), tile(80, 25)); expect(A.Jobs.Count == 2, $"drag a taxiway and a road ({A.Jobs.Count} jobs)");
         await click("Private jets"); await Place("Jet stand", 74, 17); expect(Of(ThingKind.JetStand) == 1, "order a jet stand");
-        await Place("Private terminal", 76, 23); expect(Of(ThingKind.Terminal) == 1 && A.WillReach(A.Jobs.First(j => j.Thing?.Kind == ThingKind.Terminal).Thing!), "order a terminal, which reaches the road");
+        await TryDesign(drag, click, expect);
         await Place("Fuel depot", 70, 23); expect(Of(ThingKind.FuelDepot) == 1, "order a fuel depot"); await click("Select");
         Until(() => A.Jobs.Count == 0); expect(A.Terminal is not null && A.Comfort > 0, "the builders finish, and comfort goes up"); await Frames(3);
 
-        await click("Guests"); var room = ComfortPlan.Now.Rooms.First(r => r.Cost > 0 && r.Wage > 0 && A.CantAddRoom(r) is null); await click("Room" + room.Id); expect(A.Jobs.Exists(j => j.Kind == JobKind.Room && j.Room == room.Id), $"order a room: {room.Name}");
-        Until(() => A.Jobs.Count == 0); hud.Refresh(); await click("Room" + room.Id); expect(!A.Terminal!.Open(room.Id), "close it"); await click("Room" + room.Id); expect(A.Terminal!.Open(room.Id), "open it again"); await click("Close");
+        // Change it: a kitchen, and close the desk for a moment
+        Chosen = A.Terminal!.Id; hud.Refresh(); await click("Edit terminal"); expect(Designing && !Draft!.Empty, "edit the finished terminal"); await Frames(20); await click("Piecekitchen"); await drag(OnScreen(254, -39), OnScreen(258, -35)); await click("Piecedoor"); await drag(OnScreen(253.6f, -36.5f), OnScreen(253.6f, -36.5f)); await click("Furniture"); await click("Piecearmchair"); await drag(OnScreen(244, -29.5f), OnScreen(246, -29.5f)); await click("Piecestove"); await drag(OnScreen(255, -38.6f), OnScreen(255, -38.6f)); await click("Piececounter"); await drag(OnScreen(258, -38.6f), OnScreen(258, -38.6f));
+        expect(Judged.Level == 2, $"with a kitchen it is comfortable ({string.Join(", ", Judged.Needs.Where(n => n.Level <= 2 && !n.Done).Select(n => $"{n.Text}: {n.Detail}"))})"); await click("Build $"); expect(A.HallJob is { Kind: JobKind.Hall }, "order the change"); await Frames(3); Chosen = A.HallJob!.Id; hud.Refresh(); await click("Edit plan"); expect(Designing && A.HallJob is null && Judged.Level == 2, "take the order back to the drawing board"); await click("Build $");
+        Until(() => A.Jobs.Count == 0); expect(A.Comfort == 2, "the kitchen counts once it's built"); Chosen = A.Terminal.Id; var desk = A.Terminal.Hall!.Fittings.First(f => f.Kind == "desk"); hud.Refresh(); await click("Staff" + desk.Id); expect(desk.Shut && A.Comfort == 0, "close the host desk"); await click("Staff" + desk.Id); expect(!desk.Shut && A.Comfort == 2, "open it again"); await click("Guests"); await Frames(3); await click("Guests");
 
         Chosen = A.Ground.Things.First(t => t.Kind == ThingKind.FuelDepot).Id; int trucks = A.FuelTrucks.Count; await click("Buy a fuel truck"); expect(A.FuelTrucks.Count == trucks + 1, "buy a fuel truck"); Chosen = 0;
         Camera.Set(new(120, 0, -140), 0, 60, 120); await Frames(3); await drag(tile(62, 10), tile(62, 10)); await click("Lights"); expect(A.Jobs.Exists(j => j.Kind == JobKind.Lights), "order runway lights"); await click("Close");
@@ -37,5 +39,21 @@ public partial class FieldScreen
             double was = t.Next!.At; await Frames(30); await click(first ? "Let them go first" : "Let them wait"); expect(!A.Impatient.Contains(t) && (first ? t.Next!.At < was : t.Next!.At == was), first ? "let a jet go first" : "let a jet wait");
         }
         Save(); var again = Aerodrome.Load(Saves.ReadAirport(slot, false)); expect(again.Save() == A.Save(), "save and load");
+    }
+
+    /// <summary>Draws a small terminal from nothing, in the way a player would.</summary>
+    async Task TryDesign(Func<Vector2, Vector2, Task> drag, Func<string, Task> click, Action<bool, string> expect)
+    {
+        Vector2 At(float x, float z) => OnScreen(x, z); async Task Tap(float x, float z) => await drag(At(x, z), At(x, z)); async Task Key_(Key k, bool ctrl = false) { Input.ParseInputEvent(new InputEventKey { Keycode = k, CtrlPressed = ctrl, Pressed = true }); await Frames(3); }
+        await click("Private terminal"); expect(Designing && Piece == "lounge", "open the terminal designer"); Camera.Set(new(248, 0, -32), 0, 65, 60); await Frames(3);
+        await drag(At(241, -39), At(253, -29)); expect(Draft!.Area == 143 && Draft.Rooms.Count == 1, $"drag out a lounge ({Draft.Area} m²)");
+        await Key_(Key.Z, true); expect(Draft!.Empty, "undo it"); await Key_(Key.Y, true); expect(Draft!.Area == 143, "and redo it");
+        await click("Piecedoor"); await Tap(248, -40.2f); await Tap(247, -28.4f); expect(Draft.Fittings.Count == 2 && Judged.Needs[0].Done && Judged.Needs[1].Done, "doors snap to the walls, one to the road and one to the planes");
+        await click("Furniture"); await click("Piecearmchair"); await drag(At(241.5f, -38.6f), At(246, -38.6f)); int seats = Judged.Seats; expect(seats >= 5 && Draft.Fittings.Where(f => f.Kind == "armchair").All(f => f.Rot == 2), $"drag a row of armchairs along a wall, and they turn their backs to it ({seats})");
+        await click("Piecesofa"); await drag(At(241.5f, -36), At(241.5f, -31)); await click("Piecedesk"); await Tap(250, -29); await click("Piecedrinks"); await Tap(252.6f, -32); await click("Piecetoilet"); await Tap(252, -38);
+        expect(Judged.Level == 1 && Judged.Usable, $"with a desk, coffee and toilets it is a basic terminal ({string.Join(", ", Judged.Needs.Where(n => n.Level == 1 && !n.Done).Select(n => $"{n.Text}: {n.Detail}"))}{Judged.Closed})");
+        await click("DesignMove"); var sofa = Draft.Fittings.Last(f => f.Kind == "sofa"); var was = (sofa.X, sofa.Y); var c = sofa.Center; await drag(At(c.X, c.Y), At(247, -33)); expect(Draft!.Fittings.Find(f => f.Id == sofa.Id) is { } moved && (moved.X, moved.Y) != was, "drag a sofa elsewhere");
+        await click("DesignErase"); int before = Draft.Fittings.Count; await Tap(247, -33); expect(Draft!.Fittings.Count == before - 1, "erase it"); await drag(At(243, -34), At(260, -20)); expect(Draft.Area < 143, "erase a corner"); await click("UndoDesign"); expect(Draft!.Area == 143, "and undo that");
+        Point(At(245, -20)); await Frames(3); await Key_(Key.Escape); await Key_(Key.Escape); expect(!Designing, "Escape leaves"); await click("Private jets"); await click("Private terminal"); expect(Draft?.Area == 143, "and the plan is still there"); await click("Build $"); expect(!Designing && A.HallJob is { Kind: JobKind.Build }, "order it"); Camera.Set(new(165, 0, -40), 0, 65, 330); await click("Private jets"); await Frames(3);
     }
 }

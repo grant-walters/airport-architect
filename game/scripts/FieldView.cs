@@ -36,7 +36,7 @@ public partial class FieldView : Node3D
         Plan = new PlanView(); AddChild(Plan);
         paving = new Paving { Inner = 6, Outer = 3 }; AddChild(paving);
         day = new Daylight(); AddChild(day); TownSize = 1; lamps = LightPoints.Make(this); lamps.Mirror(this, paving); lights = AirfieldLights.Make(this, paving); pools = LightPools.Make(this); Weather.Ground(paving); Weather.Lamps.Add(lights.Hanging); day.Mirror.Show(paving.Ground);
-         cars = ThingBatch.Make(this); roofs = ThingBatch.Make(this); things = ThingBatch.Make(this); sites = ThingBatch.Make(this); country = new Scatter(300); AddChild(country); grass = new Scatter(90, 330, false); AddChild(grass); wires = new Scatter(90, 170, false); AddChild(wires);
+         cars = ThingBatch.Make(this); Built = HallView.Make(this); Draft = HallView.Make(this); Rising = HallView.Make(this); things = ThingBatch.Make(this); sites = ThingBatch.Make(this); country = new Scatter(300); AddChild(country); grass = new Scatter(90, 330, false); AddChild(grass); wires = new Scatter(90, 170, false); AddChild(wires);
         people = new PeopleView(400) { HardHat = i => builders.Contains(i), Look = i => looks.TryGetValue(i, out var l) ? (l.shirt, sits.Contains(i), l.bag) : (Colors.White, false, false) }; AddChild(people); people.Under(day.Weather);
         sign = new Label3D { PixelSize = 0.016f, FontSize = 90, OutlineSize = 0, Modulate = new("fff3d0"), Shaded = false, DoubleSided = false }; AddChild(sign);
         roadside = new Label3D { PixelSize = 0.006f, FontSize = 90, OutlineSize = 0, Modulate = new("fff3d0"), Shaded = true, DoubleSided = false }; AddChild(roadside);
@@ -200,12 +200,12 @@ public partial class FieldView : Node3D
     void DrawSites(Aerodrome a)
     {
         long now = shown; foreach (var j in a.Jobs) now = now * 31 + j.Id * 7 + Stage(j) + j.Done * 5;
-        if (now == stage) return; stage = now;
+        if (now == stage && mownWith == Plans) return; stage = now; mownWith = Plans;
         sites.Begin(); foreach (var j in a.Jobs) DrawSite(a, j); sites.End();
-        long cut = shown; foreach (var j in a.Jobs) if (Covered(j)) cut = cut * 31 + j.Id;
+        long cut = shown; if (Plans is { Empty: false }) foreach (int c in a.Planned(Plans).Cells()) cut = cut * 31 + c; foreach (var j in a.Jobs) if (Covered(j)) cut = cut * 31 + j.Id;
         if (cut != mownFor) { mownFor = cut; DrawGrass(a); }
     }
-    long mownFor = -1;
+    long mownFor = -1; Hall? mownWith;
     static bool Covered(Work j) => j.Started && j.Thing is not null && (j.Kind is JobKind.Build or JobKind.Move);
     static int Stage(Work j) => !j.Started ? 0 : j.Progress < 0.3f ? 1 : j.Progress < 0.65f ? 2 : 3;
 
@@ -215,12 +215,12 @@ public partial class FieldView : Node3D
         void Peg(V2 p, float turn = 0) => sites.Add("stake", At(p), new(MathF.Sin(p.X + turn), MathF.Cos(p.Y + turn)));
         if (j.Thing is { } t && j.Kind is JobKind.Build or JobKind.Move or JobKind.Remove)
         {
-            var f = t.Front; var r = new V2(-f.Y, f.X); float wide = t.Def.W * Cell / 2 - 0.35f, deep = t.Def.H * Cell / 2 - 0.35f; var c = t.Center; int at = Stage(j);
+            var f = t.Hall is null ? t.Front : new(0, -1); var r = new V2(-f.Y, f.X); float wide = t.Hall is { } hall ? hall.W / 2f + 2 : t.Def.W * Cell / 2 - 0.35f, deep = t.Hall is { } deeper ? deeper.H / 2f + 2 : t.Def.H * Cell / 2 - 0.35f; var c = t.Center; int at = Stage(j);
             if (at == 0) { foreach (float x in new[] { -wide, wide }) foreach (float z in new[] { -deep, deep }) Peg(c + r * x + f * z); return; }
             int across = Math.Max(1, (int)(wide / 2.2f)), down = Math.Max(1, (int)(deep / 2.2f)); float w = wide * 2 / across, d = deep * 2 / down;
             for (int i = 0; i < across; i++) { float x = -wide + (i + 0.5f) * w; sites.Add("barrier", At(c + r * x - f * deep), To(f)); if (across < 3 ? i == 0 : i == 0 || i == across - 1) sites.Add("barrier", At(c + r * x + f * deep), To(f)); }      // open at the front, where the builders walk in
             for (int i = 0; i < down; i++) { float z = -deep + (i + 0.5f) * d; foreach (float s in new[] { -wide, wide }) sites.Add("barrier", At(c + r * s + f * z), To(r)); }
-            if (j.Kind == JobKind.Remove) return;
+            if (j.Kind == JobKind.Remove || t.Hall is not null) return;
             if (t.Kind == ThingKind.Hangar) { sites.Add("frame" + at, At(c), To(f)); return; }
             bool small = t.Def.W * t.Def.H == 1; sites.Add("supplies", At(c + (small ? r * -0.3f - f * 1.8f : r * 3.4f - f * 5.2f)), To(f)); if (!small) sites.Add("rubble", At(c - r * 4 + f * 2.5f), To(f));
         }
@@ -262,6 +262,7 @@ public partial class FieldView : Node3D
         for (int c = 0; c < Grounds.Cells; c++) if (g[c] != Cover.Grass) taken[c] = true;
         foreach (var t in g.Things) foreach (int c in t.Cells()) taken[c] = true;
         foreach (var j in a.Jobs) if (Covered(j)) foreach (int c in j.Thing!.Cells()) taken[c] = true;
+        if (Plans is { Empty: false }) foreach (int c in a.Planned(Plans).Cells()) if (c >= 0 && c < taken.Length) taken[c] = true;
         foreach (var s in g.Strips) for (int i = 0; i < s.Length; i++) foreach (int c in s.SectionCells(i)) taken[c] = true;
         bool Near(int x, int y) { for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) if (Grounds.In(x + dx, y + dy) && taken[Grounds.At(x + dx, y + dy)]) return true; return false; }
         Color[] petals = [new("f4f1e6"), new("f0cf4a"), new("f4f1e6"), new("c98bc0"), new("e2674a")];
@@ -421,7 +422,9 @@ public partial class FieldView : Node3D
             for (int i = 0; i < p.Size; i++)
             {   // friends follow a step or two behind
                 var f = new V2(MathF.Cos(p.Heading), MathF.Sin(p.Heading)); var side = new V2(-f.Y, f.X);
-                Person((long)p.Trip * 32 + i, p.Pos - f * (i * 0.75f) + side * (i % 2 == 0 ? 0.35f : -0.5f), FieldTuning.Walk, f, PeopleView.Palette[(p.Trip * 7 + i * 5) % PeopleView.Palette.Length], i == 0 && p.Trip % 2 == 0);
+                long key = (long)p.Trip * 32 + i; var at = p.Pos - f * (i * 0.75f) + side * (i % 2 == 0 ? 0.35f : -0.5f);
+                if (who.TryGetValue(key, out int id) && new V2(crowd.X[id], crowd.Y[id]) is var was && V2.Distance(was, at) is > 0.4f and < 14) at = was + V2.Normalize(at - was) * 0.3f;      // catching up, after getting out of a chair
+                Person(key, at, FieldTuning.Walk, f, PeopleView.Palette[(p.Trip * 7 + i * 5) % PeopleView.Palette.Length], i == 0 && p.Trip % 2 == 0);
             }
         }
         SeatsLeft(a);
@@ -429,7 +432,7 @@ public partial class FieldView : Node3D
         {
             if (t.State != BuilderState.Working || a.Jobs.Find(j => j.Id == t.Job) is not { } j) continue;
             float all = V2.Distance(t.Pos, t.Site) / FieldTuning.Walk, k = all < 0.1f ? 1 : Math.Clamp(1 - t.WalkLeft / all, 0, 1);
-            if (j.Kind is JobKind.Desk or JobKind.Room && k >= 1) continue;     // indoors
+            if (j.Kind == JobKind.Desk && k >= 1) continue;     // indoors
             for (int i = 0; i < FieldTuning.BuildersPerTruck; i++)
             {   // once there, they move about the site
                 float spin = (float)a.Time * 0.11f + i * 2.6f + t.Id; bool big = j.Thing is not null; var work = new V2(MathF.Cos(spin), MathF.Sin(spin * 1.3f)) * (big ? 5.5f : 2.6f); bool walk = k < 1 || MathF.Sin((float)a.Time * 0.5f + i * 2) > 0;
