@@ -7,6 +7,15 @@ public sealed record Alert(string Text, Vector2? At, int Craft = 0, bool Bad = t
 
 public sealed partial class Aerodrome
 {
+    /// <summary>"Tie-down 3" or "Small hangar 1", counted in the order they were built.</summary>
+    public string PlaceName(Thing t) => $"{t.Def.Name} {Ground.Things.Where(o => o.Kind == t.Kind).TakeWhile(o => o != t).Count() + 1}";
+    /// <summary>Where a plane goes after a landing, or where it comes from and which runway it takes.</summary>
+    public string Whereabouts(Trip t, Slot m)
+    {
+        var spot = Ground.Find(t.Spot); string place = spot is null ? "" : PlaceName(spot); if (m.Landing) return place.Length > 0 ? $"to {place}" : "";
+        var s = Ground.Strips.Find(s => s.Id == m.Strip) ?? (Ground.Strips.Count(s => s.CantUse(t.Type) is null) == 1 ? Ground.Strips.Find(s => s.CantUse(t.Type) is null) : null);
+        return $"{(place.Length > 0 ? $"from {place}, " : "")}{s?.Name ?? "first free runway"}";
+    }
     static string Lower(ThingKind k) => ThingDef.Get(k).Name.ToLowerInvariant();
 
     /// <summary>What is going wrong right now, worst first, in plain words.</summary>

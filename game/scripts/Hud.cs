@@ -98,7 +98,7 @@ public partial class Hud : CanvasLayer
     public void OpenCategory(string name)
     {
         category = name; Ui.Reveal(shelf, name.Length > 0, new(0, 26), 0.24f); tools.RemoveRange(always, tools.Count - always); counts.Clear();
-        if (name.Length == 0) return; Ui.Clear(items); Callable.From(() => { items.CustomMinimumSize = new(MathF.Min(1040, items.GetChildren().OfType<Control>().Sum(c => c.GetCombinedMinimumSize().X + 6)), 0); shelf.ResetSize(); bottom.ResetSize(); }).CallDeferred();
+        if (name.Length == 0) return; Ui.Clear(items); Callable.From(() => { items.CustomMinimumSize = new(MathF.Min(1040, items.GetChildren().OfType<Control>().Sum(c => c.GetCombinedMinimumSize().X + 6)), 0); shelf.ResetSize(); }).CallDeferred();
         void Pick(string label, string price, string tip, Tool t, Kind k = default) { var b = Ui.Button($"{label}  {price}", () => g.PickTool(t, k), true); b.TooltipText = tip; items.AddChild(b); tools.Add((b, t, k)); b.CustomMinimumSize = new(0, 36); b.Lift = 2; b.Appear(0.02f * items.GetChildCount()); }
         void Things(params Kind[] kinds)
         {

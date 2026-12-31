@@ -27,6 +27,7 @@ public static class Pictures
         "undo" => "<path d='M8 5L4 9l4 4M4 9h10a6 6 0 0 1 0 12h-4'/>",
         "menu" => "<path d='M4 6h16M4 12h16M4 18h16'/>",
         "open" => "<path d='M6 9l6 6 6-6'/>", "closed" => "<path d='M9 6l6 6-6 6'/>",
+        "cross" => "<path d='M5 5l14 14M19 5L5 19'/>", "up" => "<path d='M12 20V5M6 11l6-6 6 6'/>", "down" => "<path d='M12 4v15M6 13l6 6 6-6'/>", "first" => "<path d='M5 4h14M12 21V9M6 14l6-6 6 6'/>",
         _ => "",
     };
     public static Texture2D Icon(string name)
