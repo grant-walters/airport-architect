@@ -39,7 +39,7 @@ public partial class FieldSound : Node3D
     readonly Dictionary<Noise, AudioStreamWav> clips = []; readonly Dictionary<(char kind, int id), Source> sources = [];
     readonly AudioStreamPlayer3D[] shots = new AudioStreamPlayer3D[14]; readonly (float loud, float half)[] shotFrom = new (float, float)[14]; int nextShot; float sinceShot;
     const int Patch = 34; List<(int key, Vector3 at)> nearPatches = []; List<Thing> nearRoofs = [];
-    readonly List<(double wait, Vector3 at, float strength, float far)> thunder = []; readonly AudioStreamPlayer3D[] booms = new AudioStreamPlayer3D[9]; int nextBoom; float sinceBoom = 9, boomed;
+    readonly List<(double wait, Vector3 at, float strength, float far)> thunder = []; readonly AudioStreamPlayer3D[] booms = new AudioStreamPlayer3D[12]; int nextBoom; float sinceBoom = 9, boomed;
     static FieldSound? here; AudioStreamPlayer sample = null!; float sampleLeft; double breeze; Conditions sky = new(); Vector2 blow = new(3, 0);
     readonly Dictionary<int, (double wait, int left, Noise what)> crews = []; readonly Dictionary<int, CraftState> planeWas = []; readonly Dictionary<int, CarState> carWas = [];
     readonly Random luck = new(); Task<Dictionary<Noise, SoundMaker.Clip>>? making; bool ready; float speed, waited; Vector3 ear; long lastTick;
@@ -273,7 +273,7 @@ public partial class FieldSound : Node3D
 
     /// <summary>
     /// A flash of lightning at this place on the ground, in metres. Its thunder follows after as long as sound takes to get to the camera,
-    /// three seconds for each kilometre, on a real clock at any game speed. Far away it is softer, duller and has no crack.
+    /// three seconds for each kilometre, on a real clock at any game speed. Far away it is a soft, deep rumble without a crack.
     /// Does nothing where no airfield is on screen.
     /// </summary>
     public static void Thunder(Vector2 where, float strength)
@@ -283,10 +283,12 @@ public partial class FieldSound : Node3D
     void Boom(Vector3 at, float strength, float far)
     {
         if (sinceBoom < 1.2f) return; sinceBoom = 0;      // in a fast game, flashes come close together
-        float loud = 1.7f * (0.5f + 0.5f * strength) * MathF.Pow(1500 / (1500 + far), 0.9f) * (speed > 1 ? 0.5f + 0.5f * Hush(speed) : 1), crack = 1 - Ease(700, 4000, far), slam = 1 - 0.75f * Ease(2500, 9000, far), pitch = Mathf.Lerp(1.12f, 0.78f, Ease(400, 6000, far)) * (0.94f + luck.NextSingle() * 0.12f);
-        void Play(Noise n, float k, float p) { if (k < 0.002f) return; var b = booms[nextBoom++ % booms.Length]; b.Stream = clips[n]; b.Position = at; b.VolumeDb = Db(MathF.Min(k, 1.2f)); b.PitchScale = p; b.Play(); }
-        boomed = MathF.Min(1, loud * 2.5f); Play(Noise.Slam, loud * slam, pitch);
-        Play(luck.Next(3) switch { 0 => Noise.Roll1, 1 => Noise.Roll2, _ => Noise.Roll3 }, loud * 0.9f, pitch); Play(Noise.Crack, loud * crack * 0.8f, pitch);
+        // Close by it cracks and slams. From some two kilometres on, only a deep rumble that swells in is left, and it comes from a wider part of the sky
+        float hush = speed > 1 ? 0.5f + 0.5f * Hush(speed) : 1, power = (0.5f + 0.5f * strength) * hush, near = 1 - Ease(900, 2300, far), crack = 1 - Ease(700, 1700, far), pitch = 0.94f + luck.NextSingle() * 0.12f;
+        float close = 1.05f * power * MathF.Pow(1500 / (1500 + far), 0.9f) * near, away = 1.2f * power * MathF.Pow(1500 / (1500 + far), 1.1f) * (1 - 0.45f * near); int pick = luck.Next(3);
+        void Play(Noise n, float k, float p, float wide) { if (k < 0.002f) return; var b = booms[nextBoom++ % booms.Length]; b.Stream = clips[n]; b.Position = at; b.VolumeDb = Db(MathF.Min(k, 1.2f)); b.PitchScale = p; b.PanningStrength = 1.7f * (1 - wide); b.Play(); }
+        boomed = MathF.Min(1, close * 4); Play(Noise.Slam, close, pitch, 0); Play(Noise.Roll1 + pick, close * 0.9f, pitch, 0.2f); Play(Noise.Crack, close * crack * 0.8f, pitch, 0);
+        Play(Noise.Far1 + (pick + 1) % 3, away, pitch * Mathf.Lerp(1.1f, 0.82f, Ease(1500, 6000, far)), 0.6f);
     }
 
     void Birds(Aerodrome a, float dt, List<Vector2> trees, float calm, float dark)

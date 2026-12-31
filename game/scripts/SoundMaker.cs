@@ -4,7 +4,7 @@ using System.Threading.Tasks;
 
 namespace AirportGame;
 
-public enum Noise { PropIdle, PropRun, Turbine, JetIdle, JetRun, Pickup, Car, Pump, Grass, Leaves, Cricket, Rain, Drops, Roof, Gale, Starter, Stop, Squeak, Thump, Door, Hammer1, Hammer2, Hammer3, Metal, Saw, Shovel1, Shovel2, Tamp, Robin, Whistle, Trill, Lark, Dove, Chirp, Owl, Crack, Slam, Roll1, Roll2, Roll3 }
+public enum Noise { PropIdle, PropRun, Turbine, JetIdle, JetRun, Pickup, Car, Pump, Grass, Leaves, Cricket, Rain, Drops, Roof, Gale, Starter, Stop, Squeak, Thump, Door, Hammer1, Hammer2, Hammer3, Metal, Saw, Shovel1, Shovel2, Tamp, Robin, Whistle, Trill, Lark, Dove, Chirp, Owl, Crack, Slam, Roll1, Roll2, Roll3, Far1, Far2, Far3 }
 
 /// <summary>
 /// Works out every airfield sound from sine waves and random noise, so the game holds no recordings and no sound files.
@@ -43,6 +43,7 @@ public static class SoundMaker
             Noise.Grass => Air(r, 420, 90, 0.10f), Noise.Leaves => Air(r, 2100, 700, 0.16f), Noise.Cricket => Cricket(r),
             Noise.Rain => Loop(Shower(r, 0, 0, 0.9f), 7000), Noise.Drops => Loop(Shower(r, 130, 1700, 0.05f), 6500), Noise.Roof => Loop(Shower(r, 260, 820, 0.12f), 5200), Noise.Gale => Gale(r),
             Noise.Crack => Shot(Crack(r)), Noise.Slam => Shot(Slam(r)), Noise.Roll1 => Shot(Roll(r, 6.5f, 7)), Noise.Roll2 => Shot(Roll(r, 8, 9)), Noise.Roll3 => Shot(Roll(r, 5, 5)),
+            Noise.Far1 => Shot(Rumble(r, 13, 9)), Noise.Far2 => Shot(Rumble(r, 15, 11)), Noise.Far3 => Shot(Rumble(r, 11, 7)),
             Noise.Starter => Shot(Starter(r)), Noise.Stop => Shot(Stop(r)), Noise.Squeak => Shot(Squeak(r)), Noise.Thump => Shot(Thump(r)), Noise.Door => Shot(Door(r)),
             Noise.Hammer1 => Shot(Knock(r, 410, 1)), Noise.Hammer2 => Shot(Knock(r, 465, 0.9f)), Noise.Hammer3 => Shot(Knock(r, 365, 1.1f)), Noise.Metal => Shot(Metal(r)),
             Noise.Saw => Shot(Saw(r)), Noise.Shovel1 => Shot(Shovel(r, 0.26f)), Noise.Shovel2 => Shot(Shovel(r, 0.34f)), Noise.Tamp => Shot(Tamp(r)),
@@ -257,6 +258,25 @@ public static class SoundMaker
     {
         var b = Room(seconds); for (int i = 0; i < booms; i++) { float x = i / (float)booms, at = x * seconds * 0.6f + r.NextSingle() * 0.3f, len = 1.2f + r.NextSingle() * 1.3f; if (at + len > seconds) len = seconds - at; Puff(b, r, at, len, (0.5f + r.NextSingle()) * (1 - x * 0.75f) * MathF.Min(1, 0.5f + i * 0.5f), 120 + r.NextSingle() * 130, 0.7f, 0.09f + r.NextSingle() * 0.15f); }
         return Filter(Filter(b, Pass.Low, 900), Pass.High, 45);
+    }
+
+    /// <summary>
+    /// Thunder from kilometres away. The air has taken everything sharp out of it: it swells in, rolls up and down as sound from farther along
+    /// the flash arrives, and comes back from the hills again and again, each time later, softer and duller.
+    /// </summary>
+    static float[] Rumble(Random r, float seconds, int swells)
+    {
+        var b = Room(seconds); float spread = seconds * 0.42f;
+        for (int i = 0; i < swells; i++)
+        {
+            float x = i / (float)swells, len = 2.2f + r.NextSingle() * 2.2f, loud = (0.25f + 1.3f * MathF.Pow(r.NextSingle(), 1.5f)) * (i == 0 ? 0.5f : 1 - 0.6f * x);
+            Puff(b, r, x * spread + r.NextSingle() * 0.4f, len, loud, 62 + r.NextSingle() * 75, 0.7f, 0.45f + r.NextSingle() * 0.5f);
+        }
+        var dry = Filter(b, Pass.Low, 260); var hills = Filter(dry, Pass.Low, 170); var wet = (float[])dry.Clone();
+        for (int i = 0; i < 16; i++) { float late = 0.35f + 5.2f * MathF.Pow((i + r.NextSingle()) / 16, 1.3f); Mix(wet, hills, 0.36f * MathF.Exp(-late * 0.35f), (int)(late * Rate)); }
+        float top = 1e-6f; foreach (float v in wet) top = MathF.Max(top, MathF.Abs(v));
+        for (int i = 0; i < wet.Length; i++) { float left = 1 - i / (float)wet.Length; wet[i] = MathF.Tanh(wet[i] / top * 1.2f) * MathF.Min(1, left * 3); }
+        return Filter(Filter(wet, Pass.Low, 420), Pass.High, 34);
     }
 
     /// <summary>A whistled note that slides from one pitch to another, with an optional quick wobble.</summary>
