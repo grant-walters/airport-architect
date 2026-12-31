@@ -122,11 +122,6 @@ def wing_roof():
     return t
 
 
-def edge_light():
-    t = Thing('edge_light'); t.box(0, 0, 0, .34, .05, .34, 'concrete', r=.01); t.rod((0, .05, 0), (0, .32, 0), .035, 'yellow', 6); t.box(0, .3, 0, .17, .2, .17, 'warm', LAMP, .05)
-    return t
-
-
 def wing_quiet():
     return wing('wing_quiet', quiet)
 
@@ -135,7 +130,7 @@ def wing_rooms():
     return wing('wing_rooms', meeting)
 
 
-ALL = [jet_hangar, fuel_depot, wing_quiet, wing_rooms, wing_roof, edge_light]
+ALL = [jet_hangar, fuel_depot, wing_quiet, wing_rooms, wing_roof]
 
 if __name__ == '__main__':
     main(ALL)

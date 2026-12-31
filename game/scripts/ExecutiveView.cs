@@ -39,12 +39,6 @@ public partial class FieldView
         }
     }
 
-    void DrawEdgeLights(Strip s)
-    {
-        if (!s.Lit) return; foreach (var p in EdgeLights(s)) things.Add("edge_light", At(p), To(s.Along));
-    }
-    static IEnumerable<V2> EdgeLights(Strip s) { var side = Side(s.Along) * (s.Wide * Cell / 2 + 1); for (int i = 0; i <= s.Length; i += 4) { var m = s.Start + s.Along * (i * Cell); yield return m + side; yield return m - side; } }
-
     /// <summary>Everything of this stage that moves or changes with the time of day. Cars go in the same batch as the others.</summary>
     void DrawJets(Aerodrome a, float alpha, float dt, Vector3 camera, int selected, Func<object, Vector3, float, (Vector3 at, float yaw)> between)
     {
@@ -75,11 +69,6 @@ public partial class FieldView
         roofs.End();
 
         if (Night <= 0.1f) return;
-        foreach (var s in a.Ground.Strips) if (s.Lit)
-            {
-                foreach (var p in EdgeLights(s)) lamps.Add(At(p, 0.45f), new("ffe9bd"), 1.5f * Night, 3.2f);
-                var side = Side(s.Along); for (int k = -3; k <= 3; k++) { lamps.Add(At(s.Start - s.Along * 1.5f + side * k * 2.6f, 0.4f), new("38ff72"), 1.3f * Night, 3); lamps.Add(At(s.Start + s.Along * (s.Length * Cell + 1.5f) + side * k * 2.6f, 0.4f), new("ff3a2a"), 1.3f * Night, 3); }
-            }
         foreach (var t in a.Ground.Things)
         {
             var (ahead, up, n) = t.Kind switch { ThingKind.Terminal => (8f, 3f, 3), ThingKind.JetHangar => (16f, 7.6f, 3), ThingKind.FuelDepot => (3f, 4.4f, 2), _ => (0f, 0f, 0) };

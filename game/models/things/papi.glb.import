@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://3gfb2jvjirmg"
-path="res://.godot/imported/edge_light.glb-b88546504bcd83d83434f78ba9f73683.scn"
+uid="uid://ds8nc4wboinxl"
+path="res://.godot/imported/papi.glb-621ae223b2b34ee3a211bca0a212b136.scn"
 
 [deps]
 
-source_file="res://models/things/edge_light.glb"
-dest_files=["res://.godot/imported/edge_light.glb-b88546504bcd83d83434f78ba9f73683.scn"]
+source_file="res://models/things/papi.glb"
+dest_files=["res://.godot/imported/papi.glb-621ae223b2b34ee3a211bca0a212b136.scn"]
 
 [params]
 

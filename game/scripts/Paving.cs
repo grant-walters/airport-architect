@@ -35,6 +35,10 @@ public partial class Paving : Node3D
     /// <summary>Surrounds an airfield with farmland, and lets the public road run on to the horizon.</summary>
     public void Country(Rect2 land, float road) { ground.SetShaderParameter("country", true); ground.SetShaderParameter("land", new Vector4(land.Position.X, land.Position.Y, land.End.X, land.End.Y)); ground.SetShaderParameter("road", road); }
 
+    readonly List<ShaderMaterial> followers = [];
+    /// <summary>Tells another material what is paved, now and after every change.</summary>
+    public void Follow(ShaderMaterial m) { followers.Add(m); m.SetShaderParameter("area", new Vector4(X0, Z0, W, H)); if (ground.GetShaderParameter("edges") is { VariantType: not Variant.Type.Nil } e) m.SetShaderParameter("edges", e); }
+
     public void Begin() { foreach (var f in filled) Array.Clear(f); at.Clear(); colors.Clear(); order.Clear(); }
 
     /// <summary>Paves a rectangle. Pieces that touch become one surface.</summary>
@@ -140,7 +144,7 @@ public partial class Paving : Node3D
 
     void Show((byte[] edges, byte[]? soil) d)
     {
-        ground.SetShaderParameter("edges", ImageTexture.CreateFromImage(Image.CreateFromData(W, H, false, Image.Format.Rgbah, d.edges)));
+        var map = ImageTexture.CreateFromImage(Image.CreateFromData(W, H, false, Image.Format.Rgbah, d.edges)); ground.SetShaderParameter("edges", map); foreach (var m in followers) m.SetShaderParameter("edges", map);
         ground.SetShaderParameter("earthy", d.soil is not null);
         if (d.soil is not null) ground.SetShaderParameter("soil", ImageTexture.CreateFromImage(Image.CreateFromData(W, H, false, Image.Format.Rgh, d.soil)));
     }
