@@ -312,7 +312,7 @@ public sealed partial class Aerodrome
         if (soon) Please(t, FieldTuning.BrokenPromise / 2);
         if (t.Moves[0].Done) MakeRoom(t, second + Unsure(t), true);
         if (t.Visitor && !t.Moves[0].Done) t.Spot = FreeSpot(t, first, second + Unsure(t))!.Id;
-        Measure(t); return (true, $"{t.Name} says yes to {what}{(soon ? ", but doesn't love the short notice" : "")}.");
+        ComeBackLater(t); Measure(t); return (true, $"{t.Name} says yes to {what}{(soon ? ", but doesn't love the short notice" : "")}.");
     }
 
     // ---- Changing what was promised ----
@@ -328,7 +328,7 @@ public sealed partial class Aerodrome
     {
         if (NearestFree(t, after) is not { } o) return $"There is no free time soon enough after that for {t.Name}. {(t.Moves[0].Done ? "Keep" : "Cancel the flight, or keep")} the runway open for it.";
         if (!t.Moves[0].Done || t.Moves.Count < 2) return Propose(t, o.First, o.Second).words;
-        t.Moves[1].Wanted ??= t.Moves[1].At; Agreed(t, t.Moves[1], o.Second); t.Moves[1].At = o.Second; MakeRoom(t, o.Second + Unsure(t), true); return $"{t.Name} is here already, and will {(t.Visitor ? "leave" : "come back")} {When(o.Second)} instead.";      // no choice
+        t.Moves[1].Wanted ??= t.Moves[1].At; Agreed(t, t.Moves[1], o.Second); t.Moves[1].At = o.Second; MakeRoom(t, o.Second + Unsure(t), true); ComeBackLater(t); return $"{t.Name} is here already, and will {(t.Visitor ? "leave" : "come back")} {When(o.Second)} instead.";      // no choice
     }
 
     /// <summary>Takes back a promise. People remember, more so at short notice. Someone already in the air can't be cancelled.</summary>

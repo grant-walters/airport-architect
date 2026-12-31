@@ -34,6 +34,8 @@ public static class FieldTuning
     /// </summary>
     public const double MoveSure = 0.4, MoveNever = 2.4;
     public const int MostNoes = 2, MoveNotice = 20, ShortestStay = 30;
+    /// <summary>Minutes people who are ready to go will wait when their flight is moved. For longer they go home first. A guess.</summary>
+    public const float WaitAboard = 100;
     public const float LateAfter = 15, GiveUpAfter = 50;
     public const int MaxSeveralDays = 3;
     /// <summary>In daylight somebody turns up after this many minutes without a request, so there is always something to answer soon.</summary>

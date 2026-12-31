@@ -154,4 +154,17 @@ public class ExecutiveTests
         if (spare) { Assert.Null(no); Assert.True(first.Moves[0].At > w); Assert.NotEqual(first.Spot, second.Spot); }
         else { Assert.NotNull(no); Assert.Equal(w, first.Moves[0].At); Assert.Equal(w + 30, first.Moves[1].At); Assert.Equal(spot, first.Spot); Assert.Equal(w + 60, jet.Next!.At); }
     }
+
+    [Fact]
+    public void Jet_guests_go_back_to_town_when_their_plane_leaves_tomorrow_instead()
+    {
+        var a = Ready(1, all); Trip? t = null; Party? P() => a.Parties.Find(x => t is not null && x.Trip == t.Id && x.Departing);
+        while (P() is not { State: PartyState.Lounge })
+        {
+            a.Step(); Assert.True(a.Now < 1440 * 4, "no jet guests waited to leave"); foreach (var x in a.Impatient.ToList()) a.LetWait(x);
+            if (t is null or { State: TripState.Over } && a.Asking.FirstOrDefault(x => x.Jet && x.Visitor && a.Clashes(x).Count == 0) is { } y && a.Approve(y) is null) t = y;
+        }
+        double tomorrow = Math.Floor(a.Now / 1440 + 1) * 1440; t!.Limit = 1e9; t.Refused = 2e9; var (yes, words) = a.Propose(t, t.Moves[0].At, tomorrow + 600); Assert.True(yes, words);
+        while (a.Now < tomorrow + 120) a.Step(); Assert.DoesNotContain(a.Parties, x => x.Trip == t.Id); while (!t.Moves[1].Done) { a.Step(); Assert.True(a.Now < tomorrow + 700); }
+    }
 }

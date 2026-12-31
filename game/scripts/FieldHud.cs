@@ -209,7 +209,7 @@ public partial class FieldHud : CanvasLayer
         void Update()
         {
             if (t.State != TripState.Asking) return;
-            var c = A.Clashes(t); clash.Text = c.Count > 0 ? c[0] : ""; clash.Visible = c.Count > 0; var cant = A.CantApprove(t); yes.Disabled = cant is not null; yes.Text = c.Count > 0 && cant is null ? "Approve anyway" : "Approve"; yes.TooltipText = c.Count > 0 && cant is null ? "Somebody will have to wait, and waits over 15 minutes cost goodwill" : "";
+            var c = A.Clashes(t); var cant = A.CantApprove(t); clash.Text = cant ?? c.FirstOrDefault() ?? ""; clash.Visible = clash.Text.Length > 0; yes.Disabled = cant is not null; yes.Text = c.Count > 0 && cant is null ? "Approve anyway" : "Approve"; yes.TooltipText = c.Count > 0 && cant is null ? "Somebody will have to wait, and waits over 15 minutes cost goodwill" : "";
             if (t.Noes > 0) { clash.Visible = true; clash.Text = $"{clash.Text} Said no once. One more no and they go elsewhere.".Trim(); }
         }
         Update(); rightLive.Add(Update);
