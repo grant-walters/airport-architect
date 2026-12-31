@@ -4,7 +4,7 @@ using System.Threading.Tasks;
 
 namespace AirportGame;
 
-public enum Noise { PropIdle, PropRun, Turbine, Pickup, Car, Pump, Wind, Crickets, Starter, Stop, Squeak, Thump, Door, Hammer1, Hammer2, Hammer3, Metal, Saw, Shovel1, Shovel2, Tamp, Robin, Whistle, Trill, Lark, Dove, Chirp, Owl }
+public enum Noise { PropIdle, PropRun, Turbine, Pickup, Car, Pump, Grass, Leaves, Cricket, Starter, Stop, Squeak, Thump, Door, Hammer1, Hammer2, Hammer3, Metal, Saw, Shovel1, Shovel2, Tamp, Robin, Whistle, Trill, Lark, Dove, Chirp, Owl }
 
 /// <summary>
 /// Works out every airfield sound from sine waves and random noise, so the game holds no recordings and no sound files.
@@ -40,7 +40,7 @@ public static class SoundMaker
             Noise.Turbine => Loop(Turbine(r), 7000),
             Noise.Pickup => Loop(Wheels(r, 1350, 6, 0.8f), 3200), Noise.Car => Loop(Wheels(r, 1650, 4, 1.3f), 3000),
             Noise.Pump => Loop(PumpHum(r), 1800),
-            Noise.Wind => Wind(r), Noise.Crickets => Crickets(r),
+            Noise.Grass => Air(r, 420, 90, 0.10f), Noise.Leaves => Air(r, 2100, 700, 0.16f), Noise.Cricket => Cricket(r),
             Noise.Starter => Shot(Starter(r)), Noise.Stop => Shot(Stop(r)), Noise.Squeak => Shot(Squeak(r)), Noise.Thump => Shot(Thump(r)), Noise.Door => Shot(Door(r)),
             Noise.Hammer1 => Shot(Knock(r, 410, 1)), Noise.Hammer2 => Shot(Knock(r, 465, 0.9f)), Noise.Hammer3 => Shot(Knock(r, 365, 1.1f)), Noise.Metal => Shot(Metal(r)),
             Noise.Saw => Shot(Saw(r)), Noise.Shovel1 => Shot(Shovel(r, 0.26f)), Noise.Shovel2 => Shot(Shovel(r, 0.34f)), Noise.Tamp => Shot(Tamp(r)),
@@ -178,27 +178,24 @@ public static class SoundMaker
 
     // ---- Countryside ----
 
-    static Clip Wind(Random r)
+    /// <summary>Moving air, for one place: low over grass, higher in leaves. The gusts are added while playing, because they travel.</summary>
+    static Clip Air(Random r, float hz, float floor, float flutter)
     {
-        const int seconds = 16; int n = seconds * Rate; var both = new float[n * 2];
-        for (int side = 0; side < 2; side++)
-        {
-            var low = Filter(Filter(Hiss(r, n), Pass.Low, 330, 0.6f, true), Pass.High, 70, 0.6f, true); var leaves = Filter(Hiss(r, n), Pass.Band, 2300, 0.5f, true);
-            for (int i = 0; i < n; i++) { double t = i / (double)n - side * 0.02; float gust = 0.75f + 0.11f * Sin(t * 2 + 0.1) + 0.08f * Sin(t * 3 + 0.4) + 0.05f * Sin(t * 7); both[i * 2 + side] = low[i] * 2.4f * gust + leaves[i] * 0.42f * gust * gust; }
-        }
-        return new(Even(both, 0.07f), true, true);
+        const int seconds = 8; var b = Filter(Filter(Hiss(r, seconds * Rate), Pass.Band, hz, 0.45f, true), Pass.High, floor, 0.7f, true);
+        for (int i = 0; i < b.Length; i++) { double t = i / (double)b.Length; b[i] *= 1 + flutter * (Sin(t * 11) + Sin(t * 17 + 0.3) + Sin(t * 29 + 0.7)); }
+        return new(Even(Filter(b, Pass.Low, hz * 2.2f, 0.7f, true), 0.1f), true, false);
     }
 
-    static Clip Crickets(Random r)
+    /// <summary>One cricket. The game puts several about in the grass, each at its own pitch and pace.</summary>
+    static Clip Cricket(Random r)
     {
-        const int seconds = 12; int n = seconds * Rate; var both = new float[n * 2];
-        foreach (var (hz, times, pulses, pan, loud) in new[] { (4150f, 17, 3, 0.25f, 1f), (4480f, 21, 3, 0.8f, 0.6f), (3850f, 13, 4, 0.55f, 0.45f), (4700f, 15, 2, 0.05f, 0.3f) })      // each keeps its own time
-            for (int k = 0; k < times; k++) for (int p = 0; p < pulses; p++)
-            {
-                int from = (int)((k + Rand(r) * 0.03f + 0.1f) * n / times + p * 0.034 * Rate), len = (int)(0.022f * Rate);
-                for (int i = 0; i < len; i++) { float x = i / (float)len, v = Sin(hz * i / Rate) * MathF.Pow(MathF.Sin(x * MathF.PI), 1.5f) * loud; int at = (from + i) % n; both[at * 2] += v * (1 - pan); both[at * 2 + 1] += v * pan; }
-            }
-        return new(Even(both, 0.05f), true, true);
+        const int seconds = 6, times = 9; var b = Room(seconds);
+        for (int k = 0; k < times; k++) for (int p = 0; p < 3; p++)
+        {
+            int from = (int)((k + Rand(r) * 0.05f + 0.1f) * b.Length / times + p * 0.034 * Rate), len = (int)(0.022f * Rate);
+            for (int i = 0; i < len; i++) b[(from + i) % b.Length] += Sin(4200.0 * i / Rate) * MathF.Pow(MathF.Sin(i / (float)len * MathF.PI), 1.5f);
+        }
+        return new(Even(b, 0.09f), true, false);
     }
 
     /// <summary>A whistled note that slides from one pitch to another, with an optional quick wobble.</summary>

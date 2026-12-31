@@ -90,7 +90,7 @@ public partial class FieldScreen : Node3D
             if (!A.StageDone && A.Ticks % 50 < 5 && A.NextStage().All(r => r.Done)) { A.StageDone = true; Paused = true; hud.Open(FieldWindow.Next); }
         }
         View.Draw(A, (float)Math.Clamp(carry / Tuning.Tick, 0, 1), sdt, Camera.Cam.GlobalPosition, Chosen);
-        sound.Hear(A, (float)delta, Paused ? 0 : Speed, Camera.Cam.GlobalPosition);
+        sound.Hear(A, (float)delta, Paused ? 0 : Speed, Camera.Cam.GlobalPosition, View.Trees);
         double now = Time.GetTicksMsec() / 1000.0;
         for (int i = floating.Count - 1; i >= 0; i--) { var (l, born) = floating[i]; float k = (float)(now - born) / 2.2f; if (k >= 1) { l.QueueFree(); floating.RemoveAt(i); continue; } l.Position += Vector3.Up * (float)delta * 5; l.Modulate = Ui.Good with { A = 1 - k * k }; }
         Finished(); pointer = GetViewport().GetMousePosition(); DrawPlans(); pointer = null;
@@ -463,6 +463,8 @@ public partial class FieldScreen : Node3D
             await Click("Runways"); await Click("Extend runway"); Expect(Tool == FieldTool.Lengthen, "pick the lengthening tool"); await Click("Select");
             while (A.Day == 1) A.Step(); A.Trips.RemoveAll(x => x.State == TripState.Asking); while (!A.Quiet) A.Step(); await Frames(2); await Click("100×"); Expect(Speed == 100, "a faster speed at night");
             while (A.Quiet) A.Step(); await Frames(3); Expect(Speed == 10, "which drops back when someone is up");
+            await Click("Menu"); var slider = hud.FindChildren("VolumeNature", "HSlider", true, false).OfType<HSlider>().First(); var bar = slider.GetGlobalRect(); float loud = Volumes.Get(Channel.Nature), screen = GetViewport().GetScreenTransform().Scale.X;
+            await Drag(bar.GetCenter() * screen, new Vector2(bar.Position.X + bar.Size.X * 0.2f, bar.GetCenter().Y) * screen); Expect(Volumes.Get(Channel.Nature) is > 0.1f and < 0.3f, "turn nature down"); Volumes.Set(Channel.Nature, loud); await Click("Close");
             await Click("Pause"); Save(); var again = Aerodrome.Load(Saves.ReadAirport(slot, false)); Expect(again.Save() == A.Save(), "save and load");
         }
         catch (Exception e) { GD.PrintErr(e.Message); fails++; }

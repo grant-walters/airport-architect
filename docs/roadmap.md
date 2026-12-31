@@ -24,7 +24,7 @@ Each step should end with a version that is playable and worth keeping. If the p
 - The money has been checked mostly with an automatic player, which needs 6 to 9 days for the stage. The aim is that a person who saves for it paves the first runway after about two hours of play. Prices were raised and paving made cheaper after the first long playtest, and nobody has played with the new ones yet.
 - The longest quiet stretch between daytime requests is still up to about three game hours, a minute and a half at 10×.
 - Planes always land and take off in the same direction. There is no wind.
-- The sounds are made by code and were balanced by measuring. Nobody has judged them by ear yet.
+- The sounds are made by code and balanced by measuring. The second version, with quieter nature, hasn't been judged by ear yet.
 - Runways can't cross, and nor can roads and taxiways.
 - Closing only part of a runway, and using a taxiway as a temporary one, wait for the next stage.
 - The next stage isn't built, so an airfield that reaches it just carries on.
