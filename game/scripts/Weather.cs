@@ -8,6 +8,8 @@ namespace AirportGame;
 /// <summary>What the sky is doing. Shares run from 0 to 1, wind is in metres a second and From is where it comes from, in degrees: 270 is west.</summary>
 public readonly record struct Conditions(float Rain = 0, float Fog = 0, float Cloud = 0, float Wind = 3, float From = 250)
 {
+    /// <summary>A clear day with a light wind. Without this, new() would mean all zeros, and so no wind at all.</summary>
+    public Conditions() : this(0, 0, 0, 3, 250) { }
     public static readonly Dictionary<string, Conditions> Named = new()
     {
         ["clear"] = new(), ["calm"] = new(Wind: 0.4f), ["breezy"] = new(Cloud: 0.25f, Wind: 8), ["overcast"] = new(Cloud: 0.9f, Wind: 5), ["drizzle"] = new(0.25f, 0.18f, 0.85f, 3), ["rain"] = new(0.65f, 0.16f, 1, 7),
