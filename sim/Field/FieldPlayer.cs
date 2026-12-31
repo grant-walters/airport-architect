@@ -18,7 +18,7 @@ public sealed class FieldPlayer(Aerodrome a, bool careful = true)
         {
             if (a.Now < t.Asked + 4) continue;
             if (!careful) { if (a.Approve(t) is not null) a.Decline(t); continue; }
-            if (a.Clashes(t).Count == 0) a.Approve(t); else if (a.NearestFree(t) is { Likely: true }) a.Offer(t); else { Refused.Add(a.Clashes(t)[0]); a.Decline(t); }
+            if (a.Clashes(t).Count == 0) a.Approve(t); else if (a.NearestFree(t) is { } o && a.Chance(t, o.First, o.Second) >= 0.7) a.Propose(t, o.First, o.Second); else { Refused.Add(a.Clashes(t)[0]); a.Decline(t); }
         }
         foreach (var home in a.FreeHomes.ToList())
         {   // keeps three tie-downs for visitors

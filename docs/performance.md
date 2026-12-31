@@ -48,7 +48,7 @@ At 60 frames a second there are 16.7 ms for each frame, so the first row used to
 | Part | Today | Tested bigger | What to do |
 | --- | --- | --- | --- |
 | Bags on belts | About 1 µs a step | 3,700 bags on 7,400 belt tiles: 13 µs | Nothing yet. If belts ever get slow, store the gaps between bags instead of their positions, as [Factorio does](https://cf-www.factorio.com/blog/post/fff-176), so a freely moving belt changes only two numbers |
-| Ground vehicles | About 1 µs | 200 driving: 26 µs. 500: 171 µs | Done. Each vehicle now checks only those within a few meters (`Nearby` in `Vehicles.cs`) and gets exactly the same answer. Checking every other one took 125 and 580 µs. Moving 200 of them smoothly on screen takes about 0.15 ms a frame |
+| Ground vehicles | About 1 µs | 200 driving: 26 µs. 500: 171 µs | Done. Each vehicle now checks only those within a few meters (`Nearby` in `Vehicles.cs`) and gets exactly the same answer. Checking every other one took 125 and 580 µs. Deciding who gives way to whom takes about 0.2 ms for 10 vehicles among 200 people, and 3 ms for 200, but only about twelve times a second |
 | Planes | About 4 µs | Not tested | They check each other too, but even a hub has few enough |
 | Bigger maps, more floors | 160 × 64 tiles | 240 × 240 in the crowd test | Route maps are the main cost. Give each floor its own maps, joined at stairs and lifts, so building on one floor leaves the others alone |
 

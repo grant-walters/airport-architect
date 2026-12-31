@@ -65,8 +65,8 @@ The first campaign stage is its own simulation, in `sim/Field/`. It runs without
 | `FieldTuning.cs` | Every number of this stage |
 | `Grounds.cs` | The land in 9 metre tiles: surfaces, buildings and runways |
 | `Aerodrome.cs` | The whole state, the clock, midnight, leases, money, saving |
-| `Requests.cs` | Who asks for what, what clashes, the nearest free time |
-| `Traffic.cs` | Planes in the air and on the ground. A plane reserves its whole route before it moves, so two never meet head on |
+| `Requests.cs` | Who asks for what, what clashes, and asking a pilot to come at another time |
+| `Traffic.cs` | Planes in the air and on the ground. Where two routes meet, the planes agree who goes first before the second one sets off, see below |
 | `People.cs` | Pilots, friends and their cars |
 | `Works.cs` | Orders, builder trucks and runway closures |
 | `Words.cs` | Turns it into sentences |
@@ -75,12 +75,25 @@ The first campaign stage is its own simulation, in `sim/Field/`. It runs without
 
 `Aerodrome.Save` writes the entire state, including the random numbers still to come, so a loaded airfield carries on exactly as it would have. A new field on any of its classes is saved without extra work.
 
+#### Who goes first on a taxiway
+
+A plane plans its whole route before it moves (`InTheWay` in `Traffic.cs`). For each plane already on the move it looks up the stretches of taxiway both will use and when each will get there. If the new plane is through before the other arrives, it goes, and the other promises to stop short in case it is early. If not, the new plane promises to stop short, or stays parked when it couldn't stop or would wait long. The promises are kept in `Craft.Lets` and forgotten once the other plane, tail included, is past.
+
+Before setting off, a plane follows who waits for whom: promises, planes queued in front, and planes waiting for a runway someone else has. If that leads back to itself it stays parked, so planes can't wait for each other in a circle. A test runs 60 made-up fields with far too many flights and checks that nobody touches and nobody stands still for long.
+
+`SimRunner -- tight` prints a busy day on a small field rebuilt from one a player made, with a turn-off near each end of one dirt runway. With a landing every 16 minutes, flights were 10.5 minutes late on average and 65 at worst when a plane reserved its whole route. Now it is 3 and 7.
+
+#### Moving a flight
+
+`Propose` asks a pilot for two exact times. Each pilot has a limit, drawn once when they ask for the flight, so asking the same thing twice gets the same answer. `Chance` gives the odds as far as the player can know them from earlier answers. A few minutes always works, and further gets less likely in a straight line. A no changes nothing. After two noes a booked pilot won't discuss it again, and someone who only asked goes elsewhere.
+
 ## The game
 
 | File | Job |
 | --- | --- |
 | `FieldScreen.cs` | The recreational airfield: clock, tools and the control test |
 | `FieldHud.cs` | Its panels |
+| `FieldSchedule.cs` | The schedule window and its draggable timeline, the strip with today at the top, and the bar on a request that burns down |
 | `FieldView.cs` | Draws it: ground, buildings, building sites, planes, people, and the farmland around it |
 | `FieldModels.cs` | Hands out one model at a time, for previews and pictures |
 | `Scatter.cs` | Trees, grass and other things that never move, in squares so that what is far away or out of view costs little |
@@ -149,6 +162,7 @@ All of them are made by scripts, so a change is an edit and a rerun, not a new d
 | --- | --- |
 | `python art/planes.py` | A model for each plane in `game/models/planes/`, and `planes.json` with door, lamp and size facts |
 | `python art/things.py` | Vehicles, cars and furniture in `game/models/things/` |
+| `python art/executive.py` | The private terminal with its lounge, its roof as a separate model so it can be lifted off, and a private plane's folding steps. Only the steps are in the game so far |
 | `python art/field.py` | Everything on and around the small airfield: hangars and their half-built stages, office, pump, builder truck, fences, trees, homes and barns. Also in `game/models/things/` |
 | `python art/liveries.py` | Pictures for each airline in `game/liveries/<airline id>/`, and `liveries.json` with colors |
 
@@ -160,12 +174,16 @@ Parked planes line up by their front door, so stairs and passengers meet the doo
 
 The simulation moves vehicles along straight lines with square corners. That is all its timing needs, and it keeps a day exactly repeatable. `DrivePath.cs` turns each trip into something a driver could steer, and the game draws that. It never changes the outcome of a day.
 
-- **Turning circles.** Each kind has its own size and tightest turn (guesses, close to real ones): 3.4 m for a bag cart, 6.5 m for a fuel truck, 8.5 m for a fire truck.
+- **Turning circles.** Each kind has its own size and tightest turn (guesses, close to real ones): 3.4 m for a bag cart, 7.2 m for a fuel truck, 8.5 m for a fire truck.
+- **Room to spare.** A path keeps clear of light poles and parked planes. If a slightly longer one stays another 0.65 m away, the driver takes that.
 - **A planned path.** For each trip it tries several hundred ways and takes the best one that touches nothing: back out or make a three-point turn if needed, join the right-hand lane, follow it, turn off, and back in where that is wanted. Light poles, parked planes and stopped vehicles are in the way, and wheels stay on the paving. If every way touches something, it takes the one that gets furthest first. This happens on another processor core, because it can take longer than a frame.
-- **Speed.** Vehicles speed up, brake before bends, stop to change gear and keep a gap behind the one ahead. They hurry a little when they fall behind the simulation.
+- **Speed.** Vehicles speed up, slow down for bends as a loaded truck would, stop to change gear and keep a gap behind the one ahead. They hurry a little when they fall behind the simulation.
 - **Parking.** At the depot each vehicle has its own bay, a few meters from its spot in the simulation. Fire trucks go home by the taxiway and back down their drive. On the way to a fire they may cross the grass.
 
-Moving vehicles going different ways do not avoid each other yet, and nobody slows down for people on foot.
+- **Giving way.** `RightOfWay` decides about twelve times a second. Everyone looks a braking distance ahead along their own path. Where two paths cross, whoever gets there first goes first. Nobody is made to wait for someone who is waiting for them, directly or through others, so vehicles cannot lock each other in.
+- **People and planes.** Drivers stop for people on foot and for moving planes. A steady stream of boarding passengers can't hold them for ever: after about 8 seconds (a guess) they edge through at walking pace.
+
+Vehicles can still brush past each other in a tight jam, and people don't step aside for a vehicle that edges through.
 
 ## Runways, taxiways and roads
 

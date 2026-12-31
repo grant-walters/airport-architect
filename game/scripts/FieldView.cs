@@ -259,7 +259,11 @@ public partial class FieldView : Node3D
             node.Running = c.Moves; node.Moving = c.Speed > 0.3f; node.Strobes = c.State is CraftState.Landing or CraftState.TakingOff; node.Animate(dt, Night); node.AddLamps(lamps);
             if (c.Moves && c.Height <= 0 && c.Speed > 9) Dust(at, h, c.Speed);
         }
-        // Trucks and cars
+        // Trucks and cars, which stop for people and planes on the move
+        driving.Clear(); foreach (var t in drivers.Values) driving.Add(t.Driver);
+        crossers.Clear(); foreach (var p in a.Parties) if (p.State is not (PartyState.Driving or PartyState.Aboard)) crossers.Add(new(p.Pos, 0.9f, 8));
+        foreach (var c in a.Crafts) if (c.State == CraftState.Taxiing) { var f = new V2(MathF.Cos(c.Heading), MathF.Sin(c.Heading)); for (float d = -4; d < 9; d += 3) crossers.Add(new(c.Pos + f * d, 2.5f, 25)); }
+        giveWay.Decide(dt, driving, crossers);
         foreach (var t in a.Trucks)
         {
             var (at, face) = Drive(t, VehicleShape.Pickup, t.Pos, t.Heading, t.Path, t.Leg, alpha, dt); cars.Add("truck", at, face, null, 1, true, t.State != BuilderState.Idle);
@@ -282,7 +286,7 @@ public partial class FieldView : Node3D
     }
 
     sealed class FieldTrip { public required Driver Driver; public V2[] Path = []; public float Length, Was, Left; public long Tick = -1; }
-    readonly Dictionary<object, FieldTrip> drivers = [];
+    readonly Dictionary<object, FieldTrip> drivers = []; readonly List<Driver> driving = []; readonly List<Crosser> crossers = []; readonly RightOfWay giveWay = new();
     /// <summary>Trucks and cars steer round corners and back out of their places. The simulation only knows straight lines.</summary>
     (Vector3 at, Vector2 face) Drive(object who, VehicleShape shape, V2 pos, float heading, V2[] path, int leg, float alpha, float dt)
     {

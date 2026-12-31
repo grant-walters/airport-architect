@@ -69,7 +69,7 @@ public partial class Main : Node
 
     public void ShowMenu()
     {
-        var col = Page("Airport Architect", "Build 7, the recreational airfield. This game was created by AI.");
+        var col = Page("Airport Architect", "Build 8, the recreational airfield. This game was created by AI.");
         var saved = Saves.Airports();
         if (saved.Count > 0) { var last = saved[0]; Item(col, $"Continue {last.Name} ({last.Code}), day {last.Day}", "Your most recent airport", () => Load(last.Slot)); }
         Item(col, "New airport", "Start a campaign or a sandbox", ShowNew);

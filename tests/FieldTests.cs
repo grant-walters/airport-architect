@@ -41,11 +41,11 @@ public class FieldTests
     [Fact]
     public void A_taxiway_frees_the_runway_sooner()
     {
-        var a = New(); var t = FirstVisitor(a); double before = t.Moves[0].Takes;
+        var a = New(); var t = FirstVisitor(a); double before = t.Moves[0].Lead + t.Moves[0].Takes;
         Assert.Null(a.OrderSurface(FirstTaxiway, Cover.DirtTaxiway)); Assert.Null(a.Approve(t)); a.Decline(t);
         while (a.Jobs.Count > 0) a.Step();
-        var u = FirstVisitor(a); Assert.True(u.Moves[0].Takes < before || u.Plane != t.Plane, $"{u.Moves[0].Takes} against {before}");
-        Assert.InRange(u.Moves[0].Takes, 5, 10);
+        var u = FirstVisitor(a); Assert.True(u.Moves[0].Lead + u.Moves[0].Takes < before || u.Plane != t.Plane, $"{u.Moves[0].Takes} against {before}");
+        Assert.InRange(u.Moves[0].Takes, 2, 6);
     }
 
     [Theory, InlineData(1), InlineData(2), InlineData(5), InlineData(9)]
@@ -95,7 +95,7 @@ public class FieldTests
         var a = New(); var t = FirstVisitor(a); a.Approve(t); var u = FirstVisitor(a);
         double gap = u.Moves[1].At - u.Moves[0].At; u.Moves[0].At = t.Moves[0].At; u.Moves[1].At = u.Moves[0].At + gap; u.Flex = 200;
         Assert.Contains(a.Clashes(u), c => c.Contains(t.Name)); var o = a.NearestFree(u); Assert.NotNull(o); Assert.NotEqual(t.Moves[0].At, o.First);
-        Assert.Contains(u.Name, a.Offer(u)); Assert.Equal(TripState.Booked, u.State); Assert.Equal(o.First, u.Moves[0].At); Assert.Empty(a.Clashes(u));
+        u.Limit = 3; Assert.True(a.Propose(u, o.First, o.Second).yes); Assert.Equal(TripState.Booked, u.State); Assert.Equal(o.First, u.Moves[0].At); Assert.Empty(a.Clashes(u));
     }
 
     [Fact]
@@ -219,5 +219,98 @@ public class FieldTests
     {
         var a = New(); var t = new Thing { Kind = ThingKind.Hangar, X = 60, Y = 16 }; Assert.False(a.WillReach(t));
         Assert.Null(a.OrderSurface(FirstTaxiway, Cover.DirtTaxiway)); Assert.True(a.WillReach(t)); Assert.NotNull(a.Ground.Lacks(t));
+    }
+
+    // ---- Tight schedules, on a field like one a player built ----
+
+    static string Where(Craft c) => $"plane {c.Id} {c.State} at {c.Pos} going {c.Heading:F1} at {c.Speed:F1} m/s, route {string.Join(' ', c.Route.Select(r => r < Grounds.Cells ? $"{r % Grounds.W},{r / Grounds.W}" : "runway"))}, now {c.Along}, lets {string.Join(' ', c.Lets.Select(g => $"{g.To}@{g.At}-{g.Until}"))}";
+    static void NoCrashes(Aerodrome a)
+    {
+        var moving = a.Crafts.Where(c => c.Moves && c.Height < 1).ToList();
+        for (int i = 0; i < moving.Count; i++) for (int k = i + 1; k < moving.Count; k++) Assert.True(Vector2.Distance(moving[i].Pos, moving[k].Pos) > 8.9f, $"{Planner.Clock(a.Minute)}: {Where(moving[i])} / {Where(moving[k])}");
+        foreach (var s in a.Ground.Strips) Assert.True(a.Crafts.Count(c => c.Strip == s.Id) <= 1);
+    }
+
+    [Fact]
+    public void A_taxiing_plane_does_not_hold_up_everyone_else()
+    {
+        var a = TightRun.Field(); var trips = TightRun.Book(a, 16, 16); Assert.Equal(16, trips.Count); var done = new Dictionary<Slot, double>();
+        while (a.Day == 1) { a.Step(); if (a.Ticks % 5 == 0) NoCrashes(a); foreach (var m in trips.SelectMany(t => t.Moves)) if (m.Done && !done.ContainsKey(m)) done[m] = a.Now - m.At; }
+        Assert.Equal(32, done.Count); Assert.InRange(done.Values.Average(), 0, 4); Assert.InRange(done.Values.Max(), 0, 9);      // before planes made way for each other: 10.5 and 65
+        // The bars in the schedule are as long as the runway really was taken.
+        foreach (var m in trips.SelectMany(t => t.Moves)) Assert.InRange(m.To - m.From - m.Lead - m.Takes, -2.5, 1);
+    }
+
+    [Fact]
+    public void Planes_never_wait_for_each_other_in_a_circle()
+    {
+        Parallel.For(0, 60, n =>
+        {
+            // Odd corners, loops and dead ends, and flights at random moments, far too many of them.
+            var dice = new Random(n); var a = TightRun.Field(); a.Ground.Strips[0].Paved = [.. Enumerable.Repeat((byte)(n % 2), 40)];
+            for (int i = 0; i < 3; i++) { int x = 44 + dice.Next(34); for (int y = 12; y < 15; y++) if (a.Ground.ThingAt(x, y) is null) a.Ground[Grounds.At(x, y)] = Cover.DirtTaxiway; }
+            for (int i = 0; i < 4; i++) { int x = 62 + i * 3; if (dice.Next(2) == 0) a.Ground.Things.Add(new Thing { Id = a.NextId++, Kind = ThingKind.TieDown, X = x, Y = 16 }); if (dice.Next(2) == 0 && a.Ground.Taxiable(Grounds.At(x, 15)) && !a.Ground.Taxiable(Grounds.At(x, 14)) && !a.Ground.Taxiable(Grounds.At(x + 1, 14)) && !a.Ground.Taxiable(Grounds.At(x, 13)) && !a.Ground.Taxiable(Grounds.At(x + 1, 13))) a.Ground.Things.Add(new Thing { Id = a.NextId++, Kind = ThingKind.TieDown, X = x, Y = 13, Rot = 2 }); }
+            for (int i = 0; i < 60; i++)
+            {
+                double land = 420 + dice.Next(600); var t = new Trip { Id = a.NextId++, Name = $"V{i}", Plane = dice.Next(4) == 0 ? "guzzy-tacoma" : "guzzy-127", WantsFuel = dice.Next(2) == 0, Deadline = 1e9 };
+                t.Moves.Add(new Slot { Landing = true, At = land }); t.Moves.Add(new Slot { At = land + 30 + dice.Next(60) }); a.Trips.Add(t); if (a.Approve(t) is not null) a.Trips.Remove(t);
+            }
+            var still = new Dictionary<int, double>();
+            while (a.Day == 1)
+            {
+                a.Step(); if (a.Ticks % 5 != 0) continue; NoCrashes(a);
+                foreach (var c in a.Crafts) { bool stands = c.State == CraftState.Taxiing && c.Speed < 0.05f; still[c.Id] = stands ? still.GetValueOrDefault(c.Id) + 0.5 : 0; Assert.True(still[c.Id] < 240, $"field {n}, {Planner.Clock(a.Minute)}: {a.Describe(c)} {string.Join(" / ", a.Crafts.Where(x => x.State is not (CraftState.Parked or CraftState.Away)).Select(x => Where(x) + $", strip {x.Strip}, {x.Why}"))}"); }
+            }
+            Assert.True(a.Handled > 40, $"field {n}: {a.Handled}"); Assert.DoesNotContain(a.Crafts, c => c.State is CraftState.Taxiing or CraftState.Holding);
+        });
+    }
+
+    // ---- Asking people to come at another time ----
+
+    [Fact]
+    public void Asking_someone_to_move_never_loses_the_flight()
+    {
+        var a = New(); var t = FirstVisitor(a); Assert.Null(a.Approve(t)); double land = t.Moves[0].At, leave = t.Moves[1].At; t.Flex = 20; t.Limit = 1;       // 35 minutes at most
+        Assert.Equal(1, a.Chance(t, land + 10, leave + 10)); double maybe = a.Chance(t, land + 60, leave + 60); Assert.InRange(maybe, 0.05, 0.95); Assert.True(a.Chance(t, land + 30, leave + 30) > maybe);
+        var (yes, words) = a.Propose(t, land + 60, leave + 60); Assert.False(yes); Assert.Contains("keeps the time", words); Assert.Equal((TripState.Booked, land, leave), (t.State, t.Moves[0].At, t.Moves[1].At));
+        Assert.Equal(0, a.Chance(t, land + 60, leave + 60)); Assert.True(a.Propose(t, land + 30, leave + 30).yes); Assert.Equal(land + 30, t.Moves[0].At); Assert.Equal(1, a.Chance(t, land - 30, leave - 30));     // counted from what they first asked
+        // Only the takeoff, and only as far as the stay allows.
+        Assert.True(a.Propose(t, land + 30, leave + 20).yes); Assert.Equal((land + 30, leave + 20), (t.Moves[0].At, t.Moves[1].At)); Assert.NotNull(a.CantPropose(t, land + 30, land + 40));
+        a.Propose(t, land + 55, leave + 55); Assert.Equal(TripState.Booked, t.State); Assert.NotNull(a.CantPropose(t, land, leave));     // two noes is enough
+    }
+
+    [Fact]
+    public void Someone_who_only_asked_gives_you_two_tries()
+    {
+        var a = New(); var t = FirstVisitor(a); t.Flex = 10; t.Limit = 0.4; double land = t.Moves[0].At, leave = t.Moves[1].At;
+        Assert.False(a.Propose(t, land + 40, leave + 40).yes); Assert.Equal((TripState.Asking, land), (t.State, t.Moves[0].At)); Assert.False(a.Propose(t, land + 30, leave + 30).yes); Assert.Equal(TripState.Over, t.State);
+    }
+
+    [Fact]
+    public void Closing_the_runway_can_ask_people_to_come_later_but_never_drops_them()
+    {
+        var a = New(); var t = FirstVisitor(a); a.Approve(t); t.Limit = 0.4; string words = a.Postpone(t, t.Moves[0].At + 90); Assert.Equal(TripState.Booked, t.State); Assert.Contains(t.Name, words);
+    }
+
+    [Fact]
+    public void The_morning_is_busy_but_not_a_flood()
+    {
+        var early = new List<int>(); for (int seed = 1; seed <= 6; seed++) { var a = New(seed); var p = new FieldPlayer(a); while (a.Day < 6) { int before = a.Today.Requests; double hour = a.Minute; a.Step(); p.Think(); if (hour < 7 * 60 && a.Minute >= 7 * 60) early.Add(a.Today.Requests); } }
+        Assert.InRange(early.Average(), 1, 4.5); Assert.InRange(early.Max(), 2, 8);
+    }
+
+    [Fact]
+    public void Jobs_can_be_put_anywhere_in_line()
+    {
+        var a = New(); a.Money = 9000; foreach (int x in new[] { 60, 64, 68 }) Assert.Null(a.OrderThing(ThingKind.Bench, x, 25, 0)); var j = a.Jobs[2]; a.PutAt(j, 1); Assert.Equal(1, a.Jobs.IndexOf(j)); a.PutAt(j, 0); Assert.Equal(0, a.Jobs.IndexOf(j)); a.PutAt(j, 9); Assert.Equal(2, a.Jobs.IndexOf(j)); Assert.Equal(3, a.Jobs.Count);
+    }
+
+    [Fact]
+    public void A_game_saved_in_build_7_carries_on()
+    {
+        using var zip = new System.IO.Compression.GZipStream(File.OpenRead(Path.Combine(AppContext.BaseDirectory, "data", "field-build-7.json.gz")), System.IO.Compression.CompressionMode.Decompress); string json = new StreamReader(zip).ReadToEnd();
+        var a = Aerodrome.Load(json); Assert.Equal(4, a.Day); Assert.Contains(a.Trips, t => t.State == TripState.Booked && t.Moves.Exists(m => m.Landing && m.Lead > 0)); int before = a.Handled; var t = a.Trips.First(t => t.State == TripState.Booked && !t.Moves.Exists(m => m.Started || m.Done) && t.Next!.At > a.Now + 60);
+        a.Propose(t, t.Moves[0].At + 5, t.Moves[^1].At + 5); Assert.Equal(TripState.Booked, t.State); var p = new FieldPlayer(a);
+        while (a.Day < 6) { a.Step(); p.Think(); if (a.Ticks % 5 == 0) NoCrashes(a); } Assert.True(a.Handled > before + 15);
     }
 }

@@ -113,6 +113,8 @@ public partial class SoftButton : Button
     public void Appear(float after) { arrive = 0; wait = after; Modulate = Modulate with { A = 0 }; }
     /// <summary>Narrower, and without a fill until it is touched, for a bar of many.</summary>
     public SoftButton Slim(float across = 9) { box.ContentMarginLeft = box.ContentMarginRight = across; Rest = Rest with { A = 0 }; return this; }
+    /// <summary>With hardly any edge around the text, for small buttons.</summary>
+    public SoftButton Tiny() { box.ContentMarginLeft = box.ContentMarginRight = 5; box.ContentMarginTop = box.ContentMarginBottom = 0; return this; }
     public void Round(int radius) => box.CornerRadiusTopLeft = box.CornerRadiusTopRight = box.CornerRadiusBottomLeft = box.CornerRadiusBottomRight = radius;
     static bool Ease(ref float v, bool up, float k) { float to = up ? 1 : 0; if (v == to) return false; v += (to - v) * k; if (MathF.Abs(v - to) < 0.004f) v = to; return true; }
     public override void _Process(double delta)

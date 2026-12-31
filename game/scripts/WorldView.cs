@@ -240,8 +240,8 @@ public partial class WorldView : Node3D
     }
 
     /// <summary>A vehicle's driver, and which trip they are on. See <see cref="Driver"/>.</summary>
-    sealed class Trip { public required Driver Driver; public Job Job; public Flight? Flight; public System.Numerics.Vector2 To; public float Length, Room = float.MaxValue, Wait; public bool Moving; }
-    readonly List<Driver> driving = []; readonly List<float> rooms = []; readonly Nearby nearby = new();
+    sealed class Trip { public required Driver Driver; public Job Job; public Flight? Flight; public System.Numerics.Vector2 To; public float Length, Wait; public bool Moving; }
+    readonly List<Driver> driving = []; readonly List<Crosser> crossers = []; readonly RightOfWay giveWay = new();
     readonly Dictionary<object, Trip> trips = [];
 
     static float Remaining(System.Numerics.Vector2 pos, List<System.Numerics.Vector2> route) { float d = 0; foreach (var p in route) { d += System.Numerics.Vector2.Distance(pos, p); pos = p; } return d; }
@@ -250,12 +250,13 @@ public partial class WorldView : Node3D
     DriveSpace Obstacles(Simulation sim, object me)
     {
         var space = new DriveSpace { Open = p => !(p.X is > 0 and < Layout.W && p.Y is > 0 and < Layout.H) && (paving.Depth(Surface.Apron, p.X, p.Y) > -0.8f || paving.Depth(Surface.Road, p.X, p.Y) > -0.8f || paving.Depth(Surface.Taxiway, p.X, p.Y) > -0.8f) };
-        foreach (var m in Driving.Masts(sim.Layout.Stands)) space.Posts.Add((m, 0.9f));
+        foreach (var m in Driving.Masts(sim.Layout.Stands)) space.Posts.Add((m, 1.15f));
         foreach (var p in sim.Planes)
         {   // the bodies of parked planes; wings are high enough to pass under
             if (p.Flight.Phase != FlightPhase.AtStand) continue;
             var f = PlaneFacts.Of(p.Flight.Plan.Type.Shape); var ahead = new System.Numerics.Vector2(MathF.Cos(p.Heading), MathF.Sin(p.Heading)); float nose = PlaneView.NoseAhead(p), wide = MathF.Min(2, f.Length * 0.06f);
             for (float d = wide; d < f.Length; d += wide * 1.5f) space.Posts.Add((p.Pos + ahead * (nose - d), wide));
+            if (!p.Flight.Plan.Private && !p.Flight.DoorsClosed) { var door = Airfield.PlaneDoor(p.Flight.Plan); float x = Layout.StandX(p.Flight.Plan.Stand) - f.Door.X; for (int i = 0; i < 3; i++) space.Posts.Add((new(x + 2 + i * 1.7f, door.Y), 1.1f)); }     // and the stairs
         }
         foreach (var (who, t) in trips)
         {
@@ -279,15 +280,33 @@ public partial class WorldView : Node3D
         }
         t.Moving = v.Route.Count > 0;
         float done = !t.Moving ? 1 : 1 - MathF.Max(0, left - alpha * Tuning.VehicleSpeed * Tuning.Tick) / t.Length;
-        d.Advance(dt, done, v.Job == Job.Push && v.Working ? 3 : 1, t.Room);
+        d.Advance(dt, done, v.Job == Job.Push && v.Working ? 3 : 1);
         return d;
+    }
+
+    /// <summary>People between the gates and the planes, and planes on the move. Vehicles stop for both.</summary>
+    void Crossers(Simulation sim)
+    {
+        crossers.Clear();
+        for (int i = 0; i < sim.Crowd.High; i++)
+        {
+            if (sim.P[i].State is not (PState.WalkingToPlane or PState.LeavingPlane) || sim.Crowd.Mode[i] == Move.None || sim.Crowd.Hidden[i]) continue;
+            var at = new System.Numerics.Vector2(sim.Crowd.X[i], sim.Crowd.Y[i]); if (at.X is > 0 and < Layout.W && at.Y is > 0 and < Layout.H) continue;
+            crossers.Add(new(at, 0.8f, 8));
+        }
+        foreach (var p in sim.Planes)
+        {
+            if (p.Flight.Phase is not (FlightPhase.TaxiIn or FlightPhase.Pushback or FlightPhase.TaxiOut)) continue;
+            var f = PlaneFacts.Of(p.Flight.Plan.Type.Shape); var ahead = new System.Numerics.Vector2(MathF.Cos(p.Heading), MathF.Sin(p.Heading)); float nose = PlaneView.NoseAhead(p), wide = MathF.Min(2, f.Length * 0.06f);
+            for (float d = p.Flight.Phase == FlightPhase.Pushback ? 0 : -8; d < f.Length + (p.Flight.Phase == FlightPhase.Pushback ? 8 : 0); d += 3) crossers.Add(new(p.Pos + ahead * (nose - d), wide + 1, 25));      // and a little of the way it is going
+        }
     }
 
     void DrawVehicles(Simulation sim, float alpha, float dt)
     {
         if (trips.Count > sim.Vehicles.Count + sim.FireTrucks.Count) foreach (var gone in new List<object>(trips.Keys)) if (!(gone is Vehicle v ? sim.Vehicles.Contains(v) : sim.FireTrucks.Contains((FireTruck)gone))) trips.Remove(gone);
         driving.Clear(); foreach (var t in trips.Values) driving.Add(t.Driver);
-        Driver.Rooms(driving, rooms, nearby); int next = 0; foreach (var t in trips.Values) t.Room = rooms[next++];
+        Crossers(sim); giveWay.Decide(dt, driving, crossers);
         foreach (var v in sim.Vehicles)
         {
             var m = v.Kind switch { VehicleKind.FuelTruck => "fuel_truck", VehicleKind.BagCart => "bag_cart", _ => "tug" };
@@ -310,8 +329,13 @@ public partial class WorldView : Node3D
             }
         }
         foreach (var f in sim.Flights)
-            if (f.Phase == FlightPhase.AtStand && !f.DoorsClosed && !f.Plan.Private)
-            {   // stairs reach the door sill; private planes carry their own step
+            if (f.Phase == FlightPhase.AtStand && !f.DoorsClosed && f.Plan.Private)
+            {   // they fold down their own steps; the smallest have a step on the wing or the wheel instead
+                var d = Airfield.PlaneDoor(f.Plan); var door = PlaneFacts.Of(f.Plan.Type.Shape).Door;
+                if (door.Y > 1.05f) traffic.Add("airstairs", new(Layout.StandX(f.Plan.Stand) - door.X - 0.03f, 0, d.Y), new(0, -1), null, door.Y);
+            }
+            else if (f.Phase == FlightPhase.AtStand && !f.DoorsClosed)
+            {   // stairs reach the door sill
                 var d = Airfield.PlaneDoor(f.Plan); var door = PlaneFacts.Of(f.Plan.Type.Shape).Door; float k = door.Y / 3.2f;
                 if (k > 0.35f) traffic.Add("stairs", new(Layout.StandX(f.Plan.Stand) - door.X + 1.25f * k, 0, d.Y), new(-1, 0), null, k);
             }

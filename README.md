@@ -8,12 +8,12 @@ Airport Architect is a game about designing and running an airport. You draw the
 
 ## Where it stands
 
-This is the **seventh playtest build**. It is early: expect plain shapes, rough edges and numbers that still need balancing. The name is a working title.
+This is the **eighth playtest build**. It is early: expect plain shapes, rough edges and numbers that still need balancing. The name is a working title.
 
 The campaign is being rebuilt from the start. Its first stage is a recreational airfield, and that is as far as it goes for now:
 
 - Name your airport, choose its three-letter code, and start with a dirt strip, a shed, a fuel pump and two local pilots
-- Answer pilots who ask to land or fly during the day: approve, offer another time or decline
+- Answer pilots who ask to land or fly during the day: approve, decline, or drag them to another time on the schedule and ask
 - Lease hangars and tie-downs, sell fuel and host visitors who stay the night
 - Draw runways, taxiways and roads in tiles. Without a taxiway, planes roll back along the runway and block it
 - Send builder trucks to each job. More builders finish sooner, and paving can wait for the night so the runway stays open
