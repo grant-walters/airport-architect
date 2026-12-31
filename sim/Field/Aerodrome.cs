@@ -185,8 +185,8 @@ public sealed partial class Aerodrome
 
     /// <summary>Nothing is moving, nobody is waiting for an answer and nobody is booked soon, so the clock may run very fast.</summary>
     [JsonIgnore] public bool Quiet => !Trips.Exists(t => t.State == TripState.Asking) && Parties.Count == 0
-        && !Crafts.Exists(c => c.State is not (CraftState.Parked or CraftState.Away)) && !(NextBooked() < Now + 50);
-    double NextBooked() => Trips.Where(t => t.State is TripState.Booked).SelectMany(t => t.Moves).Where(m => !m.Done).Select(m => m.At).DefaultIfEmpty(double.MaxValue).Min();
+        && !Crafts.Exists(c => c.State is not (CraftState.Parked or CraftState.Away) && !WaitsForMorning(c)) && !(NextBooked() < Now + 50);
+    double NextBooked() => Trips.Where(t => t.State is TripState.Booked).SelectMany(t => t.Moves).Where(m => !m.Done && !m.Started).Select(m => m.At).DefaultIfEmpty(double.MaxValue).Min();
 
     // ---- Leases ----
 

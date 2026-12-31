@@ -376,6 +376,6 @@ public sealed partial class Aerodrome
         while (Clash(t, m, at) is not null && at % 1440 < FieldTuning.Dusk) at += FieldTuning.SlotStep;
         m.At = at; m.Wanted = null; Earn(MoneyKind.VisitorParking, FieldTuning.VisitorNight);
         Tell($"{t.Name} is staying the night: {why}.", -1);
-        if (MakeRoom(t, at, true) is { } late) Tell($"{late.Name} may find no free spot at {Planner.Clock(late.Moves[0].At % 1440)}, because {t.Name} is still here.", -1);
+        StaysOn(t, at);
     }
 }

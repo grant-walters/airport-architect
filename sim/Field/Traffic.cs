@@ -398,6 +398,7 @@ public sealed partial class Aerodrome
         foreach (var s in usable)
         {
             if (s.ClosedAt(Now)) { c.Why = "the runway is closed"; continue; }
+            if (TooDark(s)) { c.Why = "it's too dark to take off"; continue; }
             if (TakeoffRoute(s, c.Type, at) is not { } r) { c.Why = "no taxiway leads to where the runway begins"; continue; }
             int on = r.FindIndex(IsSection); bool crosses = r.Skip(on).Any(n => !IsSection(n));
             if (crosses && r.Where(IsSection).Select(StripOf).Distinct().Any(x => !StripFree(x)) || on == 0 && !StripFree(s)) { c.Why = "the runway is busy"; continue; }
@@ -416,10 +417,16 @@ public sealed partial class Aerodrome
         }
     }
 
+    /// <summary>Ten minutes either way are forgiven, as for landings.</summary>
+    bool TooDark(Strip s) => Minute > FieldTuning.Dusk + 10 || Minute < FieldTuning.Dawn - 10;
+    /// <summary>Caught by the dark at the edge of the runway. Nothing happens there until morning.</summary>
+    bool WaitsForMorning(Craft c) => c.State == CraftState.Holding && Ground.Strips.Find(s => s.Id == c.Runway) is { } s && TooDark(s);
+
     void LineUp(Craft c)
     {
         var s = Ground.Strips.Find(s => s.Id == c.Runway);
         if (s is null || s.ClosedAt(Now)) { c.Why = "the runway is closed"; return; }
+        if (TooDark(s)) { c.Why = "it got too dark to take off, so it waits here for the morning"; return; }
         if (c.Strip != s.Id && !StripFree(s)) { c.Why = "the runway is busy"; return; }
         c.Strip = s.Id; if (Trips.Find(t => t.Id == c.Trip)?.Next is { } now) { now.From = Now; now.Strip = s.Id; } c.Why = ""; c.Lets.Clear(); var along = s.Along; var pts = new List<Vector2> { c.Pos };
         var on = c.Route.Skip(c.Hold + 1).ToList(); var begin = PointOf(on[^1]);
