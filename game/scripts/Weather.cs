@@ -24,7 +24,7 @@ public readonly record struct Conditions(float Rain = 0, float Fog = 0, float Cl
 }
 
 /// <summary>
-/// Rain, wet ground, fog and wind, as a picture only: nothing in the simulation knows about it yet.
+/// Rain, wet ground, fog and wind, as a picture. What weather does to flights is in sim/Field/Sky.cs.
 /// Set Target and the sky changes over to it. "--weather rain" starts the game with one, see <see cref="Conditions.Named"/>.
 /// </summary>
 public partial class Weather : Node3D

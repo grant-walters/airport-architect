@@ -21,8 +21,9 @@ public sealed record ThingDef(ThingKind Kind, string Name, int W, int H, int Cos
 
 /// <summary>How a plane behaves and pays at a small airfield. The list lives in data/field-planes.json.</summary>
 /// <param name="Speed">Speed at which it lands and lifts off, in metres a second.</param>
+/// <param name="Wind">The strongest wind it lands and takes off in, in knots.</param>
 /// <param name="Local">Share of local pilots who own one.</param>
-public sealed record FieldPlane(string Id, float Speed, bool Paved, float LandingFee, float FuelProfit, float FuelMinutes, float Local, float Visitor)
+public sealed record FieldPlane(string Id, float Speed, bool Paved, float LandingFee, float FuelProfit, float FuelMinutes, float Local, float Visitor, float Wind = 99)
 {
     static readonly List<FieldPlane> all = DataFile.Read<FieldPlane>("field-planes.json");
     public static IReadOnlyList<FieldPlane> All => all;
@@ -78,6 +79,10 @@ public sealed class Strip
     /// <summary>One for each section: 1 when it is paved.</summary>
     public byte[] Paved = [];
     public Closure Closed; public double ClosedFrom;
+    /// <summary>It has a landing beam, so planes can land in fog.</summary>
+    public bool Beam;
+    /// <summary>When the last plane that landed got off it.</summary>
+    public double LandedAt;
 
     [JsonIgnore] public int W => Upright ? Wide : Length;
     [JsonIgnore] public int H => Upright ? Length : Wide;

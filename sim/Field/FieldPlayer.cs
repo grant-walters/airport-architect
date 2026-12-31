@@ -4,7 +4,7 @@ namespace AirportSim;
 /// Plays the airfield by itself, for checking the money and for tests. It answers requests the way a sensible beginner would and
 /// buys the next useful thing when it can.
 /// </summary>
-public sealed class FieldPlayer(Aerodrome a, bool careful = true)
+public sealed class FieldPlayer(Aerodrome a, bool careful = true, bool runwayFirst = false)
 {
     public readonly List<string> Log = [], Refused = [];
     /// <summary>Days on which each step of the plan was ordered.</summary>
@@ -39,6 +39,11 @@ public sealed class FieldPlayer(Aerodrome a, bool careful = true)
         bool Can(float cost) => a.Money >= cost + keep;
         // Hangars stand in a row north of the lane, reached from the taxiway that also gives planes a way off the runway.
         bool Hangar(int x) { if (!Can(1500) || a.OrderThing(ThingKind.Hangar, x, 16, 0) is not null) return false; Did("hangar"); return true; }
+        if (runwayFirst && step == 3 && a.Trips.Count > 0)
+        {   // someone who wants the paved runway before anything else
+            if (!s.AllPaved && Can(a.PavePrice(s).cost)) { a.OrderPaving(s, Closure.Nights); Log.Add($"day {a.Day} paving at night"); return; }
+            if (!s.AllPaved) return;
+        }
         switch (step)
         {
             case 0: { var way = Row(50, 71, 15).Concat(Col(71, 12, 14)).ToList(); if (Can(a.PlanSurface(way, Cover.DirtTaxiway).cost) && a.OrderSurface(way, Cover.DirtTaxiway) is null) Did("first taxiway"); break; }

@@ -268,6 +268,7 @@ public sealed partial class Aerodrome
         {
             if (s.ClosedAt(Now)) { c.Why = "the runway is closed"; continue; }
             if (!StripFree(s)) { c.Why = "the runway is busy"; continue; }
+            if (WeatherAt(Now)?.Kind == SkyKind.Rain && Now < s.LandedAt + FieldTuning.WetGap) { c.Why = "the runway is wet, so landings are kept further apart"; continue; }
             // Someone at the edge of the runway who was due well before this one goes first.
             if (Crafts.Find(o => o.State == CraftState.Holding && o.Runway == s.Id && o.WaitFrom + 2 < c.WaitFrom) is { } early) { c.Why = $"{NameOf(early)} takes off first"; continue; }
             // Straight to the pump if it is free, which saves a trip later.
@@ -353,6 +354,7 @@ public sealed partial class Aerodrome
             var m = t!.Next!;
             if (t.WantsFuel && !c.Fueled && c.State == CraftState.Parked)
             {
+                if (Lightning) { c.Why = "nobody may fuel while lightning is close"; c.PumpWait = -1; return; }
                 if (ToPump(c)) return;
                 if (c.PumpWait < 0) c.PumpWait = Now;
                 if (Now < c.PumpWait + 35 && Ground.Things.Exists(p => p.Kind == ThingKind.Pump)) return;
@@ -440,7 +442,7 @@ public sealed partial class Aerodrome
         switch (c.State)
         {
             case CraftState.Pumping:
-                if (c.FuelLeft > 0 && (c.FuelLeft -= Tuning.Tick / Tuning.SecondsPerGameMinute) <= 0) { c.Fueled = true; c.WantsFuel = false; Earn(MoneyKind.Fuel, c.Type.FuelProfit); if (Trips.Find(t => t.Id == c.Trip) is { } t) t.WantsFuel = false; Paid?.Invoke(c.Pos, c.Type.FuelProfit); }
+                if (c.FuelLeft > 0 && !Lightning && (c.FuelLeft -= Tuning.Tick / Tuning.SecondsPerGameMinute) <= 0) { c.Fueled = true; c.WantsFuel = false; Earn(MoneyKind.Fuel, c.Type.FuelProfit); if (Trips.Find(t => t.Id == c.Trip) is { } t) t.WantsFuel = false; Paid?.Invoke(c.Pos, c.Type.FuelProfit); }
                 break;
             case CraftState.Holding: c.Speed = 0; if (Ticks % 5 == 0) LineUp(c); break;
             case CraftState.Landing: StepLanding(c); break;
@@ -519,7 +521,7 @@ public sealed partial class Aerodrome
         }
         c.Speed = c.Speed < top ? MathF.Min(top, c.Speed + 1.8f * Tuning.Tick) : MathF.Max(top, c.Speed - 5 * Tuning.Tick);
         Advance(c);
-        if (c.Strip != 0 && Ground.Strips.Find(s => s.Id == c.Strip) is { } strip && !OnStrip(strip, c) && !c.Route.Skip(c.Along).Any(IsSection)) { c.Strip = 0; if (Trips.Find(t => t.Id == c.Trip)?.Moves.FindLast(m => m.Done) is { Landing: true, To: 0 } down) down.To = Now; }
+        if (c.Strip != 0 && Ground.Strips.Find(s => s.Id == c.Strip) is { } strip && !OnStrip(strip, c) && !c.Route.Skip(c.Along).Any(IsSection)) { c.Strip = 0; if (Trips.Find(t => t.Id == c.Trip)?.Moves.FindLast(m => m.Done) is { Landing: true, To: 0 } down) down.To = strip.LandedAt = Now; }
         if (c.Leg < c.Path.Length - 1) return;
         c.Speed = 0;
         if (c.Dest == 0) { c.State = CraftState.Holding; return; }

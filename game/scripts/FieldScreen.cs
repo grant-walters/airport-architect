@@ -386,9 +386,9 @@ public partial class FieldScreen : Node3D
 
     async void Automate()
     {
-        var a = Main.Args; hud.Close();
+        var a = Main.Args; hud.Close(); if (a.ContainsKey("storms")) A.Thunderstorms = true;      // --storms on allows thunderstorms, which are off otherwise
         if (a.ContainsKey("tryui")) { await TryUi(); return; }
-        var player = new FieldPlayer(A); double until = 0;
+        if (a.ContainsKey("beam")) A.Ground.Strips[0].Beam = true; var player = new FieldPlayer(A, !a.ContainsKey("careless")); double until = 0;      // --careless on approves everything, --beam on starts with a landing beam
         if (a.TryGetValue("days", out var days)) until = int.Parse(days) * 1440 + Aerodrome.StartMinute;
         if (a.TryGetValue("until", out var time) && time.Split(':') is [var h, var mm]) until = Math.Max(0, Math.Ceiling((until - Aerodrome.StartMinute) / 1440)) * 1440 + int.Parse(h) * 60 + int.Parse(mm);
         while (A.Now < until) { A.Step(); if (!a.ContainsKey("alone")) player.Think(); }
@@ -455,7 +455,7 @@ public partial class FieldScreen : Node3D
             await Drag(hud.OnTimeline(plan, was), hud.OnTimeline(plan, was + 20)); Expect(plan.Next!.At == was && hud.Moved, "dragging a bar only tries a time"); await Click("AskPilot"); Expect(plan.Next!.At == was + 20 && plan.State == TripState.Booked, "asking books it"); await Click("All 24 hours"); await Click("Close");
             if (Visitor() is { } ask) { ask.Limit = 0.4; await Frames(30); await Click("Pick a time"); await Frames(30); Expect(hud.Picked is not null, "pick a time from a request"); hud.PickFlight(ask); double first = ask.Moves[0].At; hud.TryTime(0, first + (int)(ask.Slack * 0.8 / 5) * 5, true); await Click("AskPilot"); Expect(ask.State == TripState.Asking && ask.Moves[0].At == first && ask.Noes == 1, "a no leaves the request open"); await Click("Close"); }
             await Click("Money"); await Click("Close"); await Click("Office"); await Click("Build a front desk"); Expect(A.Jobs.Exists(j => j.Kind == JobKind.Desk), "order the front desk"); await Click("Close");
-            Camera.Set(new(120, 0, -140), 0, 60, 120); await Frames(3); await Drag(Tile(62, 10), Tile(62, 10)); await Click("LaterScheduleclose"); await Click("SetClosing"); Expect(A.Ground.Strips[0].Closed == Closure.Open, "scheduling a closure asks first"); await Click("No, leave"); await Click("Close it now"); Expect(A.Ground.Strips[0].Closed == Closure.Open, "closing shows who it hits first"); await Click("Yes, close"); Expect(A.Ground.Strips[0].ClosedAt(A.Now), "close the runway");
+            Camera.Set(new(120, 0, -140), 0, 60, 120); await Frames(3); await Drag(Tile(62, 10), Tile(62, 10)); await Click("LaterScheduleclose"); await Click("SetClosing"); Expect(A.Ground.Strips[0].Closed == Closure.Open, "scheduling a closure asks first"); await Click("No, leave"); A.Money += 2000; await Click("Build a landing beam"); Expect(A.Jobs.Exists(j => j.Kind == JobKind.Beam), "order a landing beam"); A.Withdraw(A.Jobs.Find(j => j.Kind == JobKind.Beam)!); await Frames(30); await Click("Close it now"); Expect(A.Ground.Strips[0].Closed == Closure.Open, "closing shows who it hits first"); await Click("Yes, close"); Expect(A.Ground.Strips[0].ClosedAt(A.Now), "close the runway");
             await Click("Open it again"); Expect(!A.Ground.Strips[0].ClosedAt(A.Now), "open it again"); A.Money += 20_000; await Frames(30); await Click("Pave it at night"); await Click("Yes, pave"); Expect(A.Jobs.Exists(j => j.Kind == JobKind.Pave), "pave at night"); await Click("Close");
             await Click("Runways"); await Click("Extend runway"); Expect(Tool == FieldTool.Lengthen, "pick the lengthening tool"); await Click("Select");
             while (A.Day == 1) A.Step(); A.Trips.RemoveAll(x => x.State == TripState.Asking); while (!A.Quiet) A.Step(); await Frames(2); await Click("100×"); Expect(Speed == 100, "a faster speed at night");

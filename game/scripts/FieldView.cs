@@ -22,7 +22,7 @@ public partial class FieldView : Node3D
     int shown = -1; long tick = -1; bool first = true;
     static readonly Color[] CarColors = [new("d8dadb"), new("22262a"), new("8b1e24"), new("35506b"), new("6c7378"), new("f0efe9"), new("4a6b4a"), new("b58a3a")];
     public float Night => day.Night;
-    /// <summary>Rain, fog and wind. Only a picture so far.</summary>
+    /// <summary>Rain, fog and wind, as the airfield's forecast has them.</summary>
     public Weather Weather => day.Weather;
     /// <summary>Whether the airfield has its lights: edge lamps on runways and taxiways, the beacon and more. Off until night flying is unlocked. "--lights on" shows them.</summary>
     public bool HasLights { get => hasLights; set { if (hasLights != value) { hasLights = value; shown = -1; } } }
@@ -71,7 +71,7 @@ public partial class FieldView : Node3D
         }
         foreach (var s in g.Strips) DrawStrip(s, chalk, white, track);
         foreach (var t in g.Things) DrawThing(a, t, chalk);
-        DrawFence(a); DrawLights(a);
+        DrawFence(a); DrawLights(a); DrawBeams(a);
         Put("sock", g.Strips.Count > 0 ? At(g.Strips[0].Section(0) + new V2(g.Strips[0].Upright ? -24 : 10, g.Strips[0].Upright ? 10 : -26)) : new(0, 0, -200), new(0, -1));
         things.End(); stage = -1;
         if (first) { paving.Country(Land, RoadZ); DrawCountry(); paving.End(); first = false; } else paving.EndSoon();
@@ -120,6 +120,32 @@ public partial class FieldView : Node3D
         bool Bare(int x, int y) => !Grounds.In(x, y) || g[Grounds.At(x, y)] == Cover.Grass && g.StripAt(x, y) is null && g.ThingAt(x, y) is null;
         bool Grass(int x, int y, V2 d) => Grounds.In(x, y) && g.Taxiable(Grounds.At(x, y)) && Bare(x + (int)d.X, y + (int)d.Y);      // the neighbour has a lamp of its own on this side
         bool Joins(Strip s, int i, int side) { var m = Grounds.CellOf(s.Section(i) + new V2(-s.Along.Y, s.Along.X) * (side * (s.Wide + 1) * Cell / 2)); return Grounds.In(m.Item1, m.Item2) && g.Taxiable(Grounds.At(m.Item1, m.Item2)); }
+    }
+
+    Node3D? masts;
+    /// <summary>The landing beam beside a runway: a striped mast with its aerials and a small cabin, built from plain boxes.</summary>
+    void DrawBeams(Aerodrome a)
+    {
+        masts?.QueueFree(); AddChild(masts = new Node3D());
+        foreach (var s in a.Ground.Strips) if (s.Beam)
+        {
+            var at = new Node3D { Position = At(a.BeamSpot(s)), Rotation = new(0, Yaw(s.Along), 0) }; masts.AddChild(at);
+            void Box(float x, float y, float z, float w, float h, float d, string c) => at.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new(w, h, d) }, Position = new(x, y + h / 2, z), MaterialOverride = new StandardMaterial3D { AlbedoColor = new(c), Roughness = 0.8f } });
+            for (int i = 0; i < 6; i++) Box(0, i * 1.6f, 0, 0.3f, 1.6f, 0.3f, i % 2 == 0 ? "d8622a" : "eceae2"); foreach (float y in new[] { 3.2f, 6, 8.8f }) Box(0, y, 0.35f, 2.4f, 0.5f, 0.25f, "eceae2"); Box(2.2f, 0, -0.6f, 2, 2.1f, 2.4f, "e4e1d6"); Box(2.2f, 2.1f, -0.6f, 2.3f, 0.15f, 2.7f, "d8622a");
+        }
+    }
+
+    bool forecast;
+    /// <summary>Makes the sky follow the forecast. It draws in and clears up over some minutes. "--weather" keeps whatever it names instead.</summary>
+    void Sky(Aerodrome a)
+    {
+        if (Main.Args.ContainsKey("weather")) return; var c = new Conditions();
+        if (a.Forecast(a.Day) is { } s)
+        {
+            var full = s.Kind switch { SkyKind.Fog => Conditions.Named["fog"], SkyKind.Rain => Conditions.Named["rain"], SkyKind.Storm => Conditions.Named["storm"], _ => Conditions.Named["gale"] with { Wind = s.Knots * 0.514f } };
+            float k = (float)Math.Clamp(Math.Min((a.Now - s.From + 15) / 20, (s.To + 5 - a.Now) / 15), 0, 1); c = new(full.Rain * k, full.Fog * k, full.Cloud * k, Mathf.Lerp(c.Wind, full.Wind, k), k > 0 ? full.From : c.From);
+        }
+        if (forecast) Weather.Target = c; else Weather.Jump(c); forecast = true;
     }
 
     static float Yaw(V2 face) => MathF.Atan2(-face.X, -face.Y);
@@ -286,7 +312,7 @@ public partial class FieldView : Node3D
     {
         field = a; if (shown != a.GroundVersion) { shown = a.GroundVersion; Rebuild(a); }
         DrawSites(a);
-        day.SetTime(a.Minute); bool step = tick != a.Ticks; tick = a.Ticks;
+        day.SetTime(a.Minute); Sky(a); bool step = tick != a.Ticks; tick = a.Ticks;
         lamps.Begin(); cars.Begin(); pools.Begin();
         (Vector3 at, float yaw) Between(object key, Vector3 p, float heading)
         {

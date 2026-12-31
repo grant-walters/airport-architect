@@ -1,6 +1,7 @@
 // Runs whole days without graphics. Usage: dotnet run --project tools/SimRunner -c Release [starter|thoughtful|openbox] [seed] [-v]
 // Or check speed work: fingerprint (must not change), bench (should go down).
-// Or the first stage with an automatic player: field [seed] [days] [-v] [-news]
+// Or the first stage with an automatic player: field [seed] [days] [-v] [-news] [-clear] [-storms]
+// Or how long that stage takes, over many starts: pace [starts] [-clear: no weather] [-storms: thunderstorms too] [-runway: paves the runway before most else]
 // Or a whole campaign with the automatic player: campaign [seed] [days] [-v]
 using AirportSim;
 
@@ -8,6 +9,7 @@ if (args.FirstOrDefault() == "fingerprint") { Bench.Fingerprint(); return; }
 if (args.FirstOrDefault() == "bench") { Bench.Run(); return; }
 if (args.FirstOrDefault() == "field") { FieldRun.Go(args); return; }
 if (args.FirstOrDefault() == "tight") { TightRun.Go(args); return; }
+if (args.FirstOrDefault() == "pace") { PaceRun.Go(args); return; }
 if (args.FirstOrDefault() == "campaign") { Campaign(args.Contains("-v"), [.. args.Skip(1).Where(a => a != "-v").Select(int.Parse)]); return; }
 
 string name = args.FirstOrDefault(a => char.IsLetter(a[0])) ?? "starter";
