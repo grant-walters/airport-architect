@@ -129,7 +129,7 @@ public sealed partial class Aerodrome
         {
             Id = NextId++, Name = NewName(), Plane = plane, Paint = Dice(300), WantsHangar = hangar,
             Keen = keen > 0 ? keen : hangar ? Between(0.7f, 1.5f) : Between(0.35f, 0.9f),
-            Rent = MathF.Round((hangar ? Between(65, 100) : Between(20, 32)) * (big ? 1.25f : 1)),
+            Rent = MathF.Round((hangar ? Between(130, 200) : Between(28, 45)) * (big ? 1.25f : 1)),
             FuelShare = hangar ? Between(0.6f, 0.95f) : Between(0.35f, 0.75f), Friends = Dice(big ? 6 : 3) + (hangar ? 1 : 0), Flex = 10 + Dice(10) * 6, Until = Day + 3 + Dice(5),
         };
         Pilots.Add(p);
@@ -266,7 +266,7 @@ public sealed partial class Aerodrome
     static readonly JsonSerializerOptions Json = new() { IncludeFields = true };
     sealed record Header(string Name, string Code, string Title, int Day, string Mode);
     sealed record File(int Version, Header Career, Aerodrome Field);
-    public const int SaveVersion = 1;
+    public const int SaveVersion = 2;
     public string Save() => JsonSerializer.Serialize(new File(SaveVersion, new(Name, Code, Title, Day, "Airfield"), this), Json);
     public static bool IsField(string json) { using var d = JsonDocument.Parse(json); return d.RootElement.TryGetProperty("Field", out _); }
     public static Aerodrome Load(string json)
@@ -274,6 +274,7 @@ public sealed partial class Aerodrome
         var f = JsonSerializer.Deserialize<File>(json, Json) ?? throw new InvalidDataException("The save is empty.");
         if (f.Version > SaveVersion) throw new InvalidDataException("This airport was saved by a newer version of the game.");
         foreach (var t in f.Field.Trips.Where(t => t.State != TripState.Over)) f.Field.Measure(t);      // older saves know less about each flight
+        if (f.Version < 2) foreach (var p in f.Field.Pilots) p.Rent = MathF.Round(p.Rent * (p.WantsHangar ? 2 : 1.4f));       // rents were lower before build 9
         return f.Field;
     }
 

@@ -49,14 +49,14 @@ public static class FieldTuning
     public const float ApplicantsPerDay = 1.1f;     // at a goodwill of 50
 
     // Money
-    public const float VisitorNight = 30;
+    public const float VisitorNight = 55;
     public const float BuilderWage = 45, ClerkWage = 90;    // per day
     public const float SellShare = 0.5f;            // what you get back for something already built
     public const int TruckCost = 3500, BuildersPerTruck = 2, MaxTrucks = 6;
 
     // Surfaces. Prices and builder hours are for one tile, 9 by 9 metres.
-    public const int DirtTaxiCost = 45, PavedTaxiCost = 150, RoadCost = 30, DirtRunwayCost = 35, PavedRunwayCost = 85;
-    public const float DirtTaxiHours = 0.28f, PavedTaxiHours = 0.75f, RoadHours = 0.25f, DirtRunwayHours = 0.35f, PavedRunwayHours = 0.9f;
+    public const int DirtTaxiCost = 45, PavedTaxiCost = 150, RoadCost = 30, DirtRunwayCost = 35, PavedRunwayCost = 60;
+    public const float DirtTaxiHours = 0.28f, PavedTaxiHours = 0.75f, RoadHours = 0.25f, DirtRunwayHours = 0.35f, PavedRunwayHours = 0.25f;
     public const float ClearHours = 0.15f;
 
     // Getting about, in metres a second

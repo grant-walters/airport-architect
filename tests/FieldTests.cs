@@ -196,7 +196,7 @@ public class FieldTests
     {
         var days = new int[6];
         Parallel.For(0, 6, i => { var a = New(i + 1); var p = new FieldPlayer(a); while (a.Day < 20 && !(a.Ticks % 600 == 0 && a.NextStage().All(r => r.Done))) { a.Step(); p.Think(); } days[i] = a.Day; });
-        Assert.InRange(days.Average(), 9, 14); Assert.All(days, d => Assert.InRange(d, 8, 16));
+        Assert.InRange(days.Average(), 6, 9); Assert.All(days, d => Assert.InRange(d, 5, 10));
     }
 
     [Theory, InlineData(1), InlineData(2), InlineData(3), InlineData(4)]
@@ -309,7 +309,7 @@ public class FieldTests
     public void A_game_saved_in_build_7_carries_on()
     {
         using var zip = new System.IO.Compression.GZipStream(File.OpenRead(Path.Combine(AppContext.BaseDirectory, "data", "field-build-7.json.gz")), System.IO.Compression.CompressionMode.Decompress); string json = new StreamReader(zip).ReadToEnd();
-        var a = Aerodrome.Load(json); Assert.Equal(4, a.Day); Assert.Contains(a.Trips, t => t.State == TripState.Booked && t.Moves.Exists(m => m.Landing && m.Lead > 0)); int before = a.Handled; var t = a.Trips.First(t => t.State == TripState.Booked && !t.Moves.Exists(m => m.Started || m.Done) && t.Next!.At > a.Now + 60);
+        var a = Aerodrome.Load(json); Assert.Equal(4, a.Day); Assert.Contains(a.Pilots, p => p.WantsHangar && p.Rent >= 130); Assert.Contains(a.Trips, t => t.State == TripState.Booked && t.Moves.Exists(m => m.Landing && m.Lead > 0)); int before = a.Handled; var t = a.Trips.First(t => t.State == TripState.Booked && !t.Moves.Exists(m => m.Started || m.Done) && t.Next!.At > a.Now + 60);
         a.Propose(t, t.Moves[0].At + 5, t.Moves[^1].At + 5); Assert.Equal(TripState.Booked, t.State); var p = new FieldPlayer(a);
         while (a.Day < 6) { a.Step(); p.Think(); if (a.Ticks % 5 == 0) NoCrashes(a); } Assert.True(a.Handled > before + 15);
     }

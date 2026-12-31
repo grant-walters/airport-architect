@@ -21,7 +21,7 @@ Each step should end with a version that is playable and worth keeping. If the p
 
 ## Known limits of the recreational airfield
 
-- The money has been checked mostly with an automatic player, which needs 9 to 12 days for the stage. The aim is 8 to 12.
+- The money has been checked mostly with an automatic player, which needs 6 to 9 days for the stage. The aim is that a person who saves for it paves the first runway after about two hours of play. Prices were raised and paving made cheaper after the first long playtest, and nobody has played with the new ones yet.
 - The longest quiet stretch between daytime requests is still up to about three game hours, a minute and a half at 10×.
 - Planes always land and take off in the same direction. There is no wind.
 - The sounds are made by code and were balanced by measuring. Nobody has judged them by ear yet.
