@@ -24,12 +24,13 @@ public partial class FieldTest : Node
         parts =
         [
             new("Everything", _ => { }),
-            new("With the old blur", on => Ui.LightFrost = !on),
             new("Without the blur behind panels", off => Ui.Frosted = !off),
             new("Without any panels", off => { hud.Visible = !off; hud.ProcessMode = off ? ProcessModeEnum.Disabled : ProcessModeEnum.Inherit; }),
             new("Without the 3D world", off => world.GetViewport().Disable3D = off),
         ];
     }
+    /// <summary>The parts take turns, except the last one: right after the 3D world comes back everything runs slower for a while, which would count against whatever is measured next.</summary>
+    Part Turn => at < rounds * (parts.Length - 1) ? parts[at % (parts.Length - 1)] : parts[^1];
     public override void _Ready() { DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled); Engine.MaxFps = 0; if (Main.Args.ContainsKey("scripts")) draw = false; RenderingServer.ViewportSetMeasureRenderTime(GetViewport().GetViewportRid(), true); began = Stopwatch.GetTimestamp(); }
 
     public override void _Process(double delta)
@@ -38,12 +39,12 @@ public partial class FieldTest : Node
         const double Skip = 0.25, Length = 1.25; RenderingServer.RenderLoopEnabled = draw; double gap = Stopwatch.GetElapsedTime(last).TotalSeconds; last = Stopwatch.GetTimestamp(); clock += gap; var view = GetViewport().GetViewportRid();
         if (clock > Length)
         {
-            if (at >= 0) parts[at % parts.Length].Without(false);
+            if (at >= 0) Turn.Without(false);
             if (++at >= rounds * parts.Length) { Report(); return; }
-            parts[at % parts.Length].Without(true); clock = 0; return;
+            Turn.Without(true); clock = 0; return;
         }
         if (clock < Skip) return;      // the first moments after a switch don't count
-        var p = parts[at % parts.Length]; p.Frames.Add(gap * 1000); p.Seen++; p.Scripts += Stopwatch.GetElapsedTime(first.At).TotalMilliseconds;
+        var p = Turn; p.Frames.Add(gap * 1000); p.Seen++; p.Scripts += Stopwatch.GetElapsedTime(first.At).TotalMilliseconds;
         p.Send += RenderingServer.ViewportGetMeasuredRenderTimeCpu(view) + RenderingServer.GetFrameSetupTimeCpu(); p.Card += RenderingServer.ViewportGetMeasuredRenderTimeGpu(view);
     }
 

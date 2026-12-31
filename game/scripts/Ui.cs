@@ -41,15 +41,11 @@ public static class Ui
         return t;
     }
 
-    static ShaderMaterial? frost; static bool light = !AirportGame.Main.Args.ContainsKey("heavyfrost");
-    static ShaderMaterial Frost() => new() { Shader = GD.Load<Shader>(light ? "res://shaders/frost_light.gdshader" : "res://shaders/frost.gdshader") };
-    /// <summary>Two ways to draw the same blur, to measure them against each other.</summary>
-    public static bool LightFrost { set { light = value; frost = Frost(); Frosted = true; } }
-    static readonly List<WeakReference<Control>> glazed = []; static bool frosted = true;
+    static ShaderMaterial? frost; static readonly List<WeakReference<Control>> glazed = []; static bool frosted = true;
     /// <summary>Can be turned off to measure what the blur costs.</summary>
     public static bool Frosted { set { frosted = value; foreach (var g in glazed) if (g.TryGetTarget(out var c) && GodotObject.IsInstanceValid(c)) c.Material = value ? frost : null; } }
     /// <summary>Makes a panel frosted glass.</summary>
-    public static T Glass<T>(T panel) where T : Control { frost ??= Frost(); if (frosted) panel.Material = frost; glazed.Add(new(panel)); return panel; }
+    public static T Glass<T>(T panel) where T : Control { frost ??= new() { Shader = GD.Load<Shader>("res://shaders/frost.gdshader") }; if (frosted) panel.Material = frost; glazed.Add(new(panel)); return panel; }
 
     public static Label Text(string s, int size = 15, Color? c = null, bool wrap = false)
     {
