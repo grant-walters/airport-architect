@@ -315,7 +315,7 @@ public partial class FieldView : Node3D
     {
         field = a; if (shown != a.GroundVersion) { shown = a.GroundVersion; Rebuild(a); }
         DrawSites(a);
-        day.SetTime(a.Minute); Sky(a); Weather.Still = dt <= 0; bool step = tick != a.Ticks; tick = a.Ticks;
+        TownSize = a.Stage; day.SetTime(a.Minute); Sky(a); Weather.Still = dt <= 0; bool step = tick != a.Ticks; tick = a.Ticks;
         lamps.Begin(); cars.Begin(); pools.Begin();
         (Vector3 at, float yaw) Between(object key, Vector3 p, float heading)
         {
