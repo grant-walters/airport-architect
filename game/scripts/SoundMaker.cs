@@ -4,7 +4,7 @@ using System.Threading.Tasks;
 
 namespace AirportGame;
 
-public enum Noise { PropIdle, PropRun, Turbine, JetIdle, JetRun, Pickup, Car, Pump, Grass, Leaves, Cricket, Rain, Drops, Roof, Gale, Starter, Stop, Squeak, Thump, Door, Hammer1, Hammer2, Hammer3, Metal, Saw, Shovel1, Shovel2, Tamp, Robin, Whistle, Trill, Lark, Dove, Chirp, Owl, Crack, Slam, Roll1, Roll2, Roll3, Far1, Far2, Far3 }
+public enum Noise { PropIdle, PropRun, Turbine, JetIdle, JetRun, Pickup, Car, Pump, Grass, Leaves, Cricket, Rain, Drops, Roof, Gale, Starter, Stop, Squeak, Thump, Door, Hammer1, Hammer2, Hammer3, Metal, Saw, Shovel1, Shovel2, Tamp, Robin, Whistle, Trill, Lark, Dove, Chirp, Owl, Crack, Slam, Roll1, Roll2, Roll3, Far1, Far2, Far3, Gravel }
 
 /// <summary>
 /// Works out every airfield sound from sine waves and random noise, so the game holds no recordings and no sound files.
@@ -38,8 +38,8 @@ public static class SoundMaker
             Noise.PropIdle => Loop(Engine(r, 900, 4, 2, rough: 0.3f, thump: 95, air: 0.9f, buzz: 0.25f), 2600),
             Noise.PropRun => Loop(Engine(r, 2400, 4, 2, rough: 0.12f, thump: 150, air: 0.55f, buzz: 0.8f), 3600),
             Noise.Turbine => Loop(Turbine(r), 7000), Noise.JetIdle => Loop(Jet(r, 0.16f, 0.35f), 8000), Noise.JetRun => Loop(Jet(r, 0.05f, 1.6f), 5500),
-            Noise.Pickup => Loop(Wheels(r, 1350, 6, 0.8f), 3200), Noise.Car => Loop(Wheels(r, 1650, 4, 1.3f), 3000),
-            Noise.Pump => Loop(PumpHum(r), 1800),
+            Noise.Pickup => Loop(Wheels(r, 1350, 6), 3200), Noise.Car => Loop(Wheels(r, 1650, 4), 3000),
+            Noise.Pump => Loop(PumpHum(r), 1800), Noise.Gravel => Loop(Stones(r), 3000),
             Noise.Grass => Air(r, 420, 90, 0.10f), Noise.Leaves => Air(r, 2100, 700, 0.16f), Noise.Cricket => Cricket(r),
             Noise.Rain => Loop(Shower(r, 0, 0, 0.9f), 7000), Noise.Drops => Loop(Shower(r, 130, 1700, 0.05f), 6500), Noise.Roof => Loop(Shower(r, 260, 820, 0.12f), 5200), Noise.Gale => Gale(r),
             Noise.Crack => Shot(Crack(r)), Noise.Slam => Shot(Slam(r)), Noise.Roll1 => Shot(Roll(r, 6.5f, 7)), Noise.Roll2 => Shot(Roll(r, 8, 9)), Noise.Roll3 => Shot(Roll(r, 5, 5)),
@@ -141,13 +141,17 @@ public static class SoundMaker
     }
 
     /// <summary>A car or pickup on gravel: a soft engine, tyres, and small stones.</summary>
-    static float[] Wheels(Random r, float rpm, int cylinders, float stones)
+    static float[] Wheels(Random r, float rpm, int cylinders)
     {
         const int seconds = 4; var b = Room(seconds); double gap = 120.0 / rpm / cylinders; int bangs = (int)Math.Round(seconds / gap);
         for (int i = 0; i < bangs; i++) Bang(b, i * (seconds / (double)bangs), 0.55f * (1 + Rand(r) * 0.12f), 105, 60, 0.5f, r);
-        Mix(b, Filter(Hiss(r, b.Length), Pass.Band, 260, 0.6f, true), 1.3f);
-        var click = new float[b.Length]; for (int i = 0; i < seconds * 420; i++) click[r.Next(click.Length)] += Rand(r) * (r.NextSingle() < 0.08f ? 2.6f : 1);
-        Mix(b, Filter(click, Pass.Band, 1500, 0.9f, true), 7 * stones); return b;
+        Mix(b, Filter(Hiss(r, b.Length), Pass.Band, 260, 0.6f, true), 1.3f); return b;
+    }
+    /// <summary>Stones crackling under tyres. From afar this is just static, so it has its own sound that only carries a little way.</summary>
+    static float[] Stones(Random r)
+    {
+        const int seconds = 4; var b = Room(seconds); var click = new float[b.Length]; for (int i = 0; i < seconds * 420; i++) click[r.Next(click.Length)] += Rand(r) * (r.NextSingle() < 0.08f ? 2.6f : 1);
+        Mix(b, Filter(click, Pass.Band, 1500, 0.9f, true), 7); return b;
     }
 
     static float[] PumpHum(Random r)

@@ -116,7 +116,7 @@ public partial class FieldSound : Node3D
     /// <summary>A short example of one channel, about as loud as it usually is, for setting its slider.</summary>
     public static void Sample(Channel c)
     {
-        if (here is not { ready: true } f) return; var (n, loud) = c switch { Channel.Planes => (Noise.PropRun, 0.35f), Channel.Vehicles => (Noise.Pickup, 0.09f), Channel.Builders => (Noise.Hammer1, 0.09f), Channel.Weather => (Noise.Rain, 0.035f), _ => (Noise.Robin, 0.02f) };
+        if (here is not { ready: true } f) return; var (n, loud) = c switch { Channel.Planes => (Noise.PropRun, 0.35f), Channel.Vehicles => (Noise.Pickup, 0.07f), Channel.Builders => (Noise.Hammer1, 0.09f), Channel.Weather => (Noise.Rain, 0.035f), _ => (Noise.Robin, 0.02f) };
         f.sample.Bus = Volumes.Bus(c); f.sample.Stream = f.clips[n]; f.sample.VolumeDb = Db(loud); f.sample.PitchScale = 1; f.sampleLeft = 1.6f; f.sample.Play();
     }
 
@@ -161,7 +161,10 @@ public partial class FieldSound : Node3D
         var moving = a.Trucks.Where(t => t.State == BuilderState.Driving).Select(t => (kind: 't', t.Id, t.Pos, pace: 0.6f, loud: 0.9f)).Concat(a.Cars.Where(c => c.State != CarState.Parked && c.Leg < c.Path.Length).Select(c => (kind: 'c', Id: c.Trip * 2 + (c.State == CarState.Going ? 1 : 0), c.Pos, pace: 0.8f, loud: 0.7f)))
             .Concat(a.FuelTrucks.Where(f => f.State is FuelState.Driving or FuelState.Returning).Select(f => (kind: 'u', f.Id, f.Pos, pace: 0.35f, loud: 1.1f)));
         foreach (var (kind, id, pos, pace, loud) in moving.OrderByDescending(m => m.loud * Near(At(m.Pos), 38)).Take(MostVehicles))
-        { var s = Find(Channel.Vehicles, kind, id, kind == 'c' ? Noise.Car : Noise.Pickup); s.At = At(pos); s.Voices[0].Want = Level * loud * Near(s.At, 38) * Hush(speed); s.Voices[0].WantPitch = 0.7f + 0.4f * pace + (id * 29 % 7 - 3) * 0.02f; }
+        {   // stones under the tyres are for close by. From far off, their crackle would only be static
+            var s = Find(Channel.Vehicles, kind, id, kind == 'c' ? Noise.Car : Noise.Pickup, Noise.Gravel); s.At = At(pos); float k = Level * loud * Near(s.At, 38) * Hush(speed);
+            s.Voices[0].Want = k * (kind == 'c' ? 0.5f : 0.77f); s.Voices[1].Want = k * 0.5f * (1 - Ease(50, 170, ear.DistanceTo(s.At))); s.Voices[0].WantPitch = s.Voices[1].WantPitch = 0.7f + 0.4f * pace + (id * 29 % 7 - 3) * 0.02f;
+        }
         foreach (var c in a.Crafts.Where(c => c.State == CraftState.Pumping && c.FuelLeft > 0).OrderByDescending(c => Near(At(c.Pos), 22)).Take(MostPumps)) { var s = Find(Channel.Vehicles, 'f', c.Id, Noise.Pump); s.At = At(c.Pos); s.Voices[0].Want = Level * 0.32f * Near(s.At, 22) * Hush(speed); }
         foreach (var f in a.FuelTrucks) if (f.State == FuelState.Filling && Near(At(f.Pos), 22) > 0.05f) { var s = Find(Channel.Vehicles, 'q', f.Id, Noise.Pump); s.At = At(f.Pos); s.Voices[0].Want = Level * 0.32f * Near(s.At, 22) * Hush(speed); }
         foreach (var c in a.Cars) { bool known = carWas.TryGetValue(c.Trip, out var was); carWas[c.Trip] = c.State; if (known && was != c.State && was != CarState.Going && speed <= 10) Once(Channel.Vehicles, Noise.Door, At(c.Pos), 0.4f, 25); }      // someone gets out, or in
