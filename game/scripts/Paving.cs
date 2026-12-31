@@ -115,7 +115,7 @@ public partial class Paving : Node3D
     public void End() { Show(Work(filled)); Paint(); }
 
     /// <summary>Like End, but works out the edges on other cores, so building a tile at a time never makes the picture stutter.</summary>
-    public void EndSoon() { Paint(); if (working is not null) { again = true; return; } var copy = Array.ConvertAll(filled, f => (bool[])f.Clone()); working = Task.Run(() => Work(copy)); }
+    public void EndSoon() { Paint(); if (working is not null) { again = true; return; } var copy = Array.ConvertAll(filled, f => (bool[])f.Clone()); working = AirportSim.Background.Run(() => Work(copy)); }
     public override void _Process(double delta)
     {
         if (working is not { IsCompleted: true } done) return;

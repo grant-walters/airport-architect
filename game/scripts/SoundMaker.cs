@@ -24,9 +24,9 @@ public static class SoundMaker
 
     static Task<Dictionary<Noise, Clip>>? all;
     /// <summary>Made once, on other cores, the first time somebody needs them.</summary>
-    public static Task<Dictionary<Noise, Clip>> All => all ??= Task.Run(() =>
+    public static Task<Dictionary<Noise, Clip>> All => all ??= AirportSim.Background.Run(() =>
     {
-        var kinds = Enum.GetValues<Noise>(); var made = new Clip[kinds.Length]; Parallel.For(0, kinds.Length, i => made[i] = Make(kinds[i]));
+        var kinds = Enum.GetValues<Noise>(); var made = new Clip[kinds.Length]; Parallel.For(0, kinds.Length, i => { if (!AirportSim.Background.Leaving) made[i] = Make(kinds[i]); });
         var d = new Dictionary<Noise, Clip>(); for (int i = 0; i < kinds.Length; i++) d[kinds[i]] = made[i]; return d;
     });
 

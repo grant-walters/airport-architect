@@ -43,6 +43,9 @@ public partial class Main : Node
     /// <summary>Closing the window saves, like going to the title screen does.</summary>
     public override void _Notification(int what) { if (what != NotificationWMCloseRequest || Args.Count > 0) return; if (screen is GameScreen { Career: not null } game) game.Save(); if (screen is FieldScreen field) field.Save(); }
 
+    /// <summary>However the game is closed, work on other cores ends first.</summary>
+    public override void _ExitTree() { if (!AirportSim.Background.Finish(3000)) GD.PrintErr("Closed while work on other cores was still going."); }
+
     /// <summary>The airport's title picks the music, and the player can change it at any time.</summary>
     public override void _Process(double delta) => Music.For(screen switch
     {

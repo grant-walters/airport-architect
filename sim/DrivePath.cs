@@ -154,7 +154,7 @@ public sealed class Driver(VehicleShape shape)
             var goals = goal is { } g ? Array.ConvertAll(ways, f => new Pose(g - f * shape.Middle, MathF.Atan2(f.Y, f.X))) : [];
             return Plan(from, Rounded(points, MathF.Min(shape.Turn, 6.5f)), goals, space, backIn);
         }
-        plan = aside ? Task.Run(Work) : Task.FromResult(Work());
+        plan = aside ? Background.Run(Work) : Task.FromResult(Work());
         if (!aside) TakePlan();
     }
 
