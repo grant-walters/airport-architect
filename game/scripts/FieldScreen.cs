@@ -440,6 +440,7 @@ public partial class FieldScreen : Node3D
         try
         {
             await Frames(5); Expect(Paused && A.Ticks == 0, "it starts paused");
+            if (A.Stage >= 2) { await TryJets(Drag, x => Click(x), Tile, Expect); throw new OperationCanceledException(); }
             Camera.Set(new(80, 0, -100), 0, 65, 260); await Frames(3);
             await Click("Taxiways"); await Click("Dirt taxiway"); Expect(Tool == FieldTool.DirtTaxiway, "pick the taxiway tool");
             await Drag(Tile(50, 15), Tile(71, 12)); Expect(A.Jobs.Count == 1 && A.Jobs[0].Tiles.Count == 25 && A.Money < 6000, "drag a taxiway with a bend");
@@ -466,6 +467,7 @@ public partial class FieldScreen : Node3D
             while (A.Quiet) A.Step(); await Frames(3); Expect(Speed == 10, "which drops back when someone is up");
             await Click("Pause"); Save(); var again = Aerodrome.Load(Saves.ReadAirport(slot, false)); Expect(again.Save() == A.Save(), "save and load");
         }
+        catch (OperationCanceledException) { }      // the other stage has its own list
         catch (Exception e) { GD.PrintErr(e.Message); fails++; }
         GD.Print(fails == 0 ? "All controls work." : $"{fails} controls failed."); GetTree().Quit(fails);
     }

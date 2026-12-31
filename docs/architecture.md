@@ -75,6 +75,22 @@ The first campaign stage is its own simulation, in `sim/Field/`. It runs without
 
 `Aerodrome.Save` writes the entire state, including the random numbers still to come, so a loaded airfield carries on exactly as it would have. A new field on any of its classes is saved without extra work.
 
+#### The executive stage
+
+The second stage runs on the same `Aerodrome`, from `BeginExecutive` onward (`Stage` is 2). It is a draft.
+
+| File | Job |
+| --- | --- |
+| `ExecutiveTuning.cs` | Its numbers. All are guesses |
+| `data/comfort.json` | The comfort levels and the rooms that count for each. Levels, rooms, prices and wages can be changed here without touching code |
+| `Comfort.cs` | Reads that file and works out the comfort level |
+| `Executive.cs` | Which jets come, leaving at short notice, jet owners and what the next stage asks for |
+| `Guests.cs` | Guests in the terminal, their stars and what they say |
+| `FuelTrucks.cs`, `Lights.cs` | Fuel trucks from the depot, and runway lights with their longer day |
+| `ExecutivePlayer.cs` | Plays the stage by itself |
+
+What each plane expects is `expects` in `data/field-planes.json`. A visiting jet gives only a rough leaving time (`Slot.Guess`). When the guests are done, the pilot calls with the real one. If the runway is taken then, the player decides who waits.
+
 #### Who goes first on a taxiway
 
 A plane plans its whole route before it moves (`InTheWay` in `Traffic.cs`). For each plane already on the move it looks up the stretches of taxiway both will use and when each will get there. If the new plane is through before the other arrives, it goes, and the other promises to stop short in case it is early. If not, the new plane promises to stop short, or stays parked when it couldn't stop or would wait long. The promises are kept in `Craft.Lets` and forgotten once the other plane, tail included, is past.
@@ -93,6 +109,7 @@ Before setting off, a plane follows who waits for whom: promises, planes queued 
 | --- | --- |
 | `FieldScreen.cs` | The recreational airfield: clock, tools and the control test |
 | `FieldHud.cs` | Its panels |
+| `ExecutiveHud.cs`, `ExecutiveView.cs`, `ExecutiveTry.cs` | The panels, the drawing and the control test of the executive stage |
 | `FieldSchedule.cs` | The schedule window and its draggable timeline, the strip with today at the top, and the bar on a request that burns down |
 | `FieldView.cs` | Draws it: ground, buildings, building sites, planes, people, and the farmland around it |
 | `FieldModels.cs` | Hands out one model at a time, for previews and pictures |
@@ -149,6 +166,8 @@ godot --path game -- --play starter --until 06:50 --why MA118 --shot out.png
 `--play campaign` and `--play sandbox` start an airport. `--days 9` lets the automatic player run it for nine days first, `--fire engine --until fire` stages an emergency, `--save` and `--load test-campaign` try a save, and `--menu new` opens a title page.
 
 `--play field` starts the recreational airfield, and takes the same `--days`, `--until`, `--view`, `--panel` and `--tryui`. `--alone` leaves the automatic player out, `--wait landing` runs until a plane is doing that, `--site 0.5` until a hangar is half built, and `--tool DirtTaxiway,10,-105,199,-132` holds a drag, which `--commit` lets go of.
+
+`--play executive` starts straight in the executive stage and takes the same options. `--impatient` waits for a jet that wants to leave while the runway is taken, and `--guests` for people in the terminal.
 
 `--tryui` clicks through the building tools, or through a first campaign day, and says which work. `--view x,z,turn,tilt,distance` places the camera, `--overlay crowding` colors the floor, `--panel review` opens a window and `--crowdtest 12` runs the performance test with 12 seconds a step.
 
