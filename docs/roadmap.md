@@ -25,7 +25,7 @@ Each step should end with a version that is playable and worth keeping. If the p
 - The longest quiet stretch between daytime requests is still up to about three game hours, a minute and a half at 10×.
 - Planes always land and take off in the same direction. There is no wind.
 - The sounds are made by code and balanced by measuring. The second version, with quieter nature, hasn't been judged by ear yet.
-- The music has been checked only by measuring: tuning, clashes, balance and loops. How loud it is against other sounds and how long the quiet between plays lasts are guesses.
+- The five music tracks have been listened to and approved. How loud they are against other sounds in the game, and how long the quiet between plays lasts, are still guesses.
 - Runways can't cross, and nor can roads and taxiways.
 - Closing only part of a runway, and using a taxiway as a temporary one, wait for the next stage.
 

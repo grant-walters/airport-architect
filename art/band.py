@@ -129,12 +129,6 @@ def vibraphone(m, d, v): return fade(bars(m, v, (1, 4.0, 10.1), (1, 0.13, 0.025)
 def bell(m, d, v): return bars(m, v, (1, 2.76, 5.4), (1, 0.22, 0.08), (3.2, 1.2, 0.5), 0.03)
 
 
-def soft_pluck(m, d, v):
-    """A round synthetic pluck, for running patterns."""
-    f = hz(m)
-    return fade(partials(int(1.4 * RATE), [(f * k, k ** -1.3 * np.exp(-f * k / (900 + 1600 * v)), 1.3 / (0.6 + 0.5 * k)) for k in range(1, 12)]) * np.minimum(1, np.arange(int(1.4 * RATE)) / 150), 1.0, 0.1)
-
-
 # ---- Bowed and held ----
 
 def ensemble(m, d, v, voices=7, top=2600, rise=0.35, release=0.5, spread=0.006):
