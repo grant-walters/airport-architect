@@ -7,9 +7,9 @@ The game should handle very large crowds. This page lists the shortcuts the simu
 A shortcut may never change a result, not even in the last decimal place. A day played with it must match the same day played without it: every step of every person, every bag, every late plane. Two things check this:
 
 - `tests/SameResultTests.cs` keeps the plain, slow version of the crowd and the route maps, and compares them with the fast ones number by number.
-- `dotnet run --project tools/SimRunner -c Release -- fingerprint` plays 19 test runs, including rush days, days of constant building, a campaign and two packed halls, and prints one number for each. Run it before and after a change on the same computer. Every line must match.
+- `dotnet run --project tools/SimRunner -c Release -- fingerprint` plays 30 test runs, including rush days, days of constant building, a campaign, two packed halls, airfields with up to 200 planes and a town with up to 200 vehicles, and prints one number for each. `fingerprint field` plays only the airfield and vehicle ones. Run it before and after a change on the same computer. Every line must match.
 
-`-- bench` shows where the time goes. Run it several times, because single runs vary by 20% or more.
+`-- bench` shows where the time goes, and `-- bench field` and `-- bench vehicles` do the same for the airfield and for driving. Run it several times, because single runs vary by 20% or more.
 
 ## What is in the game
 
@@ -48,9 +48,42 @@ At 60 frames a second there are 16.7 ms for each frame, so the first row used to
 | Part | Today | Tested bigger | What to do |
 | --- | --- | --- | --- |
 | Bags on belts | About 1 µs a step | 3,700 bags on 7,400 belt tiles: 13 µs | Nothing yet. If belts ever get slow, store the gaps between bags instead of their positions, as [Factorio does](https://cf-www.factorio.com/blog/post/fff-176), so a freely moving belt changes only two numbers |
-| Ground vehicles | About 1 µs | 200 driving: 26 µs. 500: 171 µs | Done. Each vehicle now checks only those within a few meters (`Nearby` in `Vehicles.cs`) and gets exactly the same answer. Checking every other one took 125 and 580 µs. Deciding who gives way to whom takes about 0.2 ms for 10 vehicles among 200 people, and 3 ms for 200, but only about twelve times a second |
+| Ground vehicles | About 1 µs | 200 driving: 26 µs. 500: 171 µs | Done. Each vehicle now checks only those within a few meters (`Nearby` in `Vehicles.cs`) and gets exactly the same answer. Checking every other one took 125 and 580 µs. Deciding who gives way takes 0.15 ms for 50 vehicles, 0.65 ms for 200 and 1.9 ms for 500 (see the airfield section below) |
 | Planes | About 4 µs | Not tested | They check each other too, but even a hub has few enough |
 | Bigger maps, more floors | 160 × 64 tiles | 240 × 240 in the crowd test | Route maps are the main cost. Give each floor its own maps, joined at stairs and lifts, so building on one floor leaves the others alone |
+
+## The airfield
+
+The recreational airfield has its own simulation and picture. Tested with 100 and 200 based planes, about ten times what a player has today. Same 4-thread cloud machine, single runs.
+
+| Test | Before | After |
+| --- | --- | --- |
+| Longest single step from 8:00 to 12:00, 101 planes | 38 to 58 ms | 1 to 7 ms |
+| The same with 200 planes | 81 to 96 ms | about 2 ms |
+| Average step, 200 planes | 0.2 ms | 0.08 ms |
+| Every step while a building site can't be reached, 200 planes | 47 ms | 0.4 ms |
+| Who gives way, 50 vehicles | 0.24 ms | 0.15 ms |
+| Who gives way, 200 vehicles | 1.4 ms | 0.65 ms |
+| Who gives way, 500 vehicles | 5.1 ms | 1.9 ms |
+| Game code for each frame, ordinary airfield | 0.93 ms | 0.38 ms |
+| Game code for each frame, 200 planes | 1.24 ms | 0.28 ms |
+
+The frame times come from an optimized build with drawing turned off, before night lights and weather were added (with them, 200 planes take 0.39 ms), and part of the first one is particular to Linux. Nothing here has been measured on a gaming PC yet.
+
+| Shortcut | How it works | Why it can't change anything |
+| --- | --- | --- |
+| One set of notes for every search | A route search reuses the same arrays instead of building tables of its own (`Search.cs`) | Same order of tiles, and ties are broken the same way |
+| "Can it be reached at all?" | Before a builder looks for a way to a site, a map of connected ground says whether there is one. Orders out of reach used to be searched for by every truck, over and over | It only skips searches that would find nothing |
+| Time flights once | When a job ends, every booked flight is timed again. Flights with the same plane and place share the answer | Nothing on the ground changes in between |
+| Paths laid out once | Where each vehicle will be is worked out once and compared by every core at the same time. The decisions are then taken one by one in the old order. Below 120 vehicles one core is faster and does it alone | Only the comparing is shared out |
+| Send only what changed | Lamps, vehicles, labels, the sky and the day strip are sent or drawn again only when something in them changed | Same content on the screen |
+| Leave parked planes alone | A plane that stands still keeps its place, propeller and lamps | Same content on the screen |
+
+Pictures from before and after were compared at several moments by day, at night, in rain and in fog. They were identical, apart from a few pixels where a lamp blinks: when it blinks depends on a number Godot hands out.
+
+**To find out where a frame goes**, start the game with `--play field --days 6 --speed 10 --measure 6`. It shows the airfield complete, without the blur behind the panels, without the panels and without the 3D world, six times each, and prints the frame rate and times. `--scripts` leaves out the drawing. Its numbers need a real graphics card to say anything about drawing. `SimRunner -- busyfield 200 big.json` writes a save with 200 planes to load in the game.
+
+**Not done:** finding the nearest free time for a request takes about 0.15 ms per request, several times a second while the panels are open. It is fine for today's handful of requests, but would be the next thing to look at.
 
 ## Drawing the crowd
 

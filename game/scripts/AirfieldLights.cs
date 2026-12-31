@@ -107,7 +107,7 @@ public partial class AirfieldLights : Node3D
 /// <summary>Light on the ground under lamps and in front of vehicles, all drawn in one go. Costs nothing by day.</summary>
 public partial class LightPools : MultiMeshInstance3D
 {
-    readonly List<float> data = []; int count, capacity;
+    readonly List<float> data = []; readonly Sent sent = new(); int count, capacity;
     public static LightPools Make(Node parent)
     {
         var l = new LightPools
@@ -131,7 +131,7 @@ public partial class LightPools : MultiMeshInstance3D
         if (count > capacity) { capacity = Math.Max(64, count * 3 / 2); Multimesh.InstanceCount = capacity; }
         Multimesh.VisibleInstanceCount = count; if (count == 0) return;
         while (data.Count < capacity * 20) data.Add(0);
-        RenderingServer.MultimeshSetBuffer(Multimesh.GetRid(), System.Runtime.InteropServices.CollectionsMarshal.AsSpan(data));
+        sent.Send(Multimesh, data);
     }
     public static bool Dark; public override void _Process(double delta) => Visible = Dark && count > 0;
 }
