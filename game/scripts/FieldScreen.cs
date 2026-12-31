@@ -80,7 +80,7 @@ public partial class FieldScreen : Node3D
                 A.Step(); carry -= Tuning.Tick;
                 if (A.Trips.Count > 0 && A.Trips[^1] is { State: TripState.Asking } t && t.Id > asked)
                 {
-                    asked = t.Id;
+                    asked = t.Id; Sounds.Request();
                     if (Speed > 10 || SlowForRequests && Speed > 1) { Speed = Speed > 10 ? steady : 1; if (SlowForRequests) Speed = steady = 1; carry = 0; }
                 }
                 if (Speed > 10 && !A.Quiet) { Speed = steady; carry = 0; }
@@ -90,7 +90,7 @@ public partial class FieldScreen : Node3D
             if (!A.StageDone && A.Ticks % 50 < 5 && A.NextStage().All(r => r.Done)) { A.StageDone = true; Paused = true; hud.Open(FieldWindow.Next); }
         }
         View.Draw(A, (float)Math.Clamp(carry / Tuning.Tick, 0, 1), sdt, Camera.Cam.GlobalPosition, Chosen);
-        sound.Hear(A, (float)delta, Paused ? 0 : Speed, Camera.Cam.GlobalPosition, View.Trees, View.Weather);
+        sound.Hear(A, (float)delta, Paused ? 0 : Speed, Camera.Cam.GlobalPosition, View.Trees, View.Weather, View.UnderWay);
         double now = Time.GetTicksMsec() / 1000.0;
         for (int i = floating.Count - 1; i >= 0; i--) { var (l, born) = floating[i]; float k = (float)(now - born) / 2.2f; if (k >= 1) { l.QueueFree(); floating.RemoveAt(i); continue; } l.Position += Vector3.Up * (float)delta * 5; l.Modulate = Ui.Good with { A = 1 - k * k }; }
         Finished(); pointer = GetViewport().GetMousePosition(); DrawPlans(); pointer = null;
