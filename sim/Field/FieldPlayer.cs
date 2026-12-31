@@ -38,7 +38,7 @@ public sealed class FieldPlayer(Aerodrome a, bool careful = true, bool builds = 
         static IEnumerable<int> Col(int x, int y0, int y1) => Enumerable.Range(Math.Min(y0, y1), Math.Abs(y1 - y0) + 1).Select(y => Grounds.At(x, y));
         bool Can(float cost) => a.Money >= cost + keep;
         // Hangars stand in a row north of the lane, reached from the taxiway that also gives planes a way off the runway.
-        bool Hangar(int x) { if (!Can(1500) || a.OrderThing(ThingKind.Hangar, x, 16, 0) is not null) return false; Did("hangar"); return true; }
+        bool Hangar(int x) { if (!Can(ThingDef.Get(ThingKind.Hangar).Cost) || a.OrderThing(ThingKind.Hangar, x, 16, 0) is not null) return false; Did("hangar"); return true; }
         if (runwayFirst && step == 3 && a.Trips.Count > 0)
         {   // someone who wants the paved runway before anything else
             if (!s.AllPaved && Can(a.PavePrice(s).cost)) { a.OrderPaving(s, Closure.Nights); Log.Add($"day {a.Day} paving at night"); return; }

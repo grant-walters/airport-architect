@@ -31,10 +31,10 @@ public partial class FieldScreen
         Hall? open = null;
         if (A.HallJob is { } job)
         {   // the order goes back to the drawing board
-            if (job.Started || A.Terminal is not null && job.Kind == JobKind.Build) { Say("Builders are already on it."); return; }
+            if (job.Started || A.Terminal is not null && job.Kind == JobKind.Build) { Say("Work is already ordered."); return; }
             taken = job.Thing!.Hall!; open = kept is { } mine && mine.basis == A.Terminal?.Hall && mine.order == taken ? mine.draft : taken.Copy(); A.Withdraw(job);
         }
-        else if (A.Terminal is { } home && A.Jobs.Exists(j => j.Thing?.Id == home.Id)) { Say("Builders are already on it."); return; }
+        else if (A.Terminal is { } home && A.Jobs.Exists(j => j.Thing?.Id == home.Id)) { Say("Work is already ordered."); return; }
         Pick(FieldTool.Select); Chosen = 0; hud.Close(); basis = A.Terminal?.Hall; if (open is null && kept is { } gone && gone.basis != basis) Say("The terminal has changed since, so your old plan is gone."); Draft = open ?? (kept is { } k && k.basis == basis ? k.draft : basis?.Copy() ?? new Hall()); kept = null; past.Clear(); undone.Clear(); lifted = null; squareFrom = null; Piece = Draft.Empty ? "lounge" : "";
         if (!Draft.Empty) { var c = Hall.Corner(Draft.X, Draft.Y) + new V2(Draft.W, Draft.H) / 2; Camera.LookAtPlace(new(c.X, c.Y), 52); } else if (Camera.Distance > 95) { var (w, h) = (GetViewport().GetVisibleRect().Size.X / 2, GetViewport().GetVisibleRect().Size.Y / 2); var at = Camera.Ground(new(w, h)); Camera.LookAtPlace(new(at.X, at.Y), 85); }
         hud.OpenDesign(); hud.Refresh();
@@ -44,9 +44,9 @@ public partial class FieldScreen
         if (Draft is not { } d) return; bool drawn = Changed;
         if (keep && taken is not null)
         {   // it was ordered already, so that order goes back in line
-            bool same = Hall.Change(taken, d) is (0, 0, 0); if (A.OrderHall(taken) is { } no) Say(no, true); else Say(same ? "The order is back in line." : "The order is back in line as it was. Edit it again to go on with your changes."); if (!same) kept = (basis, A.HallJob?.Thing!.Hall, d);
+            bool same = Hall.Change(taken, d) is (0, 0, 0); if (A.OrderHall(taken) is { } no) Say(no, true); else Say(same ? "Order unchanged." : "Changes not ordered. Your earlier order still stands."); if (!same) kept = (basis, A.HallJob?.Thing!.Hall, d);
         }
-        else if (keep && drawn) { kept = (basis, null, d); Say("Your plan is kept until you quit."); }
+        else if (keep && drawn) { kept = (basis, null, d); Say("Plan kept until you quit."); }
         taken = null;
         Draft = null; Piece = ""; lifted = null; squareFrom = null; hud.OpenCategory(""); hud.Refresh();
     }
@@ -80,7 +80,7 @@ public partial class FieldScreen
     /// </summary>
     (int x, int y, int rot, string? why) Seek(Hall h, string kind, V2 at, int ignore = 0)
     {
-        var d = HallPlan.Fitting(kind); (int, int, int, string?) best = (0, 0, 0, "It goes inside the terminal."); float least = float.MaxValue;
+        var d = HallPlan.Fitting(kind); (int, int, int, string?) best = (0, 0, 0, "Must be inside the terminal."); float least = float.MaxValue;
         if (d.Door)
         {
             var (mx, my) = Hall.SquareOf(at);
@@ -130,7 +130,7 @@ public partial class FieldScreen
         if (IsRoom(Piece))
         {
             var def = HallPlan.Room(Piece); var box = Area(from, m); int w = (int)box.Size.X, h = (int)box.Size.Y, area = w * h; Tick(w * 100 + h);
-            if (!drag) { if (rested is not null) { plan.End(); return; } plan.Fine.Show(box, null, Line(Fit.Good), mouse, false, true); Note(def.Name, Fit.Good, d.KindAt(m.X, m.Y) == Piece ? "Drag from here to make it larger" : "Drag to draw it", ""); plan.End(); return; }
+            if (!drag) { if (rested is not null) { plan.End(); return; } plan.Fine.Show(box, null, Line(Fit.Good), mouse, false, true); Note(def.Name, Fit.Good, d.KindAt(m.X, m.Y) == Piece ? "Drag to extend" : "Drag to draw", ""); plan.End(); return; }
             if ((painted.draft, painted.piece, painted.from, painted.to) != (d, Piece, from, m)) { var made = d.Copy(); var no = made.Paint(Piece, from.X, from.Y, m.X, m.Y) ?? NoRoom(made); painted = (d, Piece, from, m, made, no); }
             var (next, why) = (painted.next, painted.why); var fit = why is null ? Fit.Good : Fit.Bad; plan.Fine.Show(box, null, Line(fit), mouse, true, true, 1.1f); int lost = d.Fittings.Count(f => !next.Fittings.Exists(o => o.Id == f.Id));
             int id = why is null ? next[from.X, from.Y] : 0, total = id > 1 ? next.AreaOf(id) : area; Note(why ?? $"{def.Name}, {total} m²", fit, why is null ? Extra(next) + (lost > 0 ? $"\nRemoves {lost} {(lost == 1 ? "piece" : "pieces")}" : "") : "");
@@ -144,13 +144,13 @@ public partial class FieldScreen
         else if (IsFitting(Piece))
         {
             if (rested is not null && !drag) { plan.End(); return; } var (next, why, placed) = Try(Piece, at); Tick(placed.Count); foreach (var p in placed) Ghost(next, p, p.Id == 1 ? Fit.Good : Fit.Bad); int n = placed.Count(p => p.Id == 1); var def = HallPlan.Fitting(Piece);
-            Note(why ?? (n > 1 ? $"{n} for {Extra(next)}" : Extra(next)), why is null ? Fit.Good : Fit.Bad, "", drag || def.Door ? "" : "R turns it. Drag for a row");
+            Note(why ?? (n > 1 ? $"{n} for {Extra(next)}" : Extra(next)), why is null ? Fit.Good : Fit.Bad, "", drag || def.Door ? "" : "R: rotate  ·  Drag: place a row");
         }
         else if (lifted is { } f)
         {
-            var (x, y, rot, why) = Seek(without!, f.Kind, at); var ghost = f.Copy(); (ghost.X, ghost.Y, ghost.Rot) = (x, y, rot); Ghost(without!, ghost, why is null ? Fit.Good : Fit.Bad); Note(why ?? f.Def.Name, why is null ? Fit.Good : Fit.Bad, "", f.Def.Door ? "Del removes it" : "R turns it. Del removes it");
+            var (x, y, rot, why) = Seek(without!, f.Kind, at); var ghost = f.Copy(); (ghost.X, ghost.Y, ghost.Rot) = (x, y, rot); Ghost(without!, ghost, why is null ? Fit.Good : Fit.Bad); Note(why ?? f.Def.Name, why is null ? Fit.Good : Fit.Bad, "", f.Def.Door ? "Del: remove" : "R: rotate  ·  Del: remove");
         }
-        else if (PieceAt(d, at) is { } over) { Mark(over, Fit.Good); Note(over.Def.Name, Fit.Good, over.Def.Seats > 1 ? $"{over.Def.Seats} seats" : over.Def.Wage > 0 ? $"{over.Def.Staff}, {Ui.Money(over.Def.Wage)} a day" : "", "Click to move it"); }
+        else if (PieceAt(d, at) is { } over) { Mark(over, Fit.Good); Note(over.Def.Name, Fit.Good, over.Def.Seats > 1 ? $"{over.Def.Seats} seats" : over.Def.Wage > 0 ? $"{over.Def.Staff}, {Ui.Money(over.Def.Wage)}/day" : "", "Click to move"); }
         else if (d[m.X, m.Y] is > 0 and var room)
         {
             int area = room == Hall.Open ? 0 : d.AreaOf(room), seats = d.Fittings.Where(o => d.RoomOf(o) == room).Sum(o => o.Def.Seats), holds = Judged.Holds.GetValueOrDefault(room); Hint = HallPlan.Room(d.KindAt(m.X, m.Y)).Name; HintPlain = true;

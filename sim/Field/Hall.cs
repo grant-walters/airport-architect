@@ -103,7 +103,7 @@ public sealed class Hall
     /// </summary>
     public string? Paint(string kind, int x0, int y0, int x1, int y1)
     {
-        int l = Math.Min(x0, x1), t = Math.Min(y0, y1), w = Math.Abs(x1 - x0) + 1, h = Math.Abs(y1 - y0) + 1; byte id = Open; if (l < 0 || t < 0) return "That's outside your land.";
+        int l = Math.Min(x0, x1), t = Math.Min(y0, y1), w = Math.Abs(x1 - x0) + 1, h = Math.Abs(y1 - y0) + 1; byte id = Open; if (l < 0 || t < 0) return "Outside your land.";
         if (kind != "hall")
         {
             if (this[x0, y0] > Open && Room(this[x0, y0])!.Kind == kind) id = this[x0, y0];
@@ -131,15 +131,15 @@ public sealed class Hall
         if (d.Door)
         {
             if (!Wall(x, y, rot)) return "Doors go in a wall."; if (Fittings.Exists(o => o.Id != ignore && o.Def.Door && o.X == x && o.Y == y && o.Rot == rot)) return "There is a door here.";
-            if (d.Outside && !Outer(f)) return "It goes in an outside wall."; var (p, q) = f.Sides; return (At(p.x, p.y) ?? At(q.x, q.y)) is { } by ? $"The {by.Def.Name.ToLowerInvariant()} is in the way." : null;
+            if (d.Outside && !Outer(f)) return "Needs an outside wall."; var (p, q) = f.Sides; return (At(p.x, p.y) ?? At(q.x, q.y)) is { } by ? $"Blocked by the {by.Def.Name.ToLowerInvariant()}." : null;
         }
-        int room = this[x, y]; if (room == 0) return "It goes inside the terminal."; if (d.In is { } where && !where.Contains(KindAt(x, y))) return $"It goes in a {string.Join(" or ", where.Take(2).Select(k => HallPlan.Room(k).Name.ToLowerInvariant()))}.";
+        int room = this[x, y]; if (room == 0) return "Must be inside the terminal."; if (d.In is { } where && !where.Contains(KindAt(x, y))) return $"Needs a {string.Join(" or ", where.Take(2).Select(k => HallPlan.Room(k).Name.ToLowerInvariant()))}.";
         for (int j = y; j < y + f.H; j++) for (int i = x; i < x + f.W; i++)
         {
-            if (this[i, j] == 0) return "It goes inside the terminal."; if (this[i, j] != room) return "A wall is in the way."; if (Fittings.Find(o => o.Id != ignore && o.Covers(i, j)) is { } o) return $"The {o.Def.Name.ToLowerInvariant()} is in the way.";
+            if (this[i, j] == 0) return "Must be inside the terminal."; if (this[i, j] != room) return "Blocked by a wall."; if (Fittings.Find(o => o.Id != ignore && o.Covers(i, j)) is { } o) return $"Blocked by the {o.Def.Name.ToLowerInvariant()}.";
             if (Fittings.Exists(o => o.Def.Door && (o.Sides.Item1 == (i, j) || o.Sides.Item2 == (i, j)))) return "It would block a door.";
         }
-        if (d.Front && !f.Before().Any(s => this[s.x, s.y] == room)) return "Its front is against a wall. R turns it.";
+        if (d.Front && !f.Before().Any(s => this[s.x, s.y] == room)) return "The front is blocked. R rotates it.";
         return null;
     }
     public string? Put(string kind, int x, int y, int rot) { if (CantPut(kind, x, y, rot) is { } no) return no; Fittings.Add(new() { Id = NextFitting++, Kind = kind, X = x, Y = y, Rot = rot }); return null; }
@@ -166,7 +166,7 @@ public sealed class Hall
     string? Tidy()
     {
         int first = Array.FindIndex(Squares, s => s != 0); if (first < 0) { (X, Y, W, H, Squares) = (0, 0, 0, 0, []); Rooms.Clear(); Fittings.Clear(); return null; }
-        if (Patch(first, true).Count < Area) return "It all has to hang together.";
+        if (Patch(first, true).Count < Area) return "The terminal must stay in one piece.";
         var kept = new HashSet<int>(); var done = new bool[Squares.Length];
         for (int i = 0; i < Squares.Length; i++)
         {

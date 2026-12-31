@@ -26,7 +26,7 @@ void fragment() {
 	vec2 g = (p - origin) / cell, w = max(fwidth(g), vec2(1e-5)), l = abs(fract(g - 0.5) - 0.5);
 	vec2 k = 1.0 - smoothstep(vec2(0.004), vec2(0.004) + w * 1.3, l);
 	float lines = max(k.x, k.y) * (1.0 - smoothstep(0.12, 0.4, max(w.x, w.y)));
-	float ring = wave.z < 0.0 ? 0.0 : exp(-pow((distance(p, wave.xy) - wave.z) / (cell * 0.75), 2.0));
+	float ring = wave.z < 0.0 ? 0.0 : exp(-pow(abs(distance(p, wave.xy) - wave.z) / (cell * 0.75), 2.0));
 	float body = in_ * (fill * (0.75 + 0.9 * exp(d / (cell * 0.45))) + lines * fill * 0.7 + ring * 0.4 + flash * 0.45);
 	float glow = (1.0 - in_) * exp(-max(d, 0.0) / (cell * 0.10)) * 0.32 * (0.4 + fill * 3.0);
 	ALBEDO = mix(tint.rgb, vec3(1.0), clamp(edge * 0.55 + (ring * 0.5 + flash * 0.5) * in_, 0.0, 1.0));

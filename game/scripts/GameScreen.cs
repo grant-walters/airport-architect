@@ -583,7 +583,7 @@ public partial class GameScreen : Node3D
         if (Career is { } c)
         {
             Expect(Sim is not null && Paused, "the clock is there from the start, paused");
-            await Click(Button("See the offers")); int offers = c.Offers.Count; Expect(offers > 0, "there are offers");
+            await Click(Button("View offers")); int offers = c.Offers.Count; Expect(offers > 0, "there are offers");
             await Click(Button("Accept")); Expect(c.Contracts.Count == 1 && c.Offers.Count == offers - 1, "accept an offer"); Expect(Sim!.Flights.Length == 1, "it flies today");
             if (c.Offers.Count > 0) { await Click(Button("Ask for 10% more")); Expect(c.Offers.Any(o => o.Countered) || c.Offers.Count < offers - 1, "ask for more money"); }
             await Click(Button("Close")); await Click(Button("Grants")); double cash = c.Money;

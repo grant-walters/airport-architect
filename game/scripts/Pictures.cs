@@ -30,14 +30,16 @@ public static class Pictures
         "undo" => "<path d='M8 5L4 9l4 4M4 9h10a6 6 0 0 1 0 12h-4'/>",
         "menu" => "<path d='M4 6h16M4 12h16M4 18h16'/>",
         "open" => "<path d='M6 9l6 6 6-6'/>", "closed" => "<path d='M9 6l6 6-6 6'/>",
+        "done" => "<path d='M4 4h16v16H4zM8 12l3 3 5-6'/>", "todo" => "<path d='M4 4h16v16H4z'/>",
+        "bell" => "<path d='M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4'/>", "muted" => "<path d='M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4M3 3l18 18'/>",
         "cross" => "<path d='M5 5l14 14M19 5L5 19'/>", "up" => "<path d='M12 20V5M6 11l6-6 6 6'/>", "down" => "<path d='M12 4v15M6 13l6 6 6-6'/>", "first" => "<path d='M5 4h14M12 21V9M6 14l6-6 6 6'/>",
         _ => "",
     };
-    public static Texture2D Icon(string name)
+    public static Texture2D Icon(string name, float size = 2.5f)
     {
-        if (icons.TryGetValue(name, out var t)) return t;
-        var image = new Image(); image.LoadSvgFromString($"<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='#eef3f6' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'>{Lines(name)}</svg>", 2.5f);
-        return icons[name] = ImageTexture.CreateFromImage(image);
+        string key = name + size; if (icons.TryGetValue(key, out var t)) return t;
+        var image = new Image(); image.LoadSvgFromString($"<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='#eef3f6' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'>{Lines(name)}</svg>", size);
+        return icons[key] = ImageTexture.CreateFromImage(image);
     }
 
     static (SubViewport view, Control picture) Scene(Vector2I size)
@@ -87,10 +89,10 @@ public static class Pictures
                 if (kind == ThingKind.CarPark) { Slab(0, 0, 17, 17, gravel, 0.06f); for (int i = 0; i <= 4; i++) foreach (float z in new[] { -4.8f, 4.8f }) Slab(-8.2f + i * 4.1f, z, 0.35f, 5.2f, white, 0.12f); foreach (var (x, z, c) in new[] { (-6.1f, -4.8f, "8b1e24"), (2.1f, 4.8f, "35506b") }) { Slab(x, z, 1.9f, 4.3f, c, 0.9f); Slab(x, z, 1.6f, 2.2f, "22262a", 1.4f); Slab(x, z, 1.9f, 4.3f, c, 0.65f); } }
                 if (kind == ThingKind.TieDown) { foreach (float x in new[] { -8.3f, 8.3f }) Slab(x, 0, 0.4f, 16.4f, white, 0.08f); Slab(0, 8.2f, 17, 0.4f, white, 0.08f); Model("tie"); view.AddChild(new PlaneView(FieldPlane.All[0].Type.Shape, Liveries.For("local-pilots", 3)) { RotationDegrees = new(0, 180, 0) }); }
                 if (kind == ThingKind.Hangar) { Model("hangar"); far = 37; } if (kind == ThingKind.Pump) { Slab(0, 0, 17, 17, dirt, 0.06f); Model("pump"); far = 27; } if (kind == ThingKind.Bench) { Model("bench"); far = 14; }
-                if (kind is ThingKind.JetStand or ThingKind.LargeStand) { float s = lawn; Slab(0, 0, s, s, "8d9091", 0.06f); foreach (float x in new[] { -s / 2 + 1.2f, s / 2 - 1.2f }) Slab(x, 0, 0.5f, s, white, 0.1f); Slab(0, 0, 0.5f, s - 8, "e0ab25", 0.1f); view.AddChild(new PlaneView(FieldPlane.Get(kind == ThingKind.JetStand ? "guzzy-violation" : "walterstream-w560").Type.Shape, Liveries.For("local-pilots", 2))); far = s * 1.5f; }
+                if (kind is ThingKind.JetStand or ThingKind.LargeStand) { float s = lawn; Slab(0, 0, s, s, "8d9091", 0.06f); foreach (float x in new[] { -s / 2 + 1.2f, s / 2 - 1.2f }) Slab(x, 0, 0.5f, s, white, 0.1f); Slab(0, 0, 0.5f, s - 8, "e0ab25", 0.1f); view.AddChild(new PlaneView(FieldPlane.Get(kind == ThingKind.JetStand ? "guzzy-violation" : "waltstream-w560").Type.Shape, Liveries.For("local-pilots", 2))); far = s * 1.5f; }
                 if (kind == ThingKind.JetHangar) { Model("jet_hangar"); far = 84; } if (kind == ThingKind.FuelDepot) { Model("fuel_depot"); far = 44; } 
                 break;
-            case FieldTool.Runway: case FieldTool.Lengthen: Slab(0, 0, 36, 18, grass); Slab(tool == FieldTool.Runway ? 0 : -6, 0, tool == FieldTool.Runway ? 36 : 24, 11, dirt, 0.08f); for (int i = -1; i < 2; i++) Slab(i * 11, 0, 5, 0.6f, "7a5a40", 0.14f); if (tool == FieldTool.Lengthen) { for (int i = 0; i < 4; i++) Slab(15 - i * 0.9f, 0, 0.9f, 1.5f + i * 2, "f4c95d", 0.2f); Slab(9.5f, 0, 5, 1.8f, "f4c95d", 0.2f); } far = 46; break;
+            case FieldTool.Runway: case FieldTool.PavedRunway: case FieldTool.Lengthen: Slab(0, 0, 36, 18, grass); Slab(tool == FieldTool.Lengthen ? -6 : 0, 0, tool == FieldTool.Lengthen ? 24 : 36, 11, tool == FieldTool.PavedRunway ? tar : dirt, 0.08f); for (int i = -1; i < 2; i++) Slab(i * 11, 0, 5, 0.6f, tool == FieldTool.PavedRunway ? white : "7a5a40", 0.14f); if (tool == FieldTool.Lengthen) { for (int i = 0; i < 4; i++) Slab(15 - i * 0.9f, 0, 0.9f, 1.5f + i * 2, "f4c95d", 0.2f); Slab(9.5f, 0, 5, 1.8f, "f4c95d", 0.2f); } far = 46; break;
             default:
                 Slab(0, 0, 18, 18, grass); string way = tool == FieldTool.Road ? gravel : tool == FieldTool.Taxiway ? tar : dirt; float wide = tool == FieldTool.Road ? 5 : 8; Slab(-9 + (9 + wide / 2) / 2, 0, 9 + wide / 2, wide, way, 0.06f); Slab(0, (9 - wide / 2) / 2 + wide / 4, wide, 9 + wide / 2 - wide / 4 * 2, way, 0.06f);
                 if (tool == FieldTool.Taxiway) { Slab(-4.5f, 0, 9.3f, 0.5f, "e0ab25", 0.1f); Slab(0, 4.5f, 0.5f, 9, "e0ab25", 0.1f); } far = 32; break;

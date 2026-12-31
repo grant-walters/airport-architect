@@ -75,8 +75,8 @@ public sealed partial class Aerodrome
 
     public string? CantBuild(Hall plan)
     {
-        if (plan.Empty) return "Drag out a room first."; if (HallJob is not null) return "Builders are already on it.";
-        if (Terminal is { } t) { if (Jobs.Exists(j => j.Thing?.Id == t.Id)) return "Builders are already on it."; if (Hall.Change(t.Hall, plan) is (0, 0, 0)) return "Nothing has changed."; }
+        if (plan.Empty) return "Draw a room first."; if (HallJob is not null) return "Work is already ordered.";
+        if (Terminal is { } t) { if (Jobs.Exists(j => j.Thing?.Id == t.Id)) return "Work is already ordered."; if (Hall.Change(t.Hall, plan) is (0, 0, 0)) return "No changes."; }
         return CantPlace(Planned(plan), Terminal?.Id ?? 0);
     }
     /// <summary>Builds a terminal like this plan, or changes the one there is. It stays in use until the builders are done.</summary>
@@ -111,7 +111,7 @@ public sealed partial class Aerodrome
     {
         if (InLounge > 0 && InLounge > Seats && Terminal is not null) Standing += Tuning.Tick / Tuning.SecondsPerGameMinute; else Standing = 0;
         if (Standing < ExecutiveTuning.CrowdedAfter) return;
-        if (!Crowded) Tell($"There aren't enough seats in the terminal: {InLounge} guests for {Seats}. Until guests forget it, comfort counts one level lower.", -1, Terminal!.Center);
+        if (!Crowded) Tell($"Terminal overcrowded: {InLounge} guests, {Seats} seats. Comfort drops 1 level for a while.", -1, Terminal!.Center);
         CrowdedUntil = Now + ExecutiveTuning.CrowdedFor;
     }
 

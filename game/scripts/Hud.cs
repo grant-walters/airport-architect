@@ -109,7 +109,7 @@ public partial class Hud : CanvasLayer
         {
             var h = new HBoxContainer { TooltipText = tip, MouseFilter = Control.MouseFilterEnum.Pass }; items.AddChild(h);
             var l = Ui.Text("", 15); h.AddChild(l); counts.Add((l, () => $"  {char.ToUpper(thing[0])}{thing[1..]}s: {get(g.Layout)}"));
-            var minus = Ui.Button("−", () => g.Edit(fewer)); minus.TooltipText = $"Sell one for ${cost:N0}, the full price"; h.AddChild(minus);
+            var minus = Ui.Button("−", () => g.Edit(fewer)); minus.TooltipText = $"Sell ${cost:N0}"; h.AddChild(minus);
             var plus = Ui.Button($"+ {thing}", () => g.Edit(more)); plus.TooltipText = tip; h.AddChild(plus); h.AddChild(Ui.Text($"${cost:N0}", 15, Ui.Good));
         }
         var career = g.Career;
@@ -424,7 +424,7 @@ public partial class Hud : CanvasLayer
         window.AddChild(Ui.Text("What went wrong, most expensive first", 18, Ui.Head));
         if (r.Lines.Count == 0) window.AddChild(Ui.Text("Nothing worth mentioning.", 15, Ui.Good));
         foreach (var l in r.Lines.Take(8)) { var line = l; window.AddChild(Ui.LinkText($"{Ui.Money(l.Cost)}   {l.Text}", Ui.White, l.At is null ? null : () => { CloseWindows(); Fly(line.At, line.FlightIndex)?.Invoke(); }, 700)); }
-        if (g.Sim.Finished) window.AddChild(Ui.Button("Change the airport and play the same morning again", g.EndDay));
+        if (g.Sim.Finished) window.AddChild(Ui.Button("Restart this morning", g.EndDay));
     }
 
     static string MoneyLine(Review r) => $"Passenger fees {Ui.Money(r.Fees)}, landing {Ui.Money(r.Landing)}, fuel {Ui.Money(r.Fuel)}, parking {Ui.Money(r.Parking)}, food {Ui.Money(r.Food)}. \nStaff and vehicles {Ui.Money(r.Wages)}, delays {Ui.Money(r.DelayCosts)}, missed flights {Ui.Money(r.MissedCosts)}, lost bags {Ui.Money(r.BagCosts)}{(r.EmergencyCosts > 0 ? $", emergencies {Ui.Money(r.EmergencyCosts)}" : "")}.";
@@ -432,9 +432,9 @@ public partial class Hud : CanvasLayer
     void MenuPage()
     {
         window.AddChild(Ui.Text("Menu", 26, Ui.Head)); window.AddChild(Volumes.Sliders(Channel.Everything, Channel.Buttons, Channel.Music));
-        window.AddChild(Ui.Button("Save this airport", () => { g.Save(); g.Say("Saved."); CloseWindows(); }));
-        window.AddChild(Ui.Button("Save and go to the title screen", () => { g.Save(); g.Main.ShowMenu(); }));
-        window.AddChild(Ui.Button("Go to the title screen without saving", () => g.Main.ShowMenu()));
+        window.AddChild(Ui.Button("Save", () => { g.Save(); g.Say("Saved."); CloseWindows(); }));
+        window.AddChild(Ui.Button("Save and exit to title", () => { g.Save(); g.Main.ShowMenu(); }));
+        window.AddChild(Ui.Button("Exit to title without saving", () => g.Main.ShowMenu()));
         window.AddChild(Ui.Button("Quit without saving", () => GetTree().Quit()));
     }
 

@@ -148,9 +148,9 @@ public sealed partial class Strip
     /// <summary>Why this plane can't use it, or null.</summary>
     public string? CantUse(FieldPlane p)
     {
-        if (p.Paved && !AllPaved) return $"The {p.Type.Model} needs a paved runway.";
+        if (p.Paved && !AllPaved) return $"{p.Type.Model}: needs a paved runway.";
         int need = p.NeedsSections(AllPaved);
-        return Length >= need ? null : $"The {p.Type.Model} needs {need * Grounds.Cell:F0} metres.";
+        return Length >= need ? null : $"{p.Type.Model}: needs {need * Grounds.Cell:F0} m of runway.";
     }
     public Strip Copy() { var s = (Strip)MemberwiseClone(); s.Paved = [.. Paved]; return s; }
 }
@@ -182,8 +182,8 @@ public sealed class Grounds
     /// <summary>What this thing still lacks before anyone can use it, or null.</summary>
     public string? Lacks(Thing t) => t.Def.Needs switch
     {
-        "taxiway" => t.FrontCells().Any(Taxiable) ? null : "Planes can't reach it. Its open side must touch a taxiway.",
-        "road" => t.FrontCells().Any(c => this[c] == Cover.Road) ? null : "Cars can't reach it. Its open side must touch a road.",
+        "taxiway" => t.FrontCells().Any(Taxiable) ? null : "No taxiway access. The open side must touch one.",
+        "road" => t.FrontCells().Any(c => this[c] == Cover.Road) ? null : "No road access. The open side must touch one.",
         _ => t.Hall is null ? null : HallMap.Judge(t.Hall, this, t.Id).Closed,
     };
 

@@ -26,7 +26,7 @@ public partial class FieldScreen
         expect(Judged.Level == 2, $"with a kitchen it is comfortable ({string.Join(", ", Judged.Needs.Where(n => n.Level <= 2 && !n.Done).Select(n => $"{n.Text}: {n.Detail}"))})"); await click("Build $"); expect(A.HallJob is { Kind: JobKind.Hall }, "order the change"); await Frames(3); Chosen = A.HallJob!.Id; hud.Refresh(); await click("Edit plan"); expect(Designing && A.HallJob is null && Judged.Level == 2, "take the order back to the drawing board"); await click("Build $");
         Until(() => A.Jobs.Count == 0); expect(A.Comfort == 2, "the kitchen counts once it's built"); Chosen = A.Terminal.Id; var desk = A.Terminal.Hall!.Fittings.First(f => f.Kind == "desk"); hud.Refresh(); await click("Staff" + desk.Id); expect(desk.Shut && A.Comfort == 0, "close the host desk"); await click("Staff" + desk.Id); expect(!desk.Shut && A.Comfort == 2, "open it again"); await click("Guests"); await Frames(3); await click("Guests");
 
-        Chosen = A.Ground.Things.First(t => t.Kind == ThingKind.FuelDepot).Id; int trucks = A.FuelTrucks.Count; await click("Buy a fuel truck"); expect(A.FuelTrucks.Count == trucks + 1, "buy a fuel truck"); Chosen = 0;
+        Chosen = A.Ground.Things.First(t => t.Kind == ThingKind.FuelDepot).Id; int trucks = A.FuelTrucks.Count; await click("Buy fuel truck"); expect(A.FuelTrucks.Count == trucks + 1, "buy a fuel truck"); Chosen = 0;
         Camera.Set(new(120, 0, -140), 0, 60, 120); await Frames(3); await drag(tile(62, 10), tile(62, 10)); await click("Lights"); expect(A.Jobs.Exists(j => j.Kind == JobKind.Lights), "order runway lights"); await click("Close");
         double dusk = A.Dusk; Until(() => A.Jobs.Count == 0); expect(A.Dusk > dusk, "lights make the day longer");
 
@@ -36,7 +36,7 @@ public partial class FieldScreen
         {
             for (int i = 0; i < 1_200_000 && !A.Impatient.Any(); i++) { A.Step(); if (!A.Impatient.Any()) player.Think(); }
             var t = A.Impatient.FirstOrDefault(); if (t is null) { expect(false, "a jet wants to leave while the runway is taken"); break; }
-            double was = t.Next!.At; await Frames(30); await click(first ? "Let them go first" : "Let them wait"); expect(!A.Impatient.Contains(t) && (first ? t.Next!.At < was : t.Next!.At == was), first ? "let a jet go first" : "let a jet wait");
+            double was = t.Next!.At; await Frames(30); await click(first ? "Let go first" : "Wait"); expect(!A.Impatient.Contains(t) && (first ? t.Next!.At < was : t.Next!.At == was), first ? "let a jet go first" : "let a jet wait");
         }
         Save(); var again = Aerodrome.Load(Saves.ReadAirport(slot, false)); expect(again.Save() == A.Save(), "save and load");
     }

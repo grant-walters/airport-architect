@@ -37,7 +37,7 @@ public sealed record JetCall(double At, string Plane, int Pilot, int First, int 
 public sealed record GuestNote(double At, string Name, string Plane, int Stars, string Text);
 
 /// <summary>What one kind of private plane needs before it comes, and what is still in the way.</summary>
-public sealed record JetWish(FieldPlane Plane, bool Curious, List<string> Lacks) { public bool Comes => Lacks.Count == 0; }
+public sealed record JetWish(FieldPlane Plane, bool Curious, List<string> Lacks, bool Shed = false) { public bool Comes => Lacks.Count == 0; }
 
 /// <summary>
 /// The second stage: fewer customers than on the small airfield, who pay far more and are hard to please. Goodwill decides how many come,
@@ -57,6 +57,9 @@ public sealed partial class Aerodrome
     public Dictionary<string, int> HappyJets = [];
 
     [JsonIgnore] public IEnumerable<Trip> Impatient => Trips.Where(t => t.State == TripState.Booked && t.DecideBy > Now && t.Next is { Started: false });
+
+    /// <summary>Goes up when a jet wants to leave and can't, so the clock can slow down for it. Not saved.</summary>
+    [JsonIgnore] public int JetTrouble { get; private set; }
 
     public void BeginExecutive()
     {
@@ -95,10 +98,12 @@ public sealed partial class Aerodrome
     {
         var lacks = new List<string>();
         if (!Ground.Strips.Exists(s => s.CantUse(p) is null)) lacks.Add(Ground.Strips.Count == 0 ? "There is no runway." : Ground.Strips.OrderByDescending(s => s.AllPaved ? s.Length : 0).First().CantUse(p)!);
-        if (!toStay && !Ground.Things.Exists(t => Suits(t, p) && Ground.Lacks(t) is null)) lacks.Add($"It needs a {ParkingFor(p)}.");
+        bool house = TerminalOpen, shed = !house && !toStay && p.Expects == 1;      // only the plane that expects least, and seldom
+        if (!house && !shed) lacks.Add(Terminal is { } shut ? $"Private terminal closed: {Ground.Lacks(shut)}" : "Needs a private terminal.");
+        if (!toStay && !Ground.Things.Exists(t => Suits(t, p) && Ground.Lacks(t) is null)) lacks.Add($"Needs a {ParkingFor(p)}.");
         bool curious = !toStay && Comfort == p.Expects - 1;
-        if (Comfort < p.Expects && !curious) lacks.Add($"Its guests expect comfort {p.Expects - (toStay ? 0 : 1)} or better{(Misses(p.Expects - (toStay ? 0 : 1)) is { } m ? $", and here there is {m}" : "")}.");
-        return new(p, curious, lacks);
+        if (house && Comfort < p.Expects && !curious) lacks.Add($"Needs comfort {p.Expects - (toStay ? 0 : 1)}{(Misses(p.Expects - (toStay ? 0 : 1)) is { } m ? $" ({m})" : "")}.");
+        return new(p, curious, lacks, shed);
     }
     public static IEnumerable<FieldPlane> Jets => FieldPlane.All.Where(p => p.Size > 0);
 
@@ -109,7 +114,7 @@ public sealed partial class Aerodrome
         foreach (var p in Jets)
         {
             var wish = Wish(p); if (!wish.Comes) continue;
-            for (double n = busy * p.Calls * (wish.Curious ? ExecutiveTuning.CuriousShare : 1); Dice() < n; n--)
+            for (double n = busy * p.Calls * (wish.Shed ? ExecutiveTuning.ShedShare : wish.Curious ? ExecutiveTuning.CuriousShare : 1); Dice() < n; n--)
             {
                 double land = midnight + FlyingTime(FieldTuning.Dawn + 30, Dusk - 150); bool nights = Dice() < 0.3; if (Dice() < 0.4) land += 1440;
                 double ask = land > midnight + 1440 ? midnight + 14 * 60 + Dice() * 300 : land - Between(45, 110); if (ask < Now + 1) continue;
@@ -127,7 +132,7 @@ public sealed partial class Aerodrome
     public List<string> CouldCome = [];
     void NewsTravels()
     {
-        var can = Jets.Where(p => Wish(p).Comes).Select(p => p.Id).ToList();
+        var can = Jets.Where(p => Wish(p) is { Comes: true, Shed: false }).Select(p => p.Id).ToList();
         foreach (string id in can.Except(CouldCome))
         {
             double ask = Now + Between(8, 35), land = ask + Between(50, 80), midnight = Math.Floor(Now / 1440) * 1440; if (land - midnight > Dusk - 170) { ask = midnight + 1440 + Dawn + Between(0, 40); land = ask + 75; } else if (land - midnight < Dawn + 60) { ask += Dawn + 60 - (land - midnight); land = midnight + Dawn + 60; }
@@ -151,6 +156,20 @@ public sealed partial class Aerodrome
 
     /// <summary>What one night costs a visitor.</summary>
     public static float NightFee(Trip t) => t.Jet ? t.Type.Night : FieldTuning.VisitorNight;
+    /// <summary>When a visitor plans to leave. A jet may leave earlier or later than that.</summary>
+    static double About(Trip o) => o.Moves[^1].At;
+    /// <summary>
+    /// How likely a visiting jet is still on its stand at a time after it said it would leave, from 0 to 1. Nobody knows when its guests are done, but the longer
+    /// they stay without calling, the later they will be.
+    /// </summary>
+    public double StillThere(Trip o, double at) => StillThere(o, About(o), at);
+    double StillThere(Trip o, double about, double at)
+    {
+        if (o.State == TripState.Over || o.Moves[^1] is not { Guess: true, Done: false }) return 0;
+        double last = about + ExecutiveTuning.LaterBy + 5 * ExecutiveTuning.NoticeSteps, first = about - ExecutiveTuning.EarlierBy; if (o.Moves[0].Done) first = Math.Max(first, Now + ExecutiveTuning.NoticeLeast);
+        return first >= last ? at < last ? 1 : 0 : Math.Clamp((last - at) / (last - first), 0, 1);
+    }
+    static string Odds(double chance) => $"about {Math.Clamp((int)Math.Round(chance * 10), 1, 9)} in 10";
     /// <summary>The latest moment a visitor may still be on its parking place.</summary>
     static double GoneBy(Trip o) => o.Moves.Count < 2 ? o.Moves[0].At : o.Moves[1].At + Unsure(o);
     static double Unsure(Trip o) => o.Moves[^1].Guess ? ExecutiveTuning.LaterBy + 10 : 0;
@@ -162,6 +181,11 @@ public sealed partial class Aerodrome
     void StepJets()
     {
         if (Stage < 2) return; if (Ticks % 300 == 0) NewsTravels();
+        foreach (var t in Trips) if (t.DecideBy > 0 && Now >= t.DecideBy)
+        {   // nobody chose in time, so it waits
+            bool now = Now < t.DecideBy + 5; t.DecideBy = 0; if (!now || t.State != TripState.Booked || t.Next is not { Started: false } m) continue;
+            Tell($"{t.Name} leaves at {Planner.Clock(m.At % 1440)} instead of {Planner.Clock(t.Wanted % 1440)}: {(InFrontOf(t) is [var o, ..] ? $"{o.trip.Name} has the runway" : "the runway was taken")}, and you didn't choose who waits.", -1, Ground.Find(t.Spot)?.Center);
+        }
         for (int i = JetCalls.Count - 1; i >= 0; i--) if (JetCalls[i].At <= Now) { var c = JetCalls[i]; JetCalls.RemoveAt(i); AskForJet(c); }
         foreach (var t in Trips.Where(t => t.State == TripState.Booked && t.Jet && t.Moves[0].Done && Now >= t.CallAt && t.Next is { Guess: true }).ToList())
             if (Crafts.Exists(c => c.Id == t.Craft && c.State == CraftState.Parked) && Now > t.Moves[0].At + 40) CallForPlane(t, t.Next!);
@@ -175,12 +199,12 @@ public sealed partial class Aerodrome
         if (day > Dusk || day < Dawn)
         {   // nobody can leave in the dark
             t.Dark = day > Dusk; m.At = Math.Floor(want / 1440 + (day > Dusk ? 1 : 0)) * 1440 + Dawn + 45; while (Clash(t, m, m.At) is not null && m.At % 1440 < Dusk) m.At += FieldTuning.SlotStep;
-            t.Wanted = m.At; Earn(MoneyKind.VisitorParking, NightFee(t)); Tell($"{t.Name} wanted to leave at {Planner.Clock(day)}, but it's too dark here. They stay the night{(t.Dark ? " and aren't happy about it" : "")}.", -1, at); StaysOn(t, m.At); return;
+            t.Wanted = m.At; Earn(MoneyKind.VisitorParking, NightFee(t)); Tell($"{t.Name} can't leave at {Planner.Clock(day)}: {(Ground.Strips.Exists(s => s.Lit) ? "the airport is closed for the night" : "there are no runway lights")}. They stay the night{(t.Dark ? " and aren't happy about it" : "")}.", -1, at); JetTrouble++; StaysOn(t, m.At); return;
         }
         if (Stops(t.Type, false, want) is { } sky) { m.At = want; WaitOut(t, m, sky); return; }      // nobody's fault, so they don't hold it against you
         m.At = FirstFree(t, m, want, 240) ?? want; StaysOn(t, m.At);
         if (m.At <= want) return;      // nothing to decide, and the schedule shows it
-        t.DecideBy = Math.Min(Now + ExecutiveTuning.DecideWithin, want - 15);
+        JetTrouble++; t.DecideBy = Math.Min(Now + ExecutiveTuning.DecideWithin, want - 15);
         Tell($"{t.Name} wants to leave at {Planner.Clock(day)}, but the runway is taken. They'll wait until {Planner.Clock(m.At % 1440)} unless you let them go first.", -1, at);
     }
 
@@ -214,7 +238,7 @@ public sealed partial class Aerodrome
             if (o.Moves[0].Done) MakeRoom(o, x.At, true);
             else if (o.Visitor && Taken(o))
             {   // someone else has the same place soon after, so this visit needs another one
-                if (FreeSpot(o, o.Moves[0].At, GoneBy(o)) is not { } other) { if (!Trips.Exists(p => p != o && p.Spot == o.Spot && Needs(p, o.Moves[0].At, GoneBy(o), true))) continue; return Undo($"{o.Name} would have nowhere to park after making way."); }
+                if (FreeSpot(o, o.Moves[0].At, GoneBy(o)) is not { } other) { if (!Trips.Exists(p => p != o && p.Spot == o.Spot && Needs(p, o.Moves[0].At, About(o), true))) continue; return Undo($"{o.Name} would have nowhere to park after making way."); }
                 o.Spot = other.Id; Measure(o);
             }
         }
@@ -235,7 +259,7 @@ public sealed partial class Aerodrome
         JetFlights++; double late = Now - (m.Landing ? m.At : Math.Min(m.At, t.Wanted)) - (m.Landing ? 0 : 6);
         if (m.Landing)
         {
-            if (t.Type.Jet && !JetLanded) { JetLanded = true; Tell("Your first private jet has landed. You can now call this an executive airport, under Menu.", 1); }
+            if (t.Type.Jet && !JetLanded) { JetLanded = true; Tell("Your first private jet has landed. You can now use the title Executive Airport (see Office).", 1); }
             t.LateLanding = (float)late; if (t.Visitor) return;
         }
         int stars = 5; string? worst = null; void Off(int n, string why) { stars -= n; worst ??= why; }
@@ -297,13 +321,13 @@ public sealed partial class Aerodrome
     void JetAlerts(List<Alert> list)
     {
         if (Stage < 2) return;
-        foreach (var t in Impatient.Reverse()) list.Insert(0, new($"{t.Name} wants to leave at {Planner.Clock(t.Wanted % 1440)}, but someone else has the runway. Decide on the right.", Ground.Find(t.Spot)?.Center, t.Craft));
-        if (Terminal is null) list.Add(new("There is no private terminal, so jet guests wait in the shed. Few of them put up with that.", null, 0, false));
-        else if (Crowded) list.Add(new($"Guests say the terminal is too full, so comfort counts as {Comfort} instead of {BuiltComfort} until {When(CrowdedUntil)}.", Terminal.Center));
-        if (FuelTrucks.Count == 0 && Trips.Exists(t => t.State == TripState.Booked && t.Type.Jet && t.WantsFuel)) list.Add(new("Jets expect a fuel truck to come to them, and you have none. Build a fuel depot.", null));
+        foreach (var t in Impatient.Reverse()) list.Insert(0, new($"{t.Name} wants to leave at {Planner.Clock(t.Wanted % 1440)}, but the runway is taken.", Ground.Find(t.Spot)?.Center, t.Craft));
+        if (Terminal is null) list.Add(new("No private terminal: only the odd Jack Air will visit.", null, 0, false));
+        else if (Crowded) list.Add(new($"Terminal overcrowded: comfort {Comfort} instead of {BuiltComfort} until {When(CrowdedUntil)}.", Terminal.Center));
+        if (FuelTrucks.Count == 0 && Trips.Exists(t => t.State == TripState.Booked && t.Type.Jet && t.WantsFuel)) list.Add(new("No fuel trucks: jets can't refuel. Build a fuel depot.", null));
         foreach (var p in Locals.Where(p => p.LeavesOn > 0)) list.Add(new($"{p.Name} leaves {(p.LeavesOn - Day <= 0 ? "tonight" : p.LeavesOn - Day == 1 ? "tomorrow night" : $"in {p.LeavesOn - Day} days")}: there is {Misses(p.Type.Expects) ?? "nothing wrong any more"}.", Ground.Find(p.Home)?.Center));
         int n = Waiting.Count(p => p.Jet); bool free = Waiting.Any(p => p.Jet && Ground.Things.Exists(h => h.Kind == ThingKind.JetHangar && CantLease(p, h) is null));
-        if (n > 0) list.Add(new($"{n} jet {(n == 1 ? "owner wants" : "owners want")} hangar space{(free ? ", and there is room. See Pilots." : ". It takes a jet hangar with room for them.")}", null, 0, false));
+        if (n > 0) list.Add(new($"{n} jet {(n == 1 ? "owner wants" : "owners want")} hangar space{(free ? ". There is room." : ".")}", null, 0, false));
     }
 
     List<Requirement> AfterExecutive()
@@ -311,12 +335,12 @@ public sealed partial class Aerodrome
         string best = Jets.MaxBy(p => p.Expects)!.Id; int happy = HappyJets.GetValueOrDefault(best), based = Locals.Count(p => p.Jet);
         return
         [
-            new($"A {AircraftType.Get(best).Model} leaves happy", happy > 0, happy > 0 ? "It did" : "Not yet. See Guests for what it needs"),
-            new($"Comfort {ExecutiveTuning.GoalComfort}, {LevelName(ExecutiveTuning.GoalComfort).ToLowerInvariant()}", BuiltComfort >= ExecutiveTuning.GoalComfort, $"It's {BuiltComfort}, {LevelName(BuiltComfort).ToLowerInvariant()}"),
-            new("Flights by jets and the Jack Air", JetFlights >= ExecutiveTuning.GoalJets, $"{Math.Min(JetFlights, ExecutiveTuning.GoalJets)} of {ExecutiveTuning.GoalJets}"),
-            new("Jets based here", based >= ExecutiveTuning.GoalBased, $"{based} of {ExecutiveTuning.GoalBased}"),
-            new("Runway lights", Ground.Strips.Exists(s => s.Lit), Ground.Strips.Exists(s => s.Lit) ? "On every evening" : "None yet. Click the runway"),
-            new("Pilots and guests speak well of you", Goodwill >= ExecutiveTuning.GoalGoodwill, $"Goodwill {Goodwill:F0} of {ExecutiveTuning.GoalGoodwill:F0}"),
+            new($"Happy {AircraftType.Get(best).Model} visit", happy > 0, $"{Math.Min(happy, 1)} / 1"),
+            new("Terminal comfort", BuiltComfort >= ExecutiveTuning.GoalComfort, $"{Math.Min(BuiltComfort, ExecutiveTuning.GoalComfort)} / {ExecutiveTuning.GoalComfort}"),
+            new("Private plane flights", JetFlights >= ExecutiveTuning.GoalJets, $"{Math.Min(JetFlights, ExecutiveTuning.GoalJets)} / {ExecutiveTuning.GoalJets}"),
+            new("Jets based here", based >= ExecutiveTuning.GoalBased, $"{based} / {ExecutiveTuning.GoalBased}"),
+            new("Runway lights", Ground.Strips.Exists(s => s.Lit), $"{(Ground.Strips.Exists(s => s.Lit) ? 1 : 0)} / 1"),
+            new("Goodwill", Goodwill >= ExecutiveTuning.GoalGoodwill, $"{MathF.Floor(Goodwill):F0} / {ExecutiveTuning.GoalGoodwill:F0}"),
         ];
     }
 }

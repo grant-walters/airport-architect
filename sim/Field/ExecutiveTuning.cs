@@ -13,6 +13,7 @@ public static class ExecutiveTuning
     public const float JetsPerDay = 7f;           // at a goodwill of 50, on a weekday, shared between the planes that can come
     public const float WeekendFactor = 0.7f;        // private jets are mostly for work
     public const float CuriousShare = 0.4f;        // how much of the usual traffic tries you when comfort is one level short
+    public const float ShedShare = 0.08f;          // and with only a shed to wait in: a Jack Air every few days, and nothing else
     public const float OwnersPerDay = 0.55f;        // people who would like hangar space, at a goodwill of 50
     public const int MostOwnersWaiting = 3;
 
@@ -20,7 +21,7 @@ public static class ExecutiveTuning
     public const float AnswerMinutes = 20;
     public const int NoticeLeast = 30, NoticeSteps = 3;     // minutes of warning before a jet wants to leave: 30, 35 or 40
     public const float EarlierBy = 70, LaterBy = 100;       // how far the real departure can be from the time first given
-    public const float DecideWithin = 8;                    // minutes to let an impatient jet go first
+    public const float DecideWithin = 12;                   // minutes to let an impatient jet go first
     public const int MoveOthersWithin = 60;
     public const float MovedForJet = -0.7f;                 // goodwill, from each flight that had to make way
 

@@ -11,12 +11,12 @@
       { "id": "hall", "name": "Hallway", "cost": 0, "hours": 0, "help": "Plain floor that joins rooms. Outside walls go up by themselves." },
       { "id": "lounge", "name": "Lounge", "cost": 5, "hours": 0.08, "help": "Where guests wait. It needs seats, a host desk, drinks and a toilet nearby." },
       { "id": "kitchen", "name": "Kitchen", "cost": 25, "hours": 0.12, "help": "Hot food for the lounges. It needs a stove and a counter." },
-      { "id": "quiet", "name": "Quiet lounge", "cost": 85, "hours": 0.2, "help": "For guests who want peace. It needs seats, its own host desk and drinks, and nobody may pass through it." },
-      { "id": "private", "name": "Private room", "cost": 120, "hours": 0.3, "help": "One group has it to themselves. It needs a meeting table." }
+      { "id": "quiet", "name": "Quiet lounge", "cost": 180, "hours": 0.2, "help": "For guests who want peace. It needs seats, its own host desk and drinks, and nobody may pass through it." },
+      { "id": "private", "name": "Private room", "cost": 300, "hours": 0.3, "help": "One group has it to themselves. It needs a meeting table." }
     ],
     "fittings": [
       { "id": "door", "name": "Door", "w": 1, "h": 1, "cost": 150, "hours": 0.5, "door": true, "help": "Goes in any wall." },
-      { "id": "car", "name": "Covered car door", "w": 1, "h": 1, "cost": 4500, "hours": 4, "wage": 110, "upkeep": 20, "door": true, "outside": true, "staff": "Driver", "help": "Goes in an outside wall. A driver takes guests between here and their plane." },
+      { "id": "car", "name": "Covered car door", "w": 1, "h": 1, "cost": 9000, "hours": 4, "wage": 110, "upkeep": 20, "door": true, "outside": true, "staff": "Driver", "help": "Goes in an outside wall. A driver takes guests between here and their plane." },
       { "id": "armchair", "name": "Armchair", "w": 1, "h": 1, "cost": 80, "hours": 0.2, "in": ["lounge", "quiet"], "places": [[0, 0, 0]], "help": "One seat." },
       { "id": "sofa", "name": "Sofa", "w": 2, "h": 1, "cost": 150, "hours": 0.3, "in": ["lounge", "quiet"], "places": [[-0.5, 0, 0], [0.5, 0, 0]], "help": "Two seats." },
       { "id": "desk", "name": "Host desk", "w": 2, "h": 1, "cost": 800, "hours": 2, "wage": 110, "in": ["lounge", "quiet"], "front": true, "staff": "Host", "help": "A host looks after everyone in this room." },
@@ -24,8 +24,8 @@
       { "id": "toilet", "name": "Toilets", "w": 3, "h": 2, "cost": 1200, "hours": 5, "upkeep": 8, "in": ["lounge", "hall"], "front": true, "help": "Ready made. It needs no room of its own." },
       { "id": "stove", "name": "Stove", "w": 2, "h": 1, "cost": 1000, "hours": 3, "wage": 120, "upkeep": 8, "in": ["kitchen"], "front": true, "staff": "Cook", "help": "A cook makes hot food to order." },
       { "id": "counter", "name": "Kitchen counter", "w": 2, "h": 1, "cost": 500, "hours": 2, "in": ["kitchen"], "front": true, "help": "Every kitchen needs one." },
-      { "id": "catering", "name": "Catering station", "w": 2, "h": 1, "cost": 4000, "hours": 8, "wage": 160, "upkeep": 20, "in": ["kitchen"], "front": true, "staff": "Caterer", "help": "Meals packed for the flight." },
-      { "id": "table", "name": "Meeting table", "w": 3, "h": 3, "cost": 1300, "hours": 3, "upkeep": 10, "in": ["private"], "places": [[-0.5, 1, 0], [0.5, 1, 0], [-0.5, -1, 2], [0.5, -1, 2]], "help": "Seats a group of four." },
+      { "id": "catering", "name": "Catering station", "w": 2, "h": 1, "cost": 8000, "hours": 8, "wage": 160, "upkeep": 20, "in": ["kitchen"], "front": true, "staff": "Caterer", "help": "Meals packed for the flight." },
+      { "id": "table", "name": "Meeting table", "w": 3, "h": 3, "cost": 3500, "hours": 3, "upkeep": 10, "in": ["private"], "places": [[-0.5, 1, 0], [0.5, 1, 0], [-0.5, -1, 2], [0.5, -1, 2]], "help": "Seats a group of four." },
       { "id": "plant", "name": "Plant", "w": 1, "h": 1, "cost": 60, "hours": 0.1, "in": ["lounge", "quiet", "private", "hall"], "look": 1, "help": "Guests spend a little more in a pretty terminal, up to 10%." }
     ]
   }

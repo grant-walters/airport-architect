@@ -65,11 +65,11 @@ public sealed partial class Aerodrome
     public string Explain(Spell s)
     {
         string when = $"{Planner.Clock(s.From % 1440)} to {Planner.Clock(s.To % 1440)}";
-        if (s.Kind == SkyKind.Storm) return $"Thunderstorm {when}. Nobody lands, takes off, fuels or builds outside while lightning is close.";
-        if (s.Kind == SkyKind.Rain) return $"Rain {when}. The runway gets slippery, so landings need {FieldTuning.WetGap:F0} more minutes between them.";
-        if (s.Kind == SkyKind.Fog) return $"Fog {when}. " + (Ground.Strips.Exists(r => r.Beam) ? "The landing beam guides planes down, so they can still land." : "Nobody can land before it lifts. Takeoffs are fine.");
+        if (s.Kind == SkyKind.Storm) return $"Thunderstorm {when}. No flights, fueling or outdoor building.";
+        if (s.Kind == SkyKind.Rain) return $"Rain {when}. Landings need {FieldTuning.WetGap:F0} min more between them.";
+        if (s.Kind == SkyKind.Fog) return $"Fog {when}. " + (Ground.Strips.Exists(r => r.Beam) ? "Landings are fine with the landing beam." : "No landings, but takeoffs are fine.");
         var small = FieldPlane.All.Where(p => p.Wind < s.Knots && (p.Local + p.Visitor > 0 || Stage >= 2 && p.Calls > 0)).Select(p => p.Type.Name).ToList();
-        return $"Strong wind {when}, {s.Knots} knots. " + (small.Count == 0 ? "Planes here can take it." : $"Too much for the {string.Join(" and the ", small)}, which can't land or take off.");
+        return $"Strong wind {when}, {s.Knots} knots. " + (small.Count == 0 ? "No effect on flights." : $"Grounds the {string.Join(" and ", small)}.");
     }
 
     /// <summary>Says in the morning what today brings, and in the evening what tomorrow does.</summary>
@@ -78,7 +78,7 @@ public sealed partial class Aerodrome
         void Say(int day, string name)
         {
             if (Forecast(day) is not { } s) return; int n = Caught(s).Count;
-            Tell($"{name}: {char.ToLower(Explain(s)[0])}{Explain(s)[1..]}{(n == 0 ? "" : n == 1 ? " One booked flight is in it." : $" {n} booked flights are in it.")}");
+            Tell($"{name}: {char.ToLower(Explain(s)[0])}{Explain(s)[1..]}{(n == 0 ? "" : n == 1 ? " 1 flight affected." : $" {n} flights affected.")}");
         }
         if (ToldToday < Day && Minute >= FieldTuning.ForecastToday) { ToldToday = Day; Say(Day, "Today"); }
         if (ToldAhead < Day && Minute >= FieldTuning.ForecastAhead) { ToldAhead = Day; Say(Day + 1, "Tomorrow"); }
@@ -87,18 +87,18 @@ public sealed partial class Aerodrome
     // ---- Waiting it out ----
 
     /// <summary>A flight that is due, or late and caught, in weather it can't fly in gets the first time afterwards that fits, today or in the days after.</summary>
-    void WaitOut(Trip t, Slot m, Spell s) => WaitOut(t, m, s, s.To, $"of the {s.Word}");
+    void WaitOut(Trip t, Slot m, Spell s) => WaitOut(t, m, s, s.To, s.Word);
     void WaitOut(Trip t, Slot m, Spell s, double end, string why)
     {
         double was = m.At; bool here = t.Visitor && !m.Landing; var (first, second) = After(t, end);
         if (!m.Landing) foreach (var x in Parties) if (x.Trip == t.Id) GoHome(x);
         foreach (var (x, at) in new[] { (t.Moves[0], first), (t.Moves[^1], second) }) if (!x.Done && x.At != at) { Agreed(t, x, at); x.At = at; x.Wanted = null; }
-        m.HeldBy = s.Word; m.HeldFrom = was;
+        m.HeldBy = s.Word; m.HeldFrom = was; if (t.Jet && !m.Landing) JetTrouble++;
         if (t.Visitor && !t.Moves[0].Done && AnySpot(t, first, second + Unsure(t)) is { } spot) t.Spot = spot.Id;
         if (here && DayOf(m.At) > DayOf(was)) Earn(MoneyKind.VisitorParking, NightFee(t) * (DayOf(m.At) - DayOf(was)));
         if (!t.MovingIn) Please(t, FieldTuning.WaitedOut);
         Measure(t);
-        Tell($"{t.Name} can't {(m.Landing ? "land" : "take off")} at {Planner.Clock(was % 1440)} because {why}, and will {(m.Landing ? "land" : "leave")} {When(m.At)} instead.", 0, Ground.Find(t.Spot)?.Center);
+        Tell($"{t.Name} {(m.Landing ? "lands" : "leaves")} {When(m.At)} instead of {Planner.Clock(was % 1440)}: {why}.", 0, Ground.Find(t.Spot)?.Center);
         if (!here) return;
         // Whoever has its spot next gets another one, or comes later if there is none.
         for (int i = 0; i < 9 && MakeRoom(t, m.At, true, tight: false) is { } next; i++)

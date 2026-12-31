@@ -8,7 +8,7 @@ void vertex() {
 	if (end || abs(NORMAL.y) > 0.5) VERTEX = vec3(0.0);
 }
 void fragment() {
-	float edge = pow(1.0 - abs(dot(normalize(NORMAL), normalize(VIEW))), 3.0);
+	float edge = pow(max(0.0, 1.0 - abs(dot(normalize(NORMAL), normalize(VIEW)))), 3.0);
 	ALBEDO = vec3(0.2, 0.36, 0.42);
 	ROUGHNESS = 0.05;
 	METALLIC = 0.3;

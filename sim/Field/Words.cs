@@ -33,9 +33,9 @@ public sealed partial class Aerodrome
         foreach (var c in Crafts.Where(c => c.Why.Length > 0).OrderBy(c => c.WaitFrom))
         {
             var t = Trips.Find(t => t.Id == c.Trip); if (t is null) continue; double late = Now - c.WaitFrom;
-            if (c.State == CraftState.Circling && late > 1) list.Add(new($"{t.Name} is circling: {c.Why}. {late:F0} minutes so far.", null, c.Id));
-            else if (c.State != CraftState.Circling && t.State == TripState.Booked && c.PumpWait >= 0) list.Add(new($"{t.Name} is waiting for fuel: {c.Why}. {Now - c.PumpWait:F0} minutes so far.", c.Pos, c.Id));
-            else if (c.State != CraftState.Circling && t is { Next.Landing: false } && Now > t.Next.At + 3) list.Add(new($"{t.Name} can't leave: {c.Why}. {Now - t.Next.At:F0} minutes late.", c.Pos, c.Id));
+            if (c.State == CraftState.Circling && late > 1) list.Add(new($"{t.Name} is circling: {c.Why}. {late:F0} min.", null, c.Id));
+            else if (c.State != CraftState.Circling && t.State == TripState.Booked && c.PumpWait >= 0) list.Add(new($"{t.Name} is waiting for fuel: {c.Why}. {Now - c.PumpWait:F0} min.", c.Pos, c.Id));
+            else if (c.State != CraftState.Circling && t is { Next.Landing: false } && Now > t.Next.At + 3) list.Add(new($"{t.Name} can't leave: {c.Why}. {Now - t.Next.At:F0} min late.", c.Pos, c.Id));
         }
         foreach (var j in Jobs.Where(j => j.Kind == JobKind.Build && j.Thing!.Parks)) if (Trips.Where(t => t.State == TripState.Booked && t.Spot == j.Thing!.Id && !t.Moves[0].Started).MinBy(t => t.Moves[0].At) is { } next && ReadyAt(j) > next.Moves[0].At)
             list.Add(new($"{next.Name} lands {When(next.Moves[0].At)}, but {PlaceName(j.Thing!)} won't be ready.", j.Thing!.Center));
@@ -43,17 +43,17 @@ public sealed partial class Aerodrome
         foreach (int d in new[] { Day, Day + 1 }) if (Forecast(d) is { } s && s.To > Now && Caught(s) is { Count: > 0 } hit)
             list.Add(new($"{hit.Count} booked {(hit.Count == 1 ? "flight is" : "flights are")} due in the {s.Word} {(d == Day ? "today" : "tomorrow")}. Move {(hit.Count == 1 ? "it" : "them")} in Schedule, or {(hit.Count == 1 ? "it waits" : "they wait")} until {Planner.Clock(s.To % 1440)}.", null, 0, false));
         foreach (var t in Ground.Things) if (Ground.Lacks(t) is { } why) list.Add(new($"{t.Def.Name}: {why}", t.Center));
-        if (!Ground.Things.Exists(t => t.Kind == ThingKind.Pump)) list.Add(new("There is no fuel pump, so nobody can buy fuel.", null));
+        if (!Ground.Things.Exists(t => t.Kind == ThingKind.Pump)) list.Add(new("No fuel pump: pilots can't buy fuel.", null));
         foreach (var s in Ground.Strips.Where(s => s.ClosedAt(Now))) list.Add(new(s.Closed == Closure.Nights ? $"{s.Name} is closed for the night." : $"{s.Name} is closed.", s.Section(s.Length / 2), 0, false));
-        foreach (var s in Ground.Strips.Where(s => s.Closed != Closure.Open && !Jobs.Exists(j => j.Strip == s.Id))) list.Add(new($"{s.Name} is still set to close, and no work is planned on it.", s.Section(s.Length / 2)));
+        foreach (var s in Ground.Strips.Where(s => s.Closed != Closure.Open && !Jobs.Exists(j => j.Strip == s.Id))) list.Add(new($"{s.Name} closes, but no work is planned.", s.Section(s.Length / 2)));
         foreach (var j in Jobs.Where(j => j.Why == "The truck can't get there")) list.Add(new($"{JobTitle(j)}: the truck can't get there.", SiteOf(j)));
         foreach (bool hangar in new[] { true, false })
         {
             int n = Waiting.Count(p => !p.Jet && p.WantsHangar == hangar); if (n == 0) continue; string what = hangar ? "hangar" : "tie-down"; bool free = FreeHomes.Any(h => h.Kind == (hangar ? ThingKind.Hangar : ThingKind.TieDown));
-            list.Add(new($"{n} {(n == 1 ? "pilot wants" : "pilots want")} to lease a {what}{(free ? ", and one is free. See Pilots." : hangar ? ". Build one and lease it in Pilots." : ", and none is free.")}", null, 0, false));
+            list.Add(new($"{n} {(n == 1 ? "pilot wants" : "pilots want")} to lease a {what}{(free ? ". One is free." : ".")}", null, 0, false));
         }
         JetAlerts(list);
-        if (Money < 0) list.Add(new($"You owe ${-Money:N0}. Nothing can be built until that's paid.", null));
+        if (Money < 0) list.Add(new($"In debt: ${-Money:N0}. You can't build.", null));
         return list;
     }
 
@@ -73,7 +73,7 @@ public sealed partial class Aerodrome
         };
     }
 
-    public string Describe(Truck t) => Jobs.Find(j => j.Id == t.Job) is { } j ? $"{(t.State == BuilderState.Driving ? "On the way to: " : "Working on: ")}{JobTitle(j)}." : t.State == BuilderState.Driving ? "Heading back to the shed." : "Waiting for work.";
+    public string Describe(Truck t) => Jobs.Find(j => j.Id == t.Job) is { } j ? $"{(t.State == BuilderState.Driving ? "Driving to: " : "Working on: ")}{JobTitle(j)}." : t.State == BuilderState.Driving ? "Returning to the office." : "Idle.";
     public string Describe(Party p) => Trips.Find(t => t.Id == p.Trip) is not { } t ? "Heading home." : p.State switch { PartyState.Lounge => $"{t.Name}{(p.Size > 1 ? $" and {p.Size - 1} more" : "")}, waiting in the terminal.", PartyState.Entering => $"{t.Name}, going into the terminal.", PartyState.Exiting => $"{t.Name}, leaving for town.",
         PartyState.ToPlane => $"{t.Name}{(p.Size > 1 ? $" and {p.Size - 1} {(p.Size == 2 ? "friend" : "friends")}" : "")}, walking to the plane.", PartyState.Leaving => $"{t.Name}{(p.Size > 1 ? " and company" : "")}, done flying.", _ => $"{t.Name}, getting ready." };
 }

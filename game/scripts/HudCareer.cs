@@ -48,7 +48,7 @@ public partial class Hud
                "Your goal is in Airport: a longer runway, a fire station and a real terminal bring the airlines."]
             : ["This airport is ready for airlines, with a small terminal and two stands.", "1. Open Offers and accept some flights.", "2. Press Space to start the clock, watch what runs late, and fix it.", "Everything you can build is in the menu at the bottom."];
         foreach (string s in lines) { var t = Ui.Text(s, 16, Ui.White, true); t.CustomMinimumSize = new(640, 0); window.AddChild(t); }
-        window.AddChild(Ui.Button("See the offers", () => ShowPanel("offers")));
+        window.AddChild(Ui.Button("View offers", () => ShowPanel("offers")));
     }
 
     // ---- Flights and offers ----
@@ -104,7 +104,7 @@ public partial class Hud
             if (back) row.AddChild(Small("Undo", () => Do(() => { C.Cancel(c, g.Sim); return null; }), "Signed today, so you can still hand it back for free", fixedNow));
             else row.AddChild(Small("Cancel", () => Do(() => { C.Cancel(c, g.Sim); g.Say($"{f.Owner.Name} is unhappy that you broke the contract."); return null; }), "Ends it now. The airline trusts you less", fixedNow));
         }
-        window.AddChild(Ui.Button($"See {C.Offers.Count} offers", () => ShowPanel("offers")));
+        window.AddChild(Ui.Button($"View {C.Offers.Count} offers", () => ShowPanel("offers")));
     }
 
     /// <summary>Takes a changed flight into the running day, or says that it counts from tomorrow.</summary>
@@ -133,7 +133,7 @@ public partial class Hud
             card.AddChild(new HSeparator());
         }
         var foot = new HBoxContainer(); window.AddChild(foot);
-        foot.AddChild(Ui.Button("Today's flights", () => ShowPanel("flights"))); foot.AddChild(Ui.Button("About the airlines", () => ShowPanel("airlines")));
+        foot.AddChild(Ui.Button("Today's flights", () => ShowPanel("flights"))); foot.AddChild(Ui.Button("Airlines", () => ShowPanel("airlines")));
     }
 
     void Airlines()
@@ -272,7 +272,7 @@ public partial class Hud
         if (C.Bankrupt)
         {
             window.AddChild(Ui.Text("This airport has closed. You can go back a day from the load screen.", 17, Ui.Bad));
-            window.AddChild(Ui.Button("To the title screen", () => g.Main.ShowMenu()));
+            window.AddChild(Ui.Button("Exit to title", () => g.Main.ShowMenu()));
         }
     }
 }
