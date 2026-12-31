@@ -68,7 +68,7 @@ The recreational airfield has its own simulation and picture. Tested with 100 an
 | Game code for each frame, ordinary airfield | 0.93 ms | 0.38 ms |
 | Game code for each frame, 200 planes | 1.24 ms | 0.28 ms |
 
-The frame times come from an optimized build with drawing turned off, and part of the first one is particular to Linux. Nothing here has been measured on a gaming PC yet.
+The frame times come from an optimized build with drawing turned off, before night lights and weather were added (with them, 200 planes take 0.39 ms), and part of the first one is particular to Linux. Nothing here has been measured on a gaming PC yet.
 
 | Shortcut | How it works | Why it can't change anything |
 | --- | --- | --- |
