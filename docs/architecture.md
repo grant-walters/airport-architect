@@ -103,21 +103,23 @@ People are one mesh with two levels of detail. They are sent to the graphics car
 
 ### Measured performance
 
-The goal is 60 frames a second with 10,000 people. The crowd test passed it on a Windows gaming desktop with a dedicated graphics card and 20 processor threads, at 2560 × 1369, on 30 December 2026. The exact build was not noted.
+The goal is 60 frames a second with 10,000 people. Build 6 passes it on a Windows gaming desktop with a dedicated graphics card and 20 processor threads, measured on 30 December 2026. The last two columns are from the same computer earlier that day, at 2560 × 1369, before the crowd was drawn in the way `docs/performance.md` describes. The window size of the build 6 run was not noted, so compare the two with care.
 
-| People | View | Average fps | Worst 1% fps | Crowd step |
-| --- | --- | --- | --- | --- |
-| 5,000 | Whole hall | 393 | 360 | 1.0 ms |
-| 5,000 | Close to a crowd | 295 | 270 | 1.0 ms |
-| 5,000 | Eye level | 325 | 150 | 0.9 ms |
-| 10,000 | Whole hall | 317 | 300 | 1.2 ms |
-| 10,000 | Close to a crowd | 199 | 150 | 1.2 ms |
-| 10,000 | Eye level | 214 | 210 | 1.2 ms |
-| 15,000 | Whole hall | 273 | 261 | 1.6 ms |
-| 15,000 | Close to a crowd | 188 | 180 | 1.6 ms |
-| 15,000 | Eye level | 210 | 200 | 1.7 ms |
+| People | View | Average fps | Worst 1% fps | Average before | Worst 1% before |
+| --- | --- | --- | --- | --- | --- |
+| 5,000 | Whole hall | 419 | 392 | 393 | 360 |
+| 5,000 | Close to a crowd | 319 | 300 | 295 | 270 |
+| 5,000 | Eye level | 346 | 330 | 325 | 150 |
+| 10,000 | Whole hall | 337 | 330 | 317 | 300 |
+| 10,000 | Close to a crowd | 228 | 216 | 199 | 150 |
+| 10,000 | Eye level | 250 | 240 | 214 | 210 |
+| 15,000 | Whole hall | 293 | 280 | 273 | 261 |
+| 15,000 | Close to a crowd | 185 | 176 | 188 | 180 |
+| 15,000 | Eye level | 198 | 190 | 210 | 200 |
 
-This is one test hall full of people. A full airport with planes, bags and vehicles at that size has not been measured.
+In build 6 one crowd step took 0.6 to 1.3 ms, and the game used about 1.3 GB of memory at its peak. The recreational airfield on day 6, at 10× speed, ran at 502 to 557 frames a second, 529 on average.
+
+The crowd test is one hall full of people. A full airport with planes, bags and vehicles at that size has not been measured.
 
 ## Running it without hands
 
