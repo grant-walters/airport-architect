@@ -10,7 +10,7 @@ public class FieldTests
     static IEnumerable<int> Row(int x0, int x1, int y) => Enumerable.Range(x0, x1 - x0 + 1).Select(x => Grounds.At(x, y));
     static IEnumerable<int> Col(int x, int y0, int y1) => Enumerable.Range(y0, y1 - y0 + 1).Select(y => Grounds.At(x, y));
     static List<int> FirstTaxiway => [.. Row(50, 71, 15), .. Col(71, 12, 14)];
-    static Trip FirstVisitor(Aerodrome a) { while (!a.Asking.Any(t => t.Visitor && a.Clashes(t).Count == 0)) a.Step(); return a.Asking.First(t => t.Visitor && a.Clashes(t).Count == 0); }
+    static Trip FirstVisitor(Aerodrome a) { while (!a.Asking.Any(t => t.Visitor && a.Clashes(t).Count == 0)) a.Step(); var v = a.Asking.First(t => t.Visitor && a.Clashes(t).Count == 0); v.Care = Care.Nothing; return v; }
 
     [Fact]
     public void Starts_as_the_design_says()
@@ -85,15 +85,15 @@ public class FieldTests
     public void Declining_is_free_but_ignoring_is_not()
     {
         var a = New(); var t = FirstVisitor(a); float before = a.Goodwill; a.Decline(t); Assert.Equal(before, a.Goodwill);
-        var u = FirstVisitor(a); double asked = a.Now; before = a.Goodwill; while (u.State == TripState.Asking) a.Step();
-        Assert.True(a.Goodwill < before); Assert.InRange(a.Now - u.Asked, u.Ahead ? 170 : 29, u.Ahead ? 181 : 31);
+        var u = FirstVisitor(a); double given = u.Deadline - u.Asked; before = a.Goodwill; while (u.State == TripState.Asking) a.Step();
+        Assert.True(a.Goodwill < before); Assert.InRange(a.Now - u.Asked, given - 1, given + 1);
     }
 
     [Fact]
     public void Clashes_are_named_and_another_time_is_found()
     {
         var a = New(); var t = FirstVisitor(a); a.Approve(t); var u = FirstVisitor(a);
-        double gap = u.Moves[1].At - u.Moves[0].At; u.Moves[0].At = t.Moves[0].At; u.Moves[1].At = u.Moves[0].At + gap; u.Flex = 200;
+        double gap = u.Moves[1].At - u.Moves[0].At; if (t.Moves[0].Started) { t = Visit(a, a.Now + 150, a.Now + 240); t.Moves[0].At = Math.Ceiling(t.Moves[0].At / 5) * 5; Assert.Null(a.Approve(t)); } u.Moves[0].At = t.Moves[0].At; u.Moves[1].At = u.Moves[0].At + gap; u.Flex = 200;
         Assert.Contains(a.Clashes(u), c => c.Contains(t.Name)); var o = a.NearestFree(u); Assert.NotNull(o); Assert.NotEqual(t.Moves[0].At, o.First);
         u.Limit = 3; Assert.True(a.Propose(u, o.First, o.Second).yes); Assert.Equal(TripState.Booked, u.State); Assert.Equal(o.First, u.Moves[0].At); Assert.Empty(a.Clashes(u));
     }
@@ -476,5 +476,58 @@ public class FieldTests
             Assert.NotEqual("its parking place is taken", one?.Why); if (one is { State: CraftState.Pumping or CraftState.Parked } && two is not null) Assert.Equal(CraftState.Circling, two.State);
         });
         Assert.True(atPump); Assert.True(said); Assert.Equal(TripState.Over, first.State); Assert.Equal(TripState.Over, v.State); Assert.True(first.Moves[1].Done && v.Moves[1].Done);
+    }
+
+    static void Alone(Aerodrome a) { foreach (var x in a.Asking.ToList()) a.Decline(x); a.Coming.Clear(); }
+
+    [Fact]
+    public void A_visit_can_be_booked_on_a_tie_down_that_is_still_being_built()
+    {
+        foreach (bool built in new[] { true, false })
+        {
+            var (a, first) = OneSpot(480, 900); a.Money = 50000; var v = Visit(a, 600, 700); Assert.NotNull(a.CantApprove(v));
+            Assert.Null(a.OrderThing(ThingKind.TieDown, 54, 13, 2)); var job = a.Jobs[^1]; if (!a.WillReach(job.Thing!)) { a.Withdraw(job); Assert.Null(a.OrderThing(ThingKind.TieDown, a.Ground.Find(first.Spot)!.X + 2, a.Ground.Find(first.Spot)!.Y, a.Ground.Find(first.Spot)!.Rot)); job = a.Jobs[^1]; }
+            Assert.Null(a.CantApprove(v)); Assert.Contains("still being built", Assert.Single(a.Clashes(v))); Assert.Null(a.Approve(v)); Assert.Equal(job.Thing!.Id, v.Spot); if (!built) job.HoursLeft = job.Hours = 500;
+            float was = a.Goodwill; Until(a, 720, null, () => Alone(a));
+            if (built) { Assert.True(v.Moves[0].Done); Assert.True(v.Moves[1].Done || v.Moves[1].Started); Assert.Equal(0, v.Moves[0].SpotWait, 1); }
+            else { Assert.False(v.Moves[0].Done); Assert.Equal("couldn't land", v.Off); Assert.True(a.Goodwill < was - 2); }
+        }
+    }
+
+    [Fact]
+    public void Calling_off_a_promised_tie_down_finds_another_or_says_so()
+    {
+        var (a, first) = OneSpot(480, 580); a.Money = 50000; var v = Visit(a, 560, 700); var home = a.Ground.Find(first.Spot)!; Assert.Null(a.OrderThing(ThingKind.TieDown, home.X + 2, home.Y, home.Rot)); Assert.Null(a.Approve(v)); int news = a.News.Count;
+        a.Withdraw(a.Jobs[^1]); Assert.Contains(a.News.Skip(news), n => n.Text.Contains("nowhere to park"));
+    }
+
+    [Fact]
+    public void Builders_only_lengthen_a_runway_that_is_closed()
+    {
+        var a = New(); a.Money = 90000; var s = a.Ground.Strips[0]; Assert.Null(a.OrderLonger(s, 8, false)); Assert.Equal(Closure.Nights, s.Closed); int was = s.Length; var job = a.Jobs[^1];
+        Until(a, 1130, null, () => { Alone(a); if (!s.ClosedAt(a.Now)) Assert.Equal(0, a.BuildersOn(job)); }); Assert.Equal(job.Hours, job.HoursLeft);
+        Until(a, 1440 + 400, null, () => Alone(a)); Assert.Equal(was + 8, s.Length); Assert.Equal(Closure.Open, s.Closed);
+    }
+
+    [Fact]
+    public void A_runway_can_be_built_paved_and_a_paved_one_grows_paved()
+    {
+        var a = New(); a.Money = 200000; var made = new Strip { X = 90, Y = 3, Length = 29, Upright = true }; Assert.Null(a.OrderStrip(made, true)); Assert.Equal(made.Wide * 29 * (FieldTuning.DirtRunwayCost + FieldTuning.PavedRunwayCost), a.Jobs[^1].Cost);
+        a.Jobs[^1].HoursLeft = 0.1f; for (int i = 0; i < 20000 && a.Jobs.Count > 0; i++) a.Step(); var s = a.Ground.Strips[^1]; Assert.True(s.AllPaved); Assert.True(Aerodrome.Longer(s, 4, false).AllPaved);
+    }
+
+    [Fact]
+    public void Pilots_mind_different_things_when_they_are_moved()
+    {
+        var a = New(); var t = Visit(a, 700, 800); t.Limit = -1; t.Refused = FieldTuning.MoveNever; t.AgreedTo = FieldTuning.MoveSure; t.Flex = 25; double Ask(Care c, double f, double e) { t.Care = c; return a.Chance(t, 700 + f, 800 + e); }
+        Assert.True(Ask(Care.First, 0, 60) > Ask(Care.First, 40, 40)); Assert.True(Ask(Care.Last, -60, -60) > Ask(Care.Last, 0, 40)); Assert.True(Ask(Care.Length, 60, 60) > Ask(Care.Length, 40, 0)); Assert.True(Ask(Care.Length, 60, 60) > Ask(Care.Nothing, 60, 60));
+        t.Care = Care.Length; Assert.Contains("1 h 40 min", a.Cares(t)); Assert.Equal("2 h", Aerodrome.Span(120));
+    }
+
+    [Fact]
+    public void Requests_further_out_leave_more_time_and_the_desk_answers_at_once()
+    {
+        var a = New(); var seen = new HashSet<int>(); Until(a, 1440 * 3, null, () => { foreach (var t in a.Asking) if (seen.Add(t.Id)) Assert.Equal(Math.Clamp((t.Moves[0].At - t.Asked) * 0.75, 30, 240), t.Deadline - t.Asked, 3); }); Assert.True(seen.Count > 10);
+        a.Shed.Desk = true; a.Hire(true); a.AutoVisitors = true; int booked = 0; Until(a, 1440 * 5, null, () => { Assert.DoesNotContain(a.Asking, t => a.Clashes(t).Count == 0 && a.Now > t.Asked + 0.3); booked = Math.Max(booked, a.Trips.Count(t => t.State == TripState.Booked)); }); Assert.True(booked > 0);
     }
 }
