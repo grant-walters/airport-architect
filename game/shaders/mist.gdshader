@@ -23,5 +23,5 @@ void fragment() {
 	float inside = smoothstep(-3.0, 3.0, min(min(at.x - roof.x, roof.z - at.x), min(at.z - roof.y, roof.w - at.z)));
 	float above = mix(1.0, 0.62, smoothstep(50.0, 260.0, CAMERA_POSITION_WORLD.y));      // thinner from high up, so the airport can still be run
 	ALBEDO = tone;
-	ALPHA = bank * mist * mix(0.42, 0.50, night) * above * smoothstep(0.0, 5.0, behind) * smoothstep(2.0, 18.0, dist) * mix(0.35, 1.0, smoothstep(0.02, 0.25, slant)) * smoothstep(1700.0, 900.0, dist) * (1.0 - inside * 0.85);
+	ALPHA = bank * mist * mix(0.30, 0.46, night) * above * smoothstep(0.0, 5.0, behind) * smoothstep(2.0, 18.0, dist) * mix(0.35, 1.0, smoothstep(0.02, 0.25, slant)) * smoothstep(1700.0, 900.0, dist) * (1.0 - inside * 0.85);
 }

@@ -113,7 +113,7 @@ public partial class Daylight : Node3D
         env.AmbientLightColor = Dull(shade, 1); env.AmbientLightEnergy *= 1 + grey * day * (0.42f - storm * 0.25f) + w.Fog * day * 0.25f + grey * Night * 0.85f;      // at night low clouds throw the lights of the airport back
         // Seen from high above, fog is a thin layer. Otherwise nobody could run an airport in it.
         float high = GetViewport().GetCamera3D() is { } cam ? cam.GlobalPosition.Y : 50, slab = 38 / Mathf.Max(38, high);
-        env.FogDensity = 0.0003f + grey * 0.0002f + storm * 0.0011f * slab + w.Fog * 0.0034f * slab; env.FogAerialPerspective = 0.6f * (1 - w.Fog); env.FogSkyAffect = w.Fog * 0.95f; env.FogLightColor = far; env.FogLightEnergy = 0.8f + w.Fog * 0.2f;
+        env.FogDensity = 0.0003f + grey * 0.0002f + storm * 0.0011f * slab + w.Fog * 0.0025f * slab; env.FogAerialPerspective = 0.6f * (1 - w.Fog); env.FogSkyAffect = w.Fog * 0.95f; env.FogLightColor = far; env.FogLightEnergy = 0.8f + w.Fog * 0.2f;
         // The lamps of the airport light the fog around them at night
         if (Night > 0) { float glare = w.Fog * Night; env.FogLightColor = env.FogLightColor.Lerp(new Color("54524f"), glare * 0.75f); far = far.Lerp(new Color("3d3c40"), glare * 0.55f); sky.SetShaderParameter("horizon", far); sky.SetShaderParameter("cloud_lit", far); sky.SetShaderParameter("cloud_dark", far.Darkened(0.15f)); }
         float bolt = Weather.Lightning.Light; sky.SetShaderParameter("storm", Mathf.SmoothStep(0.55f, 1, w.Rain) * grey); sky.SetShaderParameter("flash", bolt); flash.Visible = bolt > 0.01f;
