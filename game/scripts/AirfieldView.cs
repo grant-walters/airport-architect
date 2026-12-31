@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using AirportSim;
 using Godot;
 
@@ -86,7 +87,7 @@ public partial class WorldView
                 paving.Line(x - 1.4f, z - 2.6f, x - 1.4f, z + 2.6f, 0.12f, white);
                 if (rng.NextDouble() < 0.6) parked.Add(ThingBatch.Car(rng.Next(1000)), new(x, 0.02f, z), new(0, row % 2 == 0 ? 1 : -1), CarColors[rng.Next(CarColors.Length)], 1, true, false);
             }
-        if (l.FireStation is { } pad) { paving.Fill(Surface.Apron, pad.X - 11, pad.Y - 12, pad.X + 11, pad.Y + 8); paving.Fill(Surface.Road, pad.X - 5, -80, pad.X + 5, pad.Y - 12); }
+        if (l.FireStation is { } pad) { paving.Fill(Surface.Apron, pad.X - 11, pad.Y - 12, pad.X + 11, pad.Y + 8); paving.Fill(Surface.Road, pad.X - 7.5f, -80, pad.X + 7.5f, pad.Y - 12); }
         paving.End();
         // Trees
         for (int i = 0; i < 260; i++)
@@ -108,9 +109,7 @@ public partial class WorldView
         for (float z = ry - 21; z <= ry + 21; z += 3.5f) { Lamp(rw - 1, z, "2cff66", 1.1f); Lamp(re + 1, z, "ff3420", 1.1f); }     // green where the runway starts, red where it ends
         for (int i = 1; i <= 8; i++) for (int k = -2; k <= 2; k++) Lamp(rw - 1 - i * 30, ry + k * 1.6f, "fff6e0", 1.2f);              // approach lights
         for (float x = Airfield.WestLink + 24; x <= link - 24; x += 15) Lamp(x, ty, "35e06a", 0.5f);
-        var masts = new List<Vector2> { new(Layout.StandX(0) - 20, -8.6f) };
-        for (int s = 0; s < l.Stands; s++) masts.Add(new(Layout.StandX(s) + 20, -8.6f));
-        this.apron.Place(masts);
+        this.apron.Place(Driving.Masts(l.Stands).Select(m => new Vector2(m.X, m.Y)));
         // Tower
         field.Add(new(-52, 13, 24), new(7, 26, 7), new("cfd3cf")); field.Add(new(-52, 28, 24), new(11, 4, 11), new("27414f")); field.Add(new(-52, 30.6f, 24), new(12, 1, 12), new("dfe2de"));
         fieldGlow.Add(new(-52, 32.5f, 24), new(0.6f, 0.6f, 0.6f), new("ff4030"));
@@ -179,20 +178,40 @@ public partial class WorldView
         for (int i = 0; i < shown.FireCover; i++) { var h = TruckHome(shown, i); traffic.Add("fire_truck", new(h.X, 0.03f, h.Y), new(0, -1), null, 1, true, false); }
     }
 
-    void DrawFire(Simulation sim)
+    /// <summary>Fire trucks turn like the other vehicles, and back into the station.</summary>
+    (System.Numerics.Vector2 pos, System.Numerics.Vector2 face) Drive(Simulation sim, FireTruck f, float alpha, float dt)
+    {
+        if (!trips.TryGetValue(f, out var t)) { trips[f] = t = new Trip { Driver = new(VehicleShape.FireTruck) }; t.Driver.Put(f.Pos, f.Face); }
+        var d = t.Driver; float left = Remaining(f.Pos, f.Route); bool home = f.State == TruckState.Returning;
+        if (f.Route.Count > 0 && (!t.Moving || t.To != f.Route[^1]))
+        {
+            var way = new List<System.Numerics.Vector2> { d.Middle }; way.AddRange(home ? f.Route.GetRange(0, f.Route.Count - 1).Select(p => new System.Numerics.Vector2(p.X, MathF.Min(p.Y, -87))) : f.Route);      // home by the taxiway, past the station's drive, and then back down it
+            if (home) way.Add(new(f.Home.X + (d.Middle.X > f.Home.X ? -14 : 14), -87));
+            // On the way to a fire they take the grass if it is shorter. Going home they keep to the paving, and only drive through their own door.
+            var space = Obstacles(sim, f); var paved = space.Open; var place = f.Home; var station = sim.Layout.FireStation ?? new(place.X, place.Y);
+            space.Open = !home ? _ => true : p => paved(p) && (MathF.Abs(p.X - station.X) > 9 || p.Y < station.Y - 5.5f || p.Y > station.Y + 8 || MathF.Abs(p.X - place.X) < 2.3f);
+            d.Go(way, home ? f.Route[^1] : null, [new(0, -1)], space, cut: t.Moving, backIn: home, aside: true); (t.To, t.Length, t.Wait) = (f.Route[^1], MathF.Max(left, 0.1f), home ? f.Id * 6f : 0);      // they leave a fire one after the other
+        }
+        t.Moving = f.Route.Count > 0;
+        if ((t.Wait -= dt) < 0) d.Advance(dt, t.Moving ? 1 - MathF.Max(0, left - alpha * (home ? 9 : Tuning.FireTruckSpeed) * Tuning.Tick) / t.Length : 1, home ? 1 : 1.8f, t.Room);
+        return (d.Middle, d.Now.Face);
+    }
+
+    void DrawFire(Simulation sim, float alpha, float dt)
     {
         bool blink = (sim.Ticks / 4) % 2 == 0;
         foreach (var t in sim.FireTrucks)
         {
-            traffic.Add("fire_truck", new(t.Pos.X, 0.03f, t.Pos.Y), new(t.Face.X, t.Face.Y), null, 1, true, t.State != TruckState.Ready);
+            var (pos, face) = Drive(sim, t, alpha, dt);
+            traffic.Add("fire_truck", new(pos.X, 0.03f, pos.Y), new(face.X, face.Y), null, 1, true, t.State != TruckState.Ready);
             if (t.State is TruckState.Driving or TruckState.Working)
             {
-                var side = new Vector2(-t.Face.Y, t.Face.X) * (blink ? 0.7f : -0.7f);
-                lamps.Add(new(t.Pos.X + t.Face.X * 3 + side.X, 3.45f, t.Pos.Y + t.Face.Y * 3 + side.Y), blink ? new("ff3020") : new("4a90ff"), 2.2f, 4);
+                var side = new Vector2(-face.Y, face.X) * (blink ? 0.7f : -0.7f);
+                lamps.Add(new(pos.X + face.X * 3 + side.X, 3.45f, pos.Y + face.Y * 3 + side.Y), blink ? new("ff3020") : new("4a90ff"), 2.2f, 4);
             }
             if (t.State == TruckState.Working && sim.Emergency is { } w)
             {   // an arc of foam from the roof cannon
-                var from = new Vector3(t.Pos.X + t.Face.X * 5.3f, 3.65f, t.Pos.Y + t.Face.Y * 5.3f); var to = FireSource(w);
+                var from = new Vector3(pos.X + face.X * 5.3f, 3.65f, pos.Y + face.Y * 5.3f); var to = FireSource(w);
                 for (int i = 0; i < 34; i++)
                 {
                     float k = (i + (sim.Ticks % 6) / 6f) / 34; var at = from.Lerp(to, k);

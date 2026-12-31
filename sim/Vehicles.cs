@@ -75,3 +75,54 @@ public static class ServiceRoad
         }
     }
 }
+
+/// <summary>
+/// Finds things that are close together without comparing each with every other. The ground is cut into 8 m squares and each square
+/// keeps a chain of who is in it. Squares may share a chain, so a caller still has to check the distance.
+/// </summary>
+public sealed class Nearby
+{
+    const float Cell = 8; const int Chains = 1024;
+    readonly int[] head = new int[Chains]; int[] next = [], place = [];
+    static int Chain(int x, int y) => (x * 73 + y * 1031) & (Chains - 1);
+    static int Of(Vector2 p) => Chain((int)MathF.Floor(p.X / Cell), (int)MathF.Floor(p.Y / Cell));
+
+    public void Clear(int count) { Array.Fill(head, -1); if (next.Length < count) { next = new int[count * 2]; place = new int[count * 2]; } }
+    public void Add(int n, Vector2 at) { int c = Of(at); place[n] = c; next[n] = head[c]; head[c] = n; }
+    public void Move(int n, Vector2 to)
+    {
+        if (Of(to) == place[n]) return;
+        ref int link = ref head[place[n]]; while (link != n) link = ref next[link];
+        link = next[n]; Add(n, to);
+    }
+    /// <summary>Adds everyone within 8 m of a place, and some others, to a list.</summary>
+    public void Find(Vector2 at, List<int> found)
+    {
+        int cx = (int)MathF.Floor(at.X / Cell), cy = (int)MathF.Floor(at.Y / Cell);
+        for (int y = cy - 1; y <= cy + 1; y++) for (int x = cx - 1; x <= cx + 1; x++) for (int n = head[Chain(x, y)]; n >= 0; n = next[n]) found.Add(n);
+    }
+}
+
+/// <summary>Keeps a gap between vehicles that drive the same way.</summary>
+public sealed class Traffic
+{
+    readonly Nearby near = new(); readonly List<int> found = [];
+    public void Gather(List<Vehicle> all) { near.Clear(all.Count); for (int n = 0; n < all.Count; n++) near.Add(n, all[n].Pos); }
+    public void Moved(int n, Vector2 to) => near.Move(n, to);
+
+    /// <summary>How fast a vehicle may go in a direction: 1 is full speed, and 0 is stopped behind another.</summary>
+    public float Pace(List<Vehicle> all, int me, Vector2 d)
+    {
+        found.Clear(); near.Find(all[me].Pos, found); int first = int.MaxValue; float pace = 1;
+        foreach (int n in found) if (n < first && n != me && Behind(all[me], all[n], d) is < 1 and var p) { first = n; pace = p; }      // the first in the list decides
+        return pace;
+    }
+
+    public static float Behind(Vehicle v, Vehicle o, Vector2 d)
+    {
+        if (o.Route.Count == 0 || Vector2.Dot(o.Face, d) < 0.7f) return 1;
+        var gap = o.Pos - v.Pos;
+        float ahead = Vector2.Dot(gap, d), side = MathF.Abs(gap.X * d.Y - gap.Y * d.X);
+        return ahead > 0.1f && ahead < 6.5f && side < 1.2f ? ahead < 5f ? 0 : 0.5f : 1;
+    }
+}

@@ -13,7 +13,7 @@ public partial class FieldHud : CanvasLayer
 {
     readonly FieldScreen g; Aerodrome A => g.A;
     Control root = null!; Label clock = null!, money = null!, good = null!, message = null!, hint = null!, hintMore = null!, hintKeys = null!, about = null!; readonly Dictionary<FieldWindow, Button> doors = []; TodayStrip today = null!; Control tags = null!;
-    Button pause = null!; PanelContainer hintBox = null!, bottom = null!, leftBox = null!, rightBox = null!, windowBox = null!;
+    Button pause = null!; VBoxContainer bottom = null!; PanelContainer hintBox = null!, shelf = null!, messageBox = null!, leftBox = null!, rightBox = null!, windowBox = null!;
     ScrollContainer leftScroll = null!, rightScroll = null!; VBoxContainer left = null!, right = null!, window = null!; HBoxContainer items = null!;
     readonly List<(Button b, (float speed, bool quietOnly) s)> speeds = []; readonly List<(Button b, string n)> categories = []; readonly List<(Button b, FieldTool t, ThingKind k)> tools = [];
     string category = "", leftKey = "", rightKey = "", windowKey = ""; double timer; FieldWindow open; int always, runway;
@@ -23,66 +23,67 @@ public partial class FieldHud : CanvasLayer
     public FieldHud() : this(null!) { }
     public FieldHud(FieldScreen screen) => g = screen;
 
-    PanelContainer Panel(Control.LayoutPreset p, float l, float t, float r, float b) { var c = new PanelContainer(); root.AddChild(c); c.SetAnchorsPreset(p); c.OffsetLeft = l; c.OffsetTop = t; c.OffsetRight = r; c.OffsetBottom = b; return c; }
+    PanelContainer Panel(Control.LayoutPreset p, float l, float t, float r, float b) { var c = Ui.Glass(new PanelContainer()); root.AddChild(c); c.SetAnchorsPreset(p); c.OffsetLeft = l; c.OffsetTop = t; c.OffsetRight = r; c.OffsetBottom = b; return c; }
 
     public override void _Ready()
     {
         root = new Control { Theme = Ui.Theme, MouseFilter = Control.MouseFilterEnum.Ignore }; root.SetAnchorsPreset(Control.LayoutPreset.FullRect); AddChild(root);
-        var top = Panel(Control.LayoutPreset.TopWide, 8, 8, -8, 0); var bar = new HBoxContainer(); bar.AddThemeConstantOverride("separation", 8); top.AddChild(bar);
-        clock = Ui.Text("", 22, Ui.Gold); clock.CustomMinimumSize = new(292, 0); bar.AddChild(clock);
+        var top = Panel(Control.LayoutPreset.TopWide, 10, 10, -10, 0); var bar = new HBoxContainer(); bar.AddThemeConstantOverride("separation", 6); top.AddChild(bar);
+        clock = Ui.Text("", 22, Ui.Head); clock.CustomMinimumSize = new(272, 0); bar.AddChild(clock);
         pause = Ui.Button("Pause", () => g.Paused = !g.Paused, true); pause.TooltipText = "Space"; bar.AddChild(pause);
-        foreach (var s in GameScreen.Speeds) { var b = Ui.Button($"{s.speed}×", () => g.SetSpeed(s.speed), true); b.TooltipText = $"Key {speeds.Count + 1}" + (s.quietOnly ? ". For quiet hours. It slows down by itself when something happens" : ""); bar.AddChild(b); speeds.Add((b, s)); }
+        foreach (var s in GameScreen.Speeds) { var b = Ui.Button($"{s.speed}×", () => g.SetSpeed(s.speed), true); b.TooltipText = $"Key {speeds.Count + 1}" + (s.quietOnly ? ". For quiet hours. It slows down by itself when something happens" : ""); b.Slim(); bar.AddChild(b); speeds.Add((b, s)); }
         bar.AddChild(new VSeparator()); money = Ui.Text("", 20, Ui.Good); bar.AddChild(money); good = Ui.Text("", 16, Ui.White); good.TooltipText = "How pilots rate your airfield. It brings visitors and people who want to lease."; good.MouseFilter = Control.MouseFilterEnum.Pass; bar.AddChild(good);
         bar.AddChild(new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill });
-        foreach (var w in new[] { FieldWindow.Schedule, FieldWindow.Pilots, FieldWindow.Builders, FieldWindow.Office, FieldWindow.Money, FieldWindow.Help, FieldWindow.Menu }) { var b = WithIcon(Ui.Button(w.ToString(), () => { if (open == w) Close(); else Open(w); }, true), w.ToString().ToLowerInvariant()); bar.AddChild(b); doors[w] = b; }
+        foreach (var w in new[] { FieldWindow.Schedule, FieldWindow.Pilots, FieldWindow.Builders, FieldWindow.Office, FieldWindow.Money, FieldWindow.Help, FieldWindow.Menu }) { var b = WithIcon(Ui.Button(w.ToString(), () => { if (open == w) Close(); else Open(w); }, true), w.ToString().ToLowerInvariant()); b.Slim(); bar.AddChild(b); doors[w] = b; }
 
-        bottom = Panel(Control.LayoutPreset.BottomWide, 8, 0, -8, -8); bottom.GrowVertical = Control.GrowDirection.Begin; var stack = new VBoxContainer(); stack.AddThemeConstantOverride("separation", 7); bottom.AddChild(stack);
-        items = new HBoxContainer(); items.AddThemeConstantOverride("separation", 6); stack.AddChild(items);
-        var row = new HBoxContainer(); row.AddThemeConstantOverride("separation", 5); stack.AddChild(row);
-        void Always(string name, string tip, FieldTool t) { var b = WithIcon(Ui.Button(name, () => { g.Pick(t); if (category.Length > 0) OpenCategory(""); }, true), name.ToLowerInvariant()); b.TooltipText = tip; row.AddChild(b); tools.Add((b, t, default)); }
+        // Build menu: a shelf of cards that slides up over a dock of buttons
+        bottom = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore }; bottom.AddThemeConstantOverride("separation", 8); root.AddChild(bottom); bottom.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.CenterBottom); bottom.OffsetTop = bottom.OffsetBottom = -12; bottom.GrowHorizontal = Control.GrowDirection.Both; bottom.GrowVertical = Control.GrowDirection.Begin;
+        shelf = Ui.Glass(new PanelContainer { Visible = false, SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter }); bottom.AddChild(shelf); items = new HBoxContainer(); items.AddThemeConstantOverride("separation", 8); shelf.AddChild(items);
+        var dock = Ui.Glass(new PanelContainer { SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter }); bottom.AddChild(dock); var row = new HBoxContainer(); row.AddThemeConstantOverride("separation", 6); dock.AddChild(row);
+        void Always(string name, string tip, FieldTool t) { var b = WithIcon(Ui.Button(name, () => { g.Pick(t); if (category.Length > 0) OpenCategory(""); }, true), name.ToLowerInvariant()); Tall(b); b.TooltipText = tip; row.AddChild(b); tools.Add((b, t, default)); }
         Always("Select", "Click a plane, building, truck or runway", FieldTool.Select); Always("Move", "Pick up a building and have it moved. Free, but it takes builders half the time. Key M", FieldTool.Move); Always("Remove", "Click a building, or drag over taxiways and roads. Also calls off work. Key X", FieldTool.Remove);
         row.AddChild(new VSeparator());
-        foreach (string name in Categories) { string n = name; var b = WithIcon(Ui.Button(n, () => { if (category == n) { OpenCategory(""); g.Pick(FieldTool.Select); } else OpenCategory(n); }, true), n.Split(' ')[0].ToLowerInvariant()); b.TooltipText = "Key B goes through these"; row.AddChild(b); categories.Add((b, n)); }
-        row.AddChild(new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill }); row.AddChild(Ui.Text("Right click puts a tool away. Ctrl+Z calls off the last order.", 14, Ui.Soft));
+        foreach (string name in Categories) { string n = name; var b = WithIcon(Ui.Button(n, () => { if (category == n) { OpenCategory(""); g.Pick(FieldTool.Select); } else OpenCategory(n); }, true), n.Split(' ')[0].ToLowerInvariant()); Tall(b); b.TooltipText = "Key B goes through these. A right click puts a tool away"; row.AddChild(b); categories.Add((b, n)); }
+        row.AddChild(new VSeparator()); var back = WithIcon(Ui.Button("Undo", g.CallOffLast), "undo"); Tall(back); back.TooltipText = "Calls off the last order that hasn't been started. Ctrl+Z"; row.AddChild(back);
         always = tools.Count; OpenCategory("");
 
-        leftBox = Panel(Control.LayoutPreset.TopLeft, 8, 62, 0, 0); leftScroll = Side(leftBox, left = Column(300)); rightBox = Panel(Control.LayoutPreset.TopRight, 0, 62, -8, 0); rightBox.GrowHorizontal = Control.GrowDirection.Begin; rightScroll = Side(rightBox, right = Column(350));
+        leftBox = Panel(Control.LayoutPreset.TopLeft, 10, 72, 0, 0); leftScroll = Side(leftBox, left = Column(300)); rightBox = Panel(Control.LayoutPreset.TopRight, 0, 72, -10, 0); rightBox.GrowHorizontal = Control.GrowDirection.Begin; rightScroll = Side(rightBox, right = Column(350));
         hintBox = new PanelContainer { MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false }; var lines = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore }; lines.AddThemeConstantOverride("separation", 1); hintBox.AddChild(lines); hint = Ui.Text("", 18); hintMore = Ui.Text("", 14); hintKeys = Ui.Text("", 13, Ui.Soft); foreach (var l in new[] { hint, hintMore, hintKeys }) lines.AddChild(l); 
-        tags = new SiteTags(g); tags.SetAnchorsPreset(Control.LayoutPreset.FullRect); root.AddChild(tags); root.MoveChild(tags, 0); root.AddChild(hintBox);
+        var sizes = new SizeTags(g.View.Plan.Hand, () => g.Camera.Cam); sizes.SetAnchorsPreset(Control.LayoutPreset.FullRect); root.AddChild(sizes); root.MoveChild(sizes, 0); tags = new SiteTags(g); tags.SetAnchorsPreset(Control.LayoutPreset.FullRect); root.AddChild(tags); root.MoveChild(tags, 0); root.AddChild(hintBox);
         today = new TodayStrip(A, () => Open(FieldWindow.Schedule)); root.AddChild(today);
         windowBox = Panel(Control.LayoutPreset.Center, 0, 0, 0, 0); windowBox.GrowHorizontal = windowBox.GrowVertical = Control.GrowDirection.Both; window = Column(700); windowBox.AddChild(window); windowBox.Visible = false;
-        message = Ui.Text("", 18, Ui.Gold); message.SetAnchorsPreset(Control.LayoutPreset.CenterTop); message.Position = new(0, 112); message.GrowHorizontal = Control.GrowDirection.Both; message.LabelSettings.OutlineSize = 6; message.LabelSettings.OutlineColor = new("0b1218"); root.AddChild(message);
-        news = A.News.LastOrDefault(); Refresh();
+        message = Ui.Text("", 16); messageBox = Panel(Control.LayoutPreset.CenterTop, 0, 124, 0, 0); messageBox.GrowHorizontal = Control.GrowDirection.Both; messageBox.MouseFilter = Control.MouseFilterEnum.Ignore; messageBox.AddChild(message); messageBox.Visible = false;
+        news = A.News.LastOrDefault(); shownMoney = A.Money; Refresh();
     }
     static VBoxContainer Column(int width) { var v = new VBoxContainer { CustomMinimumSize = new(width, 0) }; v.AddThemeConstantOverride("separation", 6); return v; }
     static ScrollContainer Side(PanelContainer box, VBoxContainer inside) { var s = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled }; box.AddChild(s); s.AddChild(inside); return s; }
     Trip? hoverRequest;
     void Fit(PanelContainer box, ScrollContainer scroll, VBoxContainer inside)
     {
-        float room = root.Size.Y - 62 - bottom.Size.Y - 34, want = inside.GetCombinedMinimumSize().Y, h = MathF.Max(30, MathF.Min(room, want)), w = inside.CustomMinimumSize.X + (want > room ? 12 : 0);
+        float room = root.Size.Y - 72 - bottom.Size.Y - 44, want = inside.GetCombinedMinimumSize().Y, h = MathF.Max(30, MathF.Min(room, want)), w = inside.CustomMinimumSize.X + (want > room ? 12 : 0);
         if (scroll.CustomMinimumSize != new Vector2(w, h)) { scroll.CustomMinimumSize = new(w, h); box.ResetSize(); }
     }
 
     static readonly string[] Categories = ["Taxiways and roads", "Buildings", "Runways"];
     public void NextCategory() => OpenCategory(Categories[(Array.IndexOf(Categories, category) + 1) % Categories.Length]);
-    static Button WithIcon(Button b, string icon) { b.Icon = Pictures.Icon(icon); b.ExpandIcon = false; b.AddThemeConstantOverride("icon_max_width", 19); b.AddThemeConstantOverride("h_separation", 6); return b; }
+    static T WithIcon<T>(T b, string icon) where T : Button { b.Icon = Pictures.Icon(icon); b.ExpandIcon = false; b.AddThemeConstantOverride("icon_max_width", 19); b.AddThemeConstantOverride("h_separation", 7); return b; }
+    static void Tall(SoftButton b) { b.CustomMinimumSize = new(0, 38); b.Rest = new(1, 1, 1, 0); }
 
     /// <summary>Opens a shelf of cards: a picture, a name and a price for each thing, and what it does beside them.</summary>
     public void OpenCategory(string name)
     {
-        category = name; Ui.Clear(items); tools.RemoveRange(always, tools.Count - always); items.Visible = name.Length > 0;
-        Callable.From(() => { bottom.OffsetTop = bottom.OffsetBottom = -8; bottom.OffsetLeft = 8; bottom.OffsetRight = -8; }).CallDeferred();
+        category = name; tools.RemoveRange(always, tools.Count - always); Ui.Reveal(shelf, name.Length > 0, new(0, 26), 0.24f);
         if (name.Length == 0) return;
-        about = Ui.Text("", 15, Ui.Soft, true); about.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter; about.CustomMinimumSize = new(260, 0);
+        Ui.Clear(items); tips.Clear(); Callable.From(() => { shelf.ResetSize(); bottom.ResetSize(); }).CallDeferred();
+        about = Ui.Text("", 15, Ui.Soft, true); about.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter; about.CustomMinimumSize = new(290, 0);
         string first = name switch { "Buildings" => "Point at a card to see what it does, then click it and click on the field. Drag to place a whole row.", "Runways" => "To pave or close a runway you have, click it on the field.", _ => "Pick one, then drag it out on the field. It can bend once, and R flips the bend." }; about.Text = first;
         void Pick(string label, string price, string tip, FieldTool t, ThingKind k = default)
         {
-            var b = Ui.Button("", () => g.Pick(t, k), true); b.CustomMinimumSize = new(132, 112); b.Name = label.Replace(" ", ""); var v = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore }; v.AddThemeConstantOverride("separation", 0); v.SetAnchorsPreset(Control.LayoutPreset.FullRect); v.OffsetTop = 4; b.AddChild(v);
-            v.AddChild(Pictures.Of(t, k, new(124, 62))); foreach (var l in new[] { Ui.Text(label, 14), Ui.Text(price, 14, new("ffe3a0")) }) { l.HorizontalAlignment = HorizontalAlignment.Center; l.MouseFilter = Control.MouseFilterEnum.Ignore; v.AddChild(l); }
-            tips[b] = tip;
-            items.AddChild(b); tools.Add((b, t, k));
+            var b = Ui.Button("", () => g.Pick(t, k), true); b.CustomMinimumSize = new(134, 116); b.Lift = 5; b.Round(11); b.Rest = new(1, 1, 1, 0.05f); b.Name = label.Replace(" ", ""); var v = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore }; v.AddThemeConstantOverride("separation", 0); v.SetAnchorsPreset(Control.LayoutPreset.FullRect); v.OffsetTop = 4; b.AddChild(v);
+            v.AddChild(Pictures.Of(t, k, new(124, 62))); foreach (var l in new[] { Ui.Text(label, 14), Ui.Text(price, 13, Ui.Soft) }) { l.HorizontalAlignment = HorizontalAlignment.Center; l.MouseFilter = Control.MouseFilterEnum.Ignore; v.AddChild(l); }
+            b.Labels = [.. v.GetChildren().OfType<Label>()]; tips[b] = tip;
+            items.AddChild(b); tools.Add((b, t, k)); b.Appear(0.03f * tips.Count);
         }
-        tips.Clear();
         switch (name)
         {
             case "Taxiways and roads":
@@ -99,23 +100,24 @@ public partial class FieldHud : CanvasLayer
 
     // ---- Every frame ----
 
-    FieldNews? news;
+    FieldNews? news; float shownMoney; string said = "";
     public override void _Process(double delta)
     {
         if (g is null) return;
-        clock.Text = $"{Aerodrome.DayName(A.Day)}, day {A.Day}   {Planner.Clock(Math.Floor(A.Minute))}"; money.Text = Ui.Money(A.Money); money.LabelSettings.FontColor = A.Money < 0 ? Ui.Bad : Ui.Good; good.Text = $"Goodwill {A.Goodwill:F0}";
+        clock.Text = $"{Aerodrome.DayName(A.Day)}, day {A.Day}   {Planner.Clock(Math.Floor(A.Minute))}"; shownMoney += (A.Money - shownMoney) * (1 - MathF.Exp(-(float)delta * 9)); if (MathF.Abs(A.Money - shownMoney) < 1) shownMoney = A.Money; money.Text = Ui.Money(MathF.Round(shownMoney)); money.LabelSettings.FontColor = A.Money < 0 ? Ui.Bad : Ui.Good; good.Text = $"Goodwill {A.Goodwill:F0}";
         pause.SetPressedNoSignal(g.Paused); foreach (var (b, s) in speeds) { b.Disabled = !g.CanUse(s); b.SetPressedNoSignal(!g.Paused && g.Speed == s.speed); }
         foreach (var (b, n) in categories) b.SetPressedNoSignal(category == n); foreach (var (b, t, k) in tools) b.SetPressedNoSignal(g.Tool == t && (t != FieldTool.Thing || g.Kind == k));
         // News turns up as a message for a moment, and stays on the left.
         if (A.News.Count > 0 && A.News[^1] != news) { news = A.News[^1]; g.Say(news.Text, news.Good < 0); }
-        message.Text = Godot.Time.GetTicksMsec() / 1000.0 < g.MessageUntil && open == FieldWindow.None ? g.Message : ""; message.LabelSettings.FontColor = g.MessageBad ? Ui.Bad : Ui.Gold;
+        bool talk = Godot.Time.GetTicksMsec() / 1000.0 < g.MessageUntil && open == FieldWindow.None && g.Message.Length > 0; if (talk && said != g.Message) { message.Text = said = g.Message; messageBox.ResetSize(); }
+        if (talk) message.LabelSettings.FontColor = g.MessageBad ? Ui.Bad : Ui.White; Ui.Reveal(messageBox, talk, new(0, -14));
         hintBox.Visible = g.Hint.Length > 0 && (open == FieldWindow.None || !g.HintPlain);
         if (hintBox.Visible) { if (hint.Text != g.Hint || hintMore.Text != g.HintMore || hintKeys.Text != g.HintKeys) { hint.Text = g.Hint; hintMore.Text = g.HintMore; hintKeys.Text = g.HintKeys; hintMore.Visible = g.HintMore.Length > 0; hintKeys.Visible = g.HintKeys.Length > 0; hintBox.ResetSize(); } hint.LabelSettings.FontColor = g.HintPlain ? Ui.White : g.HintFit switch { AirportGame.Fit.Bad => Ui.Bad, AirportGame.Fit.Warn => Ui.Gold, _ => Ui.Good }; var at = root.GetLocalMousePosition() + new Vector2(22, 18); hintBox.Position = new(MathF.Min(at.X, root.Size.X - hintBox.Size.X - 8), MathF.Min(at.Y, root.Size.Y - hintBox.Size.Y - 8)); }
         // While a tool is in hand the field matters more than the notes on the left.
-        leftBox.Visible = !g.Building; Fit(leftBox, leftScroll, left); Fit(rightBox, rightScroll, right);
+        Ui.Reveal(leftBox, !g.Building, new(-24, 0), 0.22f); Fit(leftBox, leftScroll, left); Fit(rightBox, rightScroll, right);
         if (category.Length > 0) { var card = tips.Keys.FirstOrDefault(b => b.IsHovered()) ?? tools.Skip(always).FirstOrDefault(x => g.Tool == x.t && (x.t != FieldTool.Thing || x.k == g.Kind)).b; string text = card is null ? aboutNothing : tips[card]; if (about.Text != text) about.Text = text; }
         foreach (var (w, b) in doors) b.SetPressedNoSignal(open == w);
-        today.Position = new(348, 62); today.Size = new(root.Size.X - 348 - 398, 40); today.Look = hoverRequest is { State: TripState.Asking } ? hoverRequest : null;
+        today.Position = new(356, 72); today.Size = new(root.Size.X - 356 - 404, 42); today.Look = hoverRequest is { State: TripState.Asking } ? hoverRequest : null;
         timer -= delta; if (timer <= 0) { timer = 0.3; Refresh(); }
         chart?.QueueRedraw();
     }
@@ -128,7 +130,7 @@ public partial class FieldHud : CanvasLayer
     }
 
     static Label Live(List<Action> live, Func<string> text, int size, Color c, bool wrap = false, float width = 0) { var l = Ui.Text(text(), size, c, wrap); if (width > 0) l.CustomMinimumSize = new(width, 0); live.Add(() => { var t = text(); if (l.Text != t) l.Text = t; }); return l; }
-    static Control Card(VBoxContainer inside) { var p = new PanelContainer(); var s = new StyleBoxFlat { BgColor = new("22333f"), CornerRadiusTopLeft = 7, CornerRadiusTopRight = 7, CornerRadiusBottomLeft = 7, CornerRadiusBottomRight = 7, ContentMarginLeft = 10, ContentMarginRight = 10, ContentMarginTop = 7, ContentMarginBottom = 8 }; p.AddThemeStyleboxOverride("panel", s); p.AddChild(inside); return p; }
+    static Control Card(VBoxContainer inside) { var p = new PanelContainer(); p.AddThemeStyleboxOverride("panel", Ui.Box(new(1, 1, 1, 0.055f), 12, 9, 10)); p.AddChild(inside); return p; }
     static HBoxContainer Row(params Control[] all) { var h = new HBoxContainer(); h.AddThemeConstantOverride("separation", 6); foreach (var c in all) h.AddChild(c); return h; }
     static Label Wide(string s, int size, Color c, float width) { var l = Ui.Text(s, size, c, true); l.CustomMinimumSize = new(width, 0); l.SizeFlagsHorizontal = Control.SizeFlags.Fill; return l; }
     void Fly(System.Numerics.Vector2? at, int id = 0) { if (at is { } p) g.Camera.LookAtPlace(new(p.X, p.Y), 90); if (id != 0) { g.Chosen = id; Refresh(); } }
@@ -160,7 +162,7 @@ public partial class FieldHud : CanvasLayer
     /// <summary>A heading that hides or shows what is under it.</summary>
     Button Fold(string title, ref bool hidden, Action flip)
     {
-        var b = WithIcon(Ui.Button(title, () => { flip(); leftKey = ""; Refresh(); }), hidden ? "closed" : "open"); b.Flat = true; b.Alignment = HorizontalAlignment.Left; b.AddThemeColorOverride("font_color", Ui.Gold); b.AddThemeFontSizeOverride("font_size", 16); return b;
+        var b = WithIcon(Ui.Button(title, () => { flip(); leftKey = ""; Refresh(); }), hidden ? "closed" : "open"); b.Flat = true; b.Alignment = HorizontalAlignment.Left; b.AddThemeFontOverride("font", Ui.Strong); b.AddThemeFontSizeOverride("font_size", 15); return b;
     }
 
     // ---- Right: what is chosen, and who is asking ----
@@ -186,7 +188,7 @@ public partial class FieldHud : CanvasLayer
         v.AddChild(Wide(when + (t.Days > 1 ? $", {t.Days} days in a row" : ""), 16, Ui.White, 326));
         v.AddChild(Wide($"Pays {Ui.Money(A.Worth(t))}: landing {Ui.Money(t.Type.LandingFee)}{(t.WantsFuel ? $", fuel {Ui.Money(t.Type.FuelProfit)}" : "")}{(t.Visitor && t.Nights > 0 ? $", parking {Ui.Money(t.Nights * FieldTuning.VisitorNight)}" : "")}", 14, Ui.Good, 326));
         var clash = Wide("", 14, Ui.Bad, 326); v.AddChild(clash);
-        var yes = Ui.Button("Approve", () => { if (g.Did(A.Approve(t))) g.Say($"{t.Name} is booked."); }); var other = Ui.Button("", () => { g.Say(A.Offer(t)); Refresh(); }); var no = Ui.Button("Decline", () => { A.Decline(t); Refresh(); }); no.TooltipText = "Costs nothing, as long as you answer in time";
+        var yes = Ui.Main(Ui.Button("Approve", () => { if (g.Did(A.Approve(t))) g.Say($"{t.Name} is booked."); })); var other = Ui.Button("", () => { g.Say(A.Offer(t)); Refresh(); }); var no = Ui.Button("Decline", () => { A.Decline(t); Refresh(); }); no.TooltipText = "Costs nothing, as long as you answer in time";
         var acts = new HFlowContainer(); foreach (var b in new[] { yes, other, no }) acts.AddChild(b); v.AddChild(acts);
         void Update()
         {
@@ -208,13 +210,13 @@ public partial class FieldHud : CanvasLayer
         if (A.Crafts.Find(c => c.Id == g.Chosen) is { } c)
         {
             var t = A.Trips.Find(t => t.Id == c.Trip); var p = A.Pilots.Find(p => p.Id == c.Pilot);
-            v.AddChild(Ui.Text(p?.Name ?? t?.Name ?? "Visitor", 18, Ui.Gold)); v.AddChild(Wide($"{PlaneName(c.Plane)}, {(p is null ? "visiting" : "based here")}", 14, Ui.Soft, 326)); v.AddChild(Live(rightLive, () => A.Describe(c), 15, Ui.White, true, 326));
+            v.AddChild(Ui.Text(p?.Name ?? t?.Name ?? "Visitor", 18, Ui.Head)); v.AddChild(Wide($"{PlaneName(c.Plane)}, {(p is null ? "visiting" : "based here")}", 14, Ui.Soft, 326)); v.AddChild(Live(rightLive, () => A.Describe(c), 15, Ui.White, true, 326));
             if (p is not null) v.AddChild(Wide(p.Habits, 14, Ui.Soft, 326));
         }
-        else if (A.Trucks.Find(t => t.Id == g.Chosen) is { } truck) { v.AddChild(Ui.Text("Builder truck", 18, Ui.Gold)); v.AddChild(Live(rightLive, () => A.Describe(truck), 15, Ui.White, true, 326)); v.AddChild(Wide($"{FieldTuning.BuildersPerTruck} builders. ${FieldTuning.BuildersPerTruck * FieldTuning.BuilderWage:N0} a day.", 14, Ui.Soft, 326)); }
+        else if (A.Trucks.Find(t => t.Id == g.Chosen) is { } truck) { v.AddChild(Ui.Text("Builder truck", 18, Ui.Head)); v.AddChild(Live(rightLive, () => A.Describe(truck), 15, Ui.White, true, 326)); v.AddChild(Wide($"{FieldTuning.BuildersPerTruck} builders. ${FieldTuning.BuildersPerTruck * FieldTuning.BuilderWage:N0} a day.", 14, Ui.Soft, 326)); }
         else if (A.Ground.Find(g.Chosen) is { } t)
         {
-            v.AddChild(Ui.Text(t.Def.Name, 18, Ui.Gold)); if (A.Ground.Lacks(t) is { } lacks) v.AddChild(Wide(lacks, 15, Ui.Bad, 326));
+            v.AddChild(Ui.Text(t.Def.Name, 18, Ui.Head)); if (A.Ground.Lacks(t) is { } lacks) v.AddChild(Wide(lacks, 15, Ui.Bad, 326));
             if (A.Pilots.Find(p => p.Id == t.Pilot) is { } p) { v.AddChild(Wide($"Leased to {p.Name} for {Ui.Money(p.Rent)} a day, until the end of day {p.Until}.", 15, Ui.White, 326)); v.AddChild(Live(rightLive, () => Mood(p), 14, Ui.Soft, true, 326)); }
             else if (t.Parks) { v.AddChild(Wide(t.Kind == ThingKind.TieDown ? "Free. Visitors can use it, or lease it to a local." : "Empty. Lease it to someone on the waiting list.", 15, Ui.White, 326)); v.AddChild(Ui.Button("See who is waiting", () => Open(FieldWindow.Pilots))); }
             else v.AddChild(Wide(t.Def.Help, 14, Ui.Soft, 326));
@@ -228,8 +230,8 @@ public partial class FieldHud : CanvasLayer
 
     // ---- Windows ----
 
-    public void Open(FieldWindow w) { open = w; windowKey = ""; confirm = null; tomorrow = false; if (g.Building) { g.Pick(FieldTool.Select); OpenCategory(""); } moved = false; Refresh(); windowBox.Visible = true; }
-    public bool Close() { bool was = open != FieldWindow.None; open = FieldWindow.None; windowBox.Visible = false; chart = null; windowLive.Clear(); return was; }
+    public void Open(FieldWindow w) { open = w; windowKey = ""; confirm = null; tomorrow = false; if (g.Building) { g.Pick(FieldTool.Select); OpenCategory(""); } moved = false; Refresh(); Ui.Reveal(windowBox, true, new(0, 14), 0.22f, 0, 0.97f); }
+    public bool Close() { bool was = open != FieldWindow.None; open = FieldWindow.None; if (windowBox is not null) Ui.Reveal(windowBox, false, new(0, 10), 0.2f, 0, 0.98f); chart = null; windowLive.Clear(); return was; }
     public void CloseRunway() { if (open == FieldWindow.Runway) Close(); }
     public void OpenRunway(Strip s) { runway = s.Id; closeAt = Math.Ceiling(A.Now / 60 + 1) * 60; Open(FieldWindow.Runway); }
     int seenDay; public void DayOver() { seenDay = A.Day - 1; if (open == FieldWindow.None) g.Say($"Day {seenDay} is over. See Money for how it went."); }
@@ -259,7 +261,7 @@ public partial class FieldHud : CanvasLayer
     bool moved;
     void Head(string title, string under = "")
     {
-        var l = Ui.Text(title, 24, Ui.Gold); l.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill; l.MouseFilter = Control.MouseFilterEnum.Stop; l.MouseDefaultCursorShape = Control.CursorShape.Move; l.TooltipText = "Drag to move this window";
+        var l = Ui.Text(title, 24, Ui.Head); l.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill; l.MouseFilter = Control.MouseFilterEnum.Stop; l.MouseDefaultCursorShape = Control.CursorShape.Move; l.TooltipText = "Drag to move this window";
         l.GuiInput += e => { if (e is InputEventMouseMotion m && m.ButtonMask.HasFlag(MouseButtonMask.Left)) { moved = true; windowBox.Position = (windowBox.Position + m.Relative).Clamp(new(-windowBox.Size.X + 120, 0), root.Size - new Vector2(120, 60)); } };
         window.AddChild(Row(l, Ui.Button("Close", () => Close()))); if (under.Length > 0) window.AddChild(Wide(under, 15, Ui.Soft, Wd)); }
     void Line(string s, Color? c = null, int size = 15) => window.AddChild(Wide(s, size, c ?? Ui.White, Wd));
@@ -269,9 +271,9 @@ public partial class FieldHud : CanvasLayer
     {
         Head($"Welcome to {A.FullName}");
         Line("A dirt strip, four tie-downs, a shed and a fuel pump. Two local pilots keep their planes here, and others drop in when they hear good things.");
-        Line("Pilots ask to land or fly", Ui.Gold, 17); Line("Requests appear on the right. Approve them, offer another time or decline. Landings pay a fee, and many buy fuel.");
-        Line("Planes roll back along the runway", Ui.Gold, 17); Line("There is no taxiway, so a plane that lands turns round and comes back the way it came. Nobody else can use the runway meanwhile. Your first taxiway changes that: drag one from the lane by the tie-downs to further along the runway.");
-        Line("Two people are already waiting", Ui.Gold, 17); Line("One wants a tie-down and one wants a hangar. Rent comes in every midnight. Keep some tie-downs free too, or visitors have nowhere to park.");
+        Line("Pilots ask to land or fly", Ui.Head, 17); Line("Requests appear on the right. Approve them, offer another time or decline. Landings pay a fee, and many buy fuel.");
+        Line("Planes roll back along the runway", Ui.Head, 17); Line("There is no taxiway, so a plane that lands turns round and comes back the way it came. Nobody else can use the runway meanwhile. Your first taxiway changes that: drag one from the lane by the tie-downs to further along the runway.");
+        Line("Two people are already waiting", Ui.Head, 17); Line("One wants a tie-down and one wants a hangar. Rent comes in every midnight. Keep some tie-downs free too, or visitors have nowhere to park.");
         Line("Everything you can build is in the bar at the bottom. Your builders drive to each job, and more of them finish it sooner.", Ui.Soft);
         window.AddChild(Row(Ui.Button("Start the day", () => { Close(); g.SetSpeed(1); }), Ui.Button("Look around first", () => Close())));
     }
@@ -285,7 +287,7 @@ public partial class FieldHud : CanvasLayer
 
     void Menu()
     {
-        Head(A.FullName); var slow = new CheckBox { Text = "Slow down to 1× whenever someone asks for something", ButtonPressed = g.SlowForRequests, FocusMode = Control.FocusModeEnum.None }; slow.Toggled += on => g.SlowForRequests = on; window.AddChild(slow);
+        Head(A.FullName); var slow = new CheckBox { Text = "Slow down to 1× whenever someone asks for something", ButtonPressed = g.SlowForRequests, FocusMode = Control.FocusModeEnum.None }; slow.Toggled += on => g.SlowForRequests = on; window.AddChild(slow); window.AddChild(Sounds.Switch());
         window.AddChild(Row(Ui.Text("Title after the name", 15, Ui.Soft), TitlePicker.Make(A.Title, t => Career.Unlocked(t, 1), id => { A.Title = id; A.GroundVersion++; windowKey = ""; Refresh(); })));
         window.AddChild(Ui.Button("Save", () => { g.Save(); Close(); g.Say("Saved."); })); window.AddChild(Ui.Button("Save and go to the title screen", () => { g.Save(); g.Main.ShowMenu(); }));
     }
@@ -315,7 +317,7 @@ public partial class FieldHud : CanvasLayer
     void Pilots()
     {
         Head("Pilots", $"Rent is paid at midnight, {Ui.Money(A.RentPerDay)} a day in all. A lease runs for {FieldTuning.LeaseDays} days and renews by itself if the pilot is happy.");
-        var list = List(Math.Clamp(60 + 76 * (A.Waiting.Count() + A.Locals.Count()), 120, 500)); var waiting = A.Waiting.ToList(); list.AddChild(Ui.Text(waiting.Count == 0 ? "Nobody is on the waiting list. Goodwill brings more people." : "Waiting list", 18, Ui.Gold));
+        var list = List(Math.Clamp(60 + 76 * (A.Waiting.Count() + A.Locals.Count()), 120, 500)); var waiting = A.Waiting.ToList(); list.AddChild(Ui.Text(waiting.Count == 0 ? "Nobody is on the waiting list. Goodwill brings more people." : "Waiting list", 18, Ui.Head));
         foreach (var p in waiting)
         {
             var v = Column(660); v.AddThemeConstantOverride("separation", 3); var home = A.FreeHomes.Where(h => A.CantLease(p, h) is null).OrderBy(h => p.WantsHangar == (h.Kind == ThingKind.Hangar) ? 0 : 1).FirstOrDefault();
@@ -323,7 +325,7 @@ public partial class FieldHud : CanvasLayer
             var habits = Wide($"{p.Habits} Will wait until the end of day {p.Until}.", 14, Ui.Soft, 470);
             var give = Ui.Button(home is null ? p.WantsHangar ? "No free hangar" : "Nothing free" : $"Lease {(home.Kind == ThingKind.Hangar ? "the hangar" : "a tie-down")}", () => { g.Did(A.Lease(p, home!)); }); give.Disabled = home is null; v.AddChild(Row(habits, give)); list.AddChild(Card(v));
         }
-        list.AddChild(Ui.Text($"Based here ({A.Locals.Count()})", 18, Ui.Gold));
+        list.AddChild(Ui.Text($"Based here ({A.Locals.Count()})", 18, Ui.Head));
         foreach (var p in A.Locals)
         {
             var home = A.Ground.Find(p.Home); var v = Column(660); v.AddThemeConstantOverride("separation", 3); v.AddChild(Row(Wide(p.Name, 16, Ui.White, 180), Wide($"{PlaneName(p.Plane)}, {home?.Def.Name.ToLowerInvariant()}, {Ui.Money(p.Rent)} a day until day {p.Until}", 15, Ui.Good, 460)));
@@ -427,11 +429,11 @@ public partial class FieldChart : Control
     public FieldChart(Aerodrome a, int ahead) { this.a = a; this.ahead = ahead; }
     public override void _Draw()
     {
-        var font = ThemeDB.FallbackFont; double day = (Math.Floor(a.Now / 1440) + ahead) * 1440; float w = Size.X - Left - 6; float X(double minute) => Left + w * (float)Math.Clamp((minute - day - From) / (To - From), 0, 1); float y = 22;
-        DrawRect(new(Left, y, w, Size.Y - y - 6), new("0e171f")); foreach (var (f, t) in new[] { (From, (float)FieldTuning.Dawn), (FieldTuning.Dusk, To) }) DrawRect(new(X(day + f), y, X(day + t) - X(day + f), Size.Y - y - 6), new(0.16f, 0.2f, 0.36f, 0.6f));
+        var font = Ui.Font; double day = (Math.Floor(a.Now / 1440) + ahead) * 1440; float w = Size.X - Left - 6; float X(double minute) => Left + w * (float)Math.Clamp((minute - day - From) / (To - From), 0, 1); float y = 22;
+        DrawRect(new(Left, y, w, Size.Y - y - 6), Ui.Well); foreach (var (f, t) in new[] { (From, (float)FieldTuning.Dawn), (FieldTuning.Dusk, To) }) DrawRect(new(X(day + f), y, X(day + t) - X(day + f), Size.Y - y - 6), new(0.16f, 0.2f, 0.36f, 0.6f));
         for (int h = 6; h <= 20; h += 2) { DrawLine(new(X(day + h * 60), y), new(X(day + h * 60), Size.Y - 6), new(1, 1, 1, 0.08f)); DrawString(font, new(X(day + h * 60) - 8, 15), $"{h}", HorizontalAlignment.Left, -1, 13, Ui.Soft); }
         void Name(string s) => DrawString(font, new(0, y + 17), s, HorizontalAlignment.Left, Left - 6, 13, Ui.Soft);
-        void Bar(double f, double t, Color c, string s) { float x0 = X(f), x1 = MathF.Max(x0 + 3, X(t)); if (t <= day + From || f >= day + To) return; DrawRect(new(x0, y + 3, x1 - x0, RowH - 6), c); if (x1 - x0 > 30) DrawString(font, new(x0 + 4, y + 17), s, HorizontalAlignment.Left, x1 - x0 - 6, 12, new("0e171f")); }
+        void Bar(double f, double t, Color c, string s) { float x0 = X(f), x1 = MathF.Max(x0 + 3, X(t)); if (t <= day + From || f >= day + To) return; DrawRect(new(x0, y + 3, x1 - x0, RowH - 6), c); if (x1 - x0 > 30) DrawString(font, new(x0 + 4, y + 17), s, HorizontalAlignment.Left, x1 - x0 - 6, 12, Ui.Ink); }
         var booked = a.Trips.Where(t => t.State == TripState.Booked).ToList();
         // Planes pick a free runway when the time comes, so with several runways the flights get a row of their own.
         bool several = a.Ground.Strips.Count > 1; void Flights() { foreach (var t in booked) foreach (var m in t.Moves) if (!m.Done) Bar(m.At, m.At + m.Takes, m.Landing ? new("7fb8ee") : new("eec07a"), ""); }
@@ -461,8 +463,8 @@ public partial class TodayStrip : Control
     public override void _Process(double delta) => QueueRedraw();
     public override void _Draw()
     {
-        if (Size.X < 100) return; var font = ThemeDB.FallbackFont; double day = Math.Floor(a.Now / 1440) * 1440; const float pad = 10; float w = Size.X - pad * 2; float X(double at) => pad + w * (float)Math.Clamp((at - day - From) / (To - From), 0, 1);
-        DrawStyleBox(Ui.Theme.GetStylebox("panel", "PanelContainer"), new(0, 0, Size.X, Size.Y)); DrawRect(new(pad, 18, w, 15), new("0e171f"));
+        if (Size.X < 100) return; var font = Ui.Font; double day = Math.Floor(a.Now / 1440) * 1440; const float pad = 10; float w = Size.X - pad * 2; float X(double at) => pad + w * (float)Math.Clamp((at - day - From) / (To - From), 0, 1);
+        DrawStyleBox(Ui.Theme.GetStylebox("panel", "PanelContainer"), new(0, 0, Size.X, Size.Y)); DrawRect(new(pad, 18, w, 15), Ui.Well);
         foreach (var (f, t) in new[] { (From, (float)FieldTuning.Dawn), (FieldTuning.Dusk, To) }) DrawRect(new(X(day + f), 18, X(day + t) - X(day + f), 15), new(0.2f, 0.25f, 0.45f, 0.7f));
         for (int h = 6; h <= 20; h += 1) { float x = X(day + h * 60); DrawLine(new(x, 18), new(x, 33), new(1, 1, 1, 0.10f)); if (h % 2 == 0) DrawString(font, new(Math.Clamp(x - 8, 4, Size.X - 22), 14), $"{h}", HorizontalAlignment.Left, -1, 12, Ui.Soft); }
         if (a.Ground.Strips.TrueForAll(s => s.ClosedAt(a.Now) && s.Closed == Closure.From)) DrawRect(new(X(a.Now), 18, X(day + To) - X(a.Now), 15), new("8a3b34"));
@@ -478,23 +480,24 @@ public partial class TodayStrip : Control
 /// <summary>Small labels over the field: how far each job is, and measurements while planning.</summary>
 public partial class SiteTags : Control
 {
+    static readonly StyleBoxFlat back = Ui.Box(Ui.Ink with { A = 0.92f }, 0, 0, 7);
     readonly FieldScreen g; public SiteTags() : this(null!) { }
     public SiteTags(FieldScreen g) { this.g = g; MouseFilter = MouseFilterEnum.Ignore; }
     public override void _Process(double delta) => QueueRedraw();
     public override void _Draw()
     {
-        var font = ThemeDB.FallbackFont; var cam = g.Camera.Cam; var back = new Color("16222d", 0.9f);
+        var font = Ui.Font; var cam = g.Camera.Cam;
         foreach (var j in g.A.Jobs)
         {
             var p = g.A.SiteOf(j); var at = new Vector3(p.X, j.Thing?.Kind == ThingKind.Hangar ? 8 : 2.5f, p.Y); if (cam.IsPositionBehind(at) || cam.GlobalPosition.DistanceTo(at) > 420) continue;
             var s = cam.UnprojectPosition(at); int n = Math.Min(j.Crew, g.A.BuildersOn(j)), turn = g.A.Jobs.IndexOf(j) + 1;
             string text = n > 0 ? $"{j.Progress * 100:F0}%" : j.Why.Length > 0 ? j.Why : g.A.Trucks.Exists(t => t.Job == j.Id) ? "Builders on their way" : j.Progress > 0 ? $"{j.Progress * 100:F0}%, waiting" : $"Number {turn} in line"; float w = MathF.Max(64, font.GetStringSize(text, fontSize: 13).X + 16);
-            var r = new Rect2(s.X - w / 2, s.Y - 34, w, 27); DrawRect(r, back); DrawString(font, new(r.Position.X, r.Position.Y + 15), text, HorizontalAlignment.Center, w, 13, n > 0 ? Ui.White : Ui.Soft);
-            DrawRect(new(r.Position.X + 6, r.End.Y - 7, w - 12, 3), new("0e171f")); DrawRect(new(r.Position.X + 6, r.End.Y - 7, (w - 12) * j.Progress, 3), Ui.Good);
+            var r = new Rect2(s.X - w / 2, s.Y - 34, w, 27); DrawStyleBox(back, r); DrawString(font, new(r.Position.X, r.Position.Y + 15), text, HorizontalAlignment.Center, w, 13, n > 0 ? Ui.White : Ui.Soft);
+            DrawRect(new(r.Position.X + 6, r.End.Y - 7, w - 12, 3), new(1, 1, 1, 0.15f)); DrawRect(new(r.Position.X + 6, r.End.Y - 7, (w - 12) * j.Progress, 3), Ui.Good);
         }
         foreach (var (at, text, fit) in g.Tags)
         {
-            if (cam.IsPositionBehind(at)) continue; var s = cam.UnprojectPosition(at); float w = font.GetStringSize(text, fontSize: 17).X + 16; DrawRect(new(s.X - w / 2, s.Y - 14, w, 26), back); DrawString(font, new(s.X - w / 2, s.Y + 5), text, HorizontalAlignment.Center, w, 17, fit == Fit.Bad ? Ui.Bad : Ui.White);
+            if (!cam.IsPositionBehind(at)) Ui.Pill(this, cam.UnprojectPosition(at), text, fit == Fit.Bad ? Ui.Bad : Ui.White, 17);
         }
     }
 }

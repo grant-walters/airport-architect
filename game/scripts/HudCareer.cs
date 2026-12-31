@@ -14,7 +14,7 @@ public partial class Hud
 
     void Title(string s, string under = "")
     {
-        window.AddChild(Ui.Text(s, 26, Ui.Gold));
+        window.AddChild(Ui.Text(s, 26, Ui.Head));
         if (under.Length > 0) { var t = Ui.Text(under, 15, Ui.Soft, true); t.CustomMinimumSize = new(700, 0); window.AddChild(t); }
     }
     VBoxContainer Scroll(int width, int height)
@@ -23,7 +23,7 @@ public partial class Hud
         var box = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill }; box.AddThemeConstantOverride("separation", 5); s.AddChild(box);
         return box;
     }
-    void Heading(Container box, string s) => box.AddChild(Ui.Text(s, 18, Ui.Gold));
+    void Heading(Container box, string s) => box.AddChild(Ui.Text(s, 18, Ui.Head));
     static Label Cell(string s, int width, Color? c = null) { var l = Ui.Text(s, 15, c); l.CustomMinimumSize = new(width, 0); l.ClipText = true; l.TooltipText = s; l.MouseFilter = Control.MouseFilterEnum.Pass; return l; }
     static Button Small(string s, Action go, string tip = "", bool off = false) { var b = Ui.Button(s, go); b.TooltipText = tip; b.Disabled = off; return b; }
 
@@ -248,7 +248,7 @@ public partial class Hud
             window.AddChild(Ui.Text($"Day {d.Result.Day}: grade {y.Grade}, {Ui.Money(y.Result)}", 22, y.Result >= 0 ? Ui.Good : Ui.Bad));
             window.AddChild(Ui.Text($"{y.OnTime} of {y.Flights} flights on time.  {y.Boarded:N0} of {y.Passengers:N0} passengers flew.  {y.Missed} missed a flight.  Average mood {y.MoodAverage:F0} of 100.", 16));
             window.AddChild(Ui.Text(MoneyLine(y), 15, Ui.Soft));
-            if (y.Lines.Count > 0) window.AddChild(Ui.Text("What went wrong, most expensive first", 18, Ui.Gold));
+            if (y.Lines.Count > 0) window.AddChild(Ui.Text("What went wrong, most expensive first", 18, Ui.Head));
             foreach (var l in y.Lines.Take(5)) { var line = l; window.AddChild(Ui.LinkText($"{Ui.Money(l.Cost)}   {l.Text}", Ui.White, l.At is null ? null : () => { CloseWindows(); Fly(line.At)?.Invoke(); }, 700)); }
             CareerResults(d);
         }
