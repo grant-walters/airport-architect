@@ -7,8 +7,7 @@ uniform vec3 tone : source_color = vec3(0.7);
 uniform vec3 focus = vec3(0.0);      // x and z of the middle, y how wide the area is
 uniform sampler2D edges : filter_linear, repeat_disable;
 uniform vec4 area = vec4(0.0, 0.0, 1.0, 1.0);
-uniform sampler2D shelter : filter_nearest, repeat_disable, hint_default_black;
-uniform vec2 shelter_size = vec2(1.0);
+#include "res://shaders/shelter.gdshaderinc"
 varying float strength;
 varying float age;
 varying flat float kind;
@@ -22,7 +21,7 @@ void vertex() {
 	vec3 side = normalize(cross(vec3(0.0, 1.0, 0.0), to)), up = normalize(mix(vec3(0.0, 1.0, 0.0), cross(to / dist, side), 0.45));
 	POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(at + side * VERTEX.x * show * 1.7 + up * (VERTEX.y + 0.5) * show * 1.3, 1.0);
 	vec4 d = textureLod(edges, (p - area.xy) / area.zw, 0.0); float hard = smoothstep(-0.3, 0.3, max(max(d.x + 6.0, d.y), max(d.z, d.w)));
-	vec2 s = p / shelter_size; if (s.x > 0.0 && s.y > 0.0 && s.x < 1.0 && s.y < 1.0) hard = textureLod(shelter, s, 0.0).r > 0.5 ? 0.0 : 1.0;
+	float roof = shelter_at(p); hard = roof > 0.5 ? 0.0 : roof > 0.1 ? 1.0 : hard;
 	float off = length(p - focus.xz) / (focus.y * 0.5);
 	strength = COLOR.a > rain * 1.1 ? 0.0 : hard * clamp(size / show, 0.25, 1.0) * (1.0 - age) * smoothstep(1.0, 0.7, off) * smoothstep(130.0, 60.0, dist) * 0.95;
 	if (strength <= 0.01) POSITION = vec4(2.0, 2.0, 2.0, 1.0);

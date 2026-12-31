@@ -39,6 +39,18 @@ public partial class FieldView
         }
     }
 
+    /// <summary>Tells the weather where the terminal and its wings stand, so that it doesn't rain inside when the roof comes off.</summary>
+    void Shelter(Aerodrome a)
+    {
+        var dry = new List<Rect2>();
+        if (a.Terminal is { } t)
+        {
+            void Room(float right, float w, float d) { var m = To(t.Center + Side(t.Front) * right); var half = Mathf.Abs(t.Front.Y) > 0.5f ? new Vector2(w, d) / 2 : new Vector2(d, w) / 2; dry.Add(new(m - half, half * 2)); }
+            Room(0, 24, 12); if (t.Rooms.Contains("quiet")) Room(-Wing, 10.2f, 12); if (t.Rooms.Contains("rooms")) Room(Wing, 10.2f, 12);
+        }
+        Weather.Shelter(dry);
+    }
+
     /// <summary>Everything of this stage that moves or changes with the time of day. Cars go in the same batch as the others.</summary>
     void DrawJets(Aerodrome a, float alpha, float dt, Vector3 camera, int selected, Func<object, Vector3, float, (Vector3 at, float yaw)> between)
     {
@@ -66,7 +78,7 @@ public partial class FieldView
             if (roofLift < 1) { float up = roofLift * roofLift * 7, size = 1 - roofLift * 0.12f; if (roofLift < 0.75f) { roofs.Add("terminal_roof", At(c, up), To(f), null, size); if (home.Rooms.Contains("quiet")) roofs.Add("wing_roof", At(c - r * Wing, up), To(f), null, size); if (home.Rooms.Contains("rooms")) roofs.Add("wing_roof", At(c + r * Wing, up), To(f), null, size); } }
             if (home.Open("car") && !a.Parties.Exists(p => p.Cart)) cars.Add("car_van", At(c + r * 9.5f + f * 7.6f, 0.02f), To(r), new("1d2a3a"), 0.95f, true, false);
         }
-        roofs.End();
+        roofs.End(); Weather.Unroofed = roofLift;
 
         if (Night <= 0.1f) return;
         foreach (var t in a.Ground.Things)

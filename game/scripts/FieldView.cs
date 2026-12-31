@@ -37,7 +37,7 @@ public partial class FieldView : Node3D
         paving = new Paving { Inner = 6, Outer = 3 }; AddChild(paving);
         day = new Daylight(); AddChild(day); TownSize = 1; lamps = LightPoints.Make(this); lamps.Mirror(this, paving); lights = AirfieldLights.Make(this, paving); pools = LightPools.Make(this); Weather.Ground(paving); Weather.Lamps.Add(lights.Hanging); day.Mirror.Show(paving.Ground);
          cars = ThingBatch.Make(this); roofs = ThingBatch.Make(this); things = ThingBatch.Make(this); sites = ThingBatch.Make(this); country = new Scatter(300); AddChild(country); grass = new Scatter(90, 330, false); AddChild(grass); wires = new Scatter(90, 170, false); AddChild(wires);
-        people = new PeopleView(400) { HardHat = i => builders.Contains(i), Look = i => looks.TryGetValue(i, out var l) ? (l.shirt, sits.Contains(i), l.bag) : (Colors.White, false, false) }; AddChild(people);
+        people = new PeopleView(400) { HardHat = i => builders.Contains(i), Look = i => looks.TryGetValue(i, out var l) ? (l.shirt, sits.Contains(i), l.bag) : (Colors.White, false, false) }; AddChild(people); people.Under(day.Weather);
         sign = new Label3D { PixelSize = 0.016f, FontSize = 90, OutlineSize = 0, Modulate = new("fff3d0"), Shaded = false, DoubleSided = false }; AddChild(sign);
         roadside = new Label3D { PixelSize = 0.006f, FontSize = 90, OutlineSize = 0, Modulate = new("fff3d0"), Shaded = true, DoubleSided = false }; AddChild(roadside);
         sign.AddChild(new MeshInstance3D { Mesh = new BoxMesh(), MaterialOverride = new StandardMaterial3D { AlbedoColor = new("35586a") } });
@@ -313,7 +313,7 @@ public partial class FieldView : Node3D
 
     public void Draw(Aerodrome a, float alpha, float dt, Vector3 camera, int selected)
     {
-        field = a; if (shown != a.GroundVersion) { shown = a.GroundVersion; Rebuild(a); }
+        field = a; if (shown != a.GroundVersion) { shown = a.GroundVersion; Rebuild(a); Shelter(a); }
         DrawSites(a);
         TownSize = a.Stage; day.SetTime(a.Minute); Sky(a); Weather.Still = dt <= 0; bool step = tick != a.Ticks; tick = a.Ticks;
         lamps.Begin(); cars.Begin(); pools.Begin();

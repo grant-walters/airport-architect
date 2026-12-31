@@ -9,8 +9,7 @@ uniform bool detailed = false;           // which of the two figures this is
 uniform vec3 eye = vec3(0.0);
 uniform float detail_distance = 70.0;
 global uniform float rain;
-uniform sampler2D shelter : filter_nearest, repeat_disable, hint_default_black;      // where there is a roof, from Weather.cs
-uniform vec2 shelter_size = vec2(1.0);
+#include "res://shaders/shelter.gdshaderinc"
 varying vec3 tint;
 
 vec3 skin(float r) { return mix(vec3(0.24, 0.13, 0.08), vec3(0.86, 0.62, 0.48), smoothstep(0.0, 1.0, r)); }
@@ -34,7 +33,7 @@ void vertex() {
 	} else if (part == 5) {   // suitcase, folded away when not needed
 		if (!bag) VERTEX = vec3(0.0, 0.9, 0.0);
 	} else if (part == 6) {   // umbrella: most people have one up while it rains on them
-		vec2 at = MODEL_MATRIX[3].xz / shelter_size; bool dry = at.x > 0.0 && at.y > 0.0 && at.x < 1.0 && at.y < 1.0 && textureLod(shelter, at, 0.0).r > 0.5;
+		bool dry = roofed(MODEL_MATRIX[3].xz);
 		float open = smoothstep(0.12, 0.3, rain - fract(r * 41.3) * 0.12);
 		if (dry || hat || fract(r * 23.1) > 0.8 || open <= 0.0) VERTEX = vec3(0.0, 0.9, 0.0);
 		else VERTEX.xz = mix(vec2(0.2, -0.12), VERTEX.xz, open);

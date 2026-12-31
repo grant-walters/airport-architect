@@ -12,8 +12,8 @@ uniform float ahead = 26.0;      // how far in front of the camera the middle of
 uniform float tall = 1.15;       // length of a streak
 uniform float wide = 0.009;
 uniform float solid = 0.7;
-uniform sampler2D shelter : filter_nearest, repeat_disable, hint_default_black;      // where a building stands that is shown without its roof
-uniform vec2 shelter_size = vec2(1.0);
+#include "res://shaders/shelter.gdshaderinc"
+uniform sampler2D depth : hint_depth_texture, filter_nearest, repeat_disable;
 // Lamps near the camera, which light the drops that fall under them. w is how far down the light reaches.
 uniform vec4 lamp_at[24];
 uniform vec3 lamp_tone[24];
@@ -29,7 +29,7 @@ void vertex() {
 	vec3 side = normalize(cross(dir, to)); float pixel = dist * 2.0 / (PROJECTION_MATRIX[1][1] * VIEWPORT_SIZE.y), w = max(wide, pixel * 0.75);
 	vec3 v = p + dir * VERTEX.y * tall * (0.7 + r * 0.6) + side * VERTEX.x * 2.0 * w;
 	POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(v, 1.0);
-	vec2 s = p.xz / shelter_size; bool dry = p.y < 4.5 && s.x > 0.0 && s.y > 0.0 && s.x < 1.0 && s.y < 1.0 && textureLod(shelter, s, 0.0).r > 0.5;
+	bool dry = p.y < 4.5 && roofed(p.xz);
 	vec3 half_ = box * 0.5, off = abs(p - middle) / half_; float inside = smoothstep(1.0, 0.75, max(off.x, max(off.y, off.z)));
 	lit = tone; float glow = 0.0;
 	for (int i = 0; i < lamps; i++) { vec3 d = p - lamp_at[i].xyz; float down = -d.y / lamp_at[i].w; if (down < 0.0 || down > 1.0) continue;
@@ -37,4 +37,7 @@ void vertex() {
 	strength = (dry || p.y < 0.0 || r > rain * 1.05) ? 0.0 : clamp(wide / w, 0.12, 1.0) * smoothstep(1.5, 9.0, dist) * inside * solid * mix(1.0, 0.75, night) * (1.0 + min(glow, 1.0) * night * 1.6);
 	if (strength <= 0.0) POSITION = vec4(2.0, 2.0, 2.0, 1.0);
 }
-void fragment() { ALBEDO = lit; ALPHA = min(strength, 0.95) * (1.0 - abs(UV.x * 2.0 - 1.0)) * smoothstep(0.0, 0.5, UV.y) * smoothstep(1.0, 0.85, UV.y); }
+void fragment() {
+	vec4 v = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, texture(depth, SCREEN_UV).r, 1.0);      // what lies behind the drop
+	ALBEDO = lit; ALPHA = open_air(v.xyz / v.w, INV_VIEW_MATRIX) * min(strength, 0.95) * (1.0 - abs(UV.x * 2.0 - 1.0)) * smoothstep(0.0, 0.5, UV.y) * smoothstep(1.0, 0.85, UV.y);
+}

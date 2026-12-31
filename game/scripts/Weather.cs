@@ -43,21 +43,36 @@ public partial class Weather : Node3D
     /// <summary>Lamps on poles that light the rain.</summary>
     public readonly List<IReadOnlyList<(Vector3 at, float reach, Color light)>> Lamps = [];
 
-    /// <summary>Which tiles have a roof over them, though it isn't shown. Rain leaves them alone.</summary>
+    /// <summary>Which tiles have a roof over them, though it isn't shown. Rain and fog leave them alone. All other tiles count as hard ground.</summary>
     public void Shelter(bool[] roofed, int w, int h)
     {
-        var bytes = new byte[w * h]; for (int i = 0; i < bytes.Length; i++) bytes[i] = roofed[i] ? (byte)255 : (byte)0; var map = ImageTexture.CreateFromImage(Image.CreateFromData(w, h, false, Image.Format.R8, bytes));
-        roofs = map; foreach (var m in followers) { m.SetShaderParameter("shelter", map); m.SetShaderParameter("shelter_size", new Vector2(w, h)); }
-        roofSize = new(w, h); foreach (var s in sheets) s.SetShaderParameter("roof", new Vector4(0, 0, w, h));
+        Shelter(Array.ConvertAll(roofed, r => r ? (byte)255 : (byte)64), w, h, Vector2.Zero, 1);
+        foreach (var s in sheets) s.SetShaderParameter("roof", new Vector4(0, 0, w, h));
     }
+    /// <summary>The same for buildings that stand alone: their outlines in metres, seen from above.</summary>
+    public void Shelter(List<Rect2> roofed)
+    {
+        const float dot = 0.25f; if (roofed.Count == 0) { Shelter(new byte[1], 1, 1, Vector2.Zero, 1); return; }
+        var all = roofed[0]; foreach (var r in roofed) all = all.Merge(r); all = all.Grow(1); int w = Mathf.CeilToInt(all.Size.X / dot), h = Mathf.CeilToInt(all.Size.Y / dot); var map = new byte[w * h];
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) { var p = all.Position + new Vector2(x + 0.5f, y + 0.5f) * dot; foreach (var r in roofed) if (r.HasPoint(p)) map[y * w + x] = 255; }
+        Shelter(map, w, h, all.Position, dot);
+    }
+    void Shelter(byte[] map, int w, int h, Vector2 from, float dot)
+    {
+        roofs = ImageTexture.CreateFromImage(Image.CreateFromData(w, h, false, Image.Format.R8, map)); roofFrom = from; roofSize = new Vector2(w, h) * dot; foreach (var m in followers) Tell(m);
+    }
+    void Tell(ShaderMaterial m) { m.SetShaderParameter("shelter", roofs!); m.SetShaderParameter("shelter_from", roofFrom); m.SetShaderParameter("shelter_size", roofSize); m.SetShaderParameter("unroofed", unroofed); }
+    /// <summary>How far the roofs are hidden, from 0 to 1. While they are, rain and fog in front of the rooms are hidden too.</summary>
+    public float Unroofed { set { if (unroofed == value) return; unroofed = value; foreach (var m in followers) m.SetShaderParameter("unroofed", value); } }
+    float unroofed = 1;
     /// <summary>Thunderstorms. Nothing flashes until Lightning.Amount is set.</summary>
     public readonly Lightning Lightning = new();
     /// <summary>Raised when a flash is drawn: where it was, x and z in metres and often kilometres away, and how strong from 0 to 1. Thunder follows it.</summary>
     public static event Action<Vector2, float>? Flashed;
     public static void Tell(Vector2 at, float strength) => Flashed?.Invoke(at, strength);
-    readonly List<ShaderMaterial> followers = []; ImageTexture? roofs; Vector2 roofSize;
-    /// <summary>Tells a shader with "shelter" and "shelter_size" where the roofs are, now and later.</summary>
-    public void Follow(ShaderMaterial m) { followers.Add(m); if (roofs is not null) { m.SetShaderParameter("shelter", roofs); m.SetShaderParameter("shelter_size", roofSize); } }
+    readonly List<ShaderMaterial> followers = []; ImageTexture? roofs; Vector2 roofFrom, roofSize;
+    /// <summary>Tells a shader that includes shelter.gdshaderinc where the roofs are, now and later.</summary>
+    public void Follow(ShaderMaterial m) { followers.Add(m); if (roofs is not null) Tell(m); }
 
     BoxBatch spray = null!; readonly List<(Vector3 at, float size, float thick)> thrown = []; float turn;
     /// <summary>The game is paused, so nothing throws up water.</summary>
@@ -82,7 +97,7 @@ public partial class Weather : Node3D
         falling = Many(Near, drops, 4); distant = Many(Far, veil, 5); splashes = Many(Splashes, crowns, 6); leaves = Many(700, litter, 7);
         for (int i = 0; i < 3; i++)
         {
-            var m = Look("mist", 2); m.SetShaderParameter("layer", (float)i); sheets.Add(m);
+            var m = Look("mist", 2); m.SetShaderParameter("layer", (float)i); sheets.Add(m); followers.Add(m);
             var b = new MeshInstance3D { Mesh = new PlaneMesh { Size = new(3600, 3000) }, Position = new(100, 2.2f + i * 4.5f, 0), MaterialOverride = m, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Visible = false, Layers = Graphics.Unmirrored }; AddChild(b); banks.Add(b);
         }
         if (Main.Args.TryGetValue("weather", out var w)) Jump(Conditions.Read(w)); Share(); Graphics.Changed += Share; Send();
