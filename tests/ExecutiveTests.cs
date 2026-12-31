@@ -12,12 +12,12 @@ public class ExecutiveTests
     static Aerodrome Ready(int seed, params string[] rooms)
     {
         var a = New(seed); foreach (int c in Row(72, 94, 15)) a.Ground[c] = Cover.Taxiway; foreach (int c in Row(53, 80, 25)) a.Ground[c] = Cover.Road; for (int y = 12; y <= 14; y++) a.Ground[Grounds.At(94, y)] = Cover.Taxiway;
-        var s = a.Ground.Strips[0]; s.Length = FieldPlane.Get("walterstream-w560").NeedsSections(true); s.Paved = [.. Enumerable.Repeat((byte)1, s.Length)];
+        var s = a.Ground.Strips[0]; s.Length = FieldPlane.Get("waltstream-w560").NeedsSections(true); s.Paved = [.. Enumerable.Repeat((byte)1, s.Length)];
         Put(a, ThingKind.JetStand, 73, 16); Put(a, ThingKind.JetStand, 76, 16); Put(a, ThingKind.JetStand, 79, 16); Put(a, ThingKind.JetHangar, 85, 16); Put(a, ThingKind.LargeStand, 91, 16);
         Put(a, ThingKind.Terminal, 75, 23).Rooms.AddRange(rooms); a.BuyFuelTruck(Put(a, ThingKind.FuelDepot, 70, 23, 2)); return a;
     }
     static readonly string[] all = [.. ComfortPlan.Now.Rooms.Select(r => r.Id)];
-    static FieldPlane Jack => FieldPlane.Get("bybelcraft-jack-air"); static FieldPlane Violation => FieldPlane.Get("guzzy-violation"); static FieldPlane Big => FieldPlane.Get("walterstream-w560");
+    static FieldPlane Jack => FieldPlane.Get("bybelcraft-jack-air"); static FieldPlane Violation => FieldPlane.Get("guzzy-violation"); static FieldPlane Big => FieldPlane.Get("waltstream-w560");
 
     [Fact]
     public void Starts_like_a_finished_first_stage()
@@ -138,7 +138,7 @@ public class ExecutiveTests
     {
         var spend = ComfortPlan.Now.Spend; Assert.Equal(ComfortPlan.Top + 1, spend.Count); Assert.Equal(spend.Order(), spend);
         float Earned(int steps) { var a = Aerodrome.NewExecutive("Test", "TST"); a.Money = 200_000; var p = new ExecutivePlayer(a) { Steps = steps }; while (a.Day < 5) { a.Step(); p.Think(); } Assert.True(a.JetFlights > 4); return a.Books.Sum(b => b.Sums[(int)MoneyKind.VisitorParking]); }
-        Assert.True(Earned(10) > Earned(3));
+        Assert.True(Earned(10) > Earned(7));
     }
 
     /// <summary>A visitor who hasn't landed makes way for a jet, while someone else has the same tie-down right after.</summary>
@@ -166,5 +166,69 @@ public class ExecutiveTests
         }
         double tomorrow = Math.Floor(a.Now / 1440 + 1) * 1440; t!.Limit = 1e9; t.Refused = 2e9; var (yes, words) = a.Propose(t, t.Moves[0].At, tomorrow + 600); Assert.True(yes, words);
         while (a.Now < tomorrow + 120) a.Step(); Assert.DoesNotContain(a.Parties, x => x.Trip == t.Id); while (!t.Moves[1].Done) { a.Step(); Assert.True(a.Now < tomorrow + 700); }
+    }
+
+    [Fact]
+    public void A_shed_only_brings_a_Jack_Air_now_and_then()
+    {
+        (int jack, int others) Asked(bool terminal)
+        {
+            int jack = 0, others = 0;
+            for (int seed = 1; seed <= 3; seed++)
+            {
+                var a = Ready(seed, all); if (!terminal) a.Ground.Things.Remove(a.Terminal!); a.Trips.Clear(); a.JetCalls.Clear(); var p = new ExecutivePlayer(a) { OnlyDesk = true }; var seen = new HashSet<int>();
+                while (a.Day <= 7) { a.Step(); foreach (var x in a.Asking) if (x.Jet && x.Visitor && seen.Add(x.Id)) { if (x.Plane == Jack.Id) jack++; else others++; } p.Think(); }
+            }
+            return (jack, others);
+        }
+        var shed = Asked(false); var house = Asked(true);
+        Assert.Equal(0, shed.others); Assert.InRange(shed.jack, 1, 14); Assert.True(house.jack > shed.jack * 4, $"{house.jack} with a terminal, {shed.jack} without"); Assert.True(house.others > 0);
+        var b = Ready(1, all); b.Ground.Things.Remove(b.Terminal!); Assert.Contains(b.Wish(Violation).Lacks, l => l.Contains("private terminal")); Assert.False(b.Wish(Jack, toStay: true).Comes);
+    }
+
+    static (Aerodrome a, Trip jet) OneStand(double land, double leave)
+    {
+        var a = Ready(1, all); a.Trips.Clear(); a.JetCalls.Clear(); a.Coming.Clear(); var stands = a.Ground.Things.Where(t => t.Kind is ThingKind.JetStand or ThingKind.LargeStand).ToList(); foreach (var t in stands.Skip(1)) a.Ground.Things.Remove(t);
+        a.Clerk = a.AutoLocals = a.AutoVisitors = false; return (a, Jet(a, land, leave));
+    }
+    static Trip Jet(Aerodrome a, double land, double leave)
+    {
+        var t = new Trip { Id = a.NextId++, State = TripState.Asking, Plane = "guzzy-violation", Name = "Visitor " + a.NextId, People = 2, Flex = 30, Asked = a.Now, Deadline = a.Now + 60, CallAt = leave - 30 }; t.Moves.Add(new Slot { Landing = true, At = land }); t.Moves.Add(new Slot { At = leave, Guess = true });
+        a.Trips.Add(t); typeof(Aerodrome).GetMethod("Measure", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(a, [t]); return t;
+    }
+    static double Leaving(Aerodrome a, Trip t, double until) { while (a.Now < until && !t.Moves[1].Done && t.State != TripState.Over) { a.Step(); foreach (var x in a.Asking.ToList()) a.Decline(x); foreach (var x in a.Impatient.ToList()) a.LetWait(x); } return a.Now; }
+
+    [Fact]
+    public void A_stand_can_be_booked_again_the_same_day_at_a_risk()
+    {
+        var (a, first) = OneStand(540, 660); Assert.Null(a.Approve(first));
+        // Not before the first one plans to leave
+        var v = Jet(a, 650, 860); Assert.Contains("before about 11:00", a.CantApprove(v)); Assert.NotNull(a.CantPropose(v, 650, 860));
+        // Then at a risk, which gets smaller, until there is none
+        Assert.Null(a.CantPropose(v, 660, 860)); Assert.StartsWith("Risky", a.Tight(v, 660, 860)); Assert.Contains(first.Name, a.Tight(v, 660, 860)); Assert.Null(a.Tight(v, 795, 960));
+        double Odds(double at) => a.StillThere(first, at); Assert.True(Odds(660) > 0.4); Assert.True(Odds(720) < Odds(660)); Assert.True(Odds(760) < Odds(720)); Assert.Equal(0, Odds(780));
+        // The one before gets the same warning about the one after
+        var early = Jet(a, 440, 535); Assert.Null(a.CantApprove(early)); Assert.StartsWith("Risky", a.Tight(early)); Assert.Contains(first.Name, a.Tight(early));
+        // The front desk never takes a risk by itself, and other times that are offered are safe
+        Assert.NotEmpty(a.Clashes(early)); if (a.NearestFree(v) is { } o) Assert.Null(a.Tight(v, o.First, o.Second));
+    }
+
+    /// <summary>One guest group stays much longer than it said, and the next jet is already booked on the stand.</summary>
+    [Theory, InlineData(20), InlineData(-30), InlineData(65)]
+    public void After_a_risky_booking_both_jets_get_through(int late)
+    {
+        var (a, first) = OneStand(480, 600); Assert.Null(a.Approve(first)); first.CallAt = 570 + late; var v = Jet(a, 620, 800); Assert.Null(a.Approve(v)); Assert.Equal(first.Spot, v.Spot);
+        Leaving(a, first, 1000); Assert.True(first.Moves[1].Done, "the first never left"); Leaving(a, v, 1300);
+        if (late < 60) { Assert.True(v.Moves[0].Done, $"the second never landed: {v.Off}"); Assert.True(v.Moves[1].Done); }
+        if (late > 0) Assert.True(!v.Moves[0].Done || v.Moves[0].To > 625, "it can't have landed before the stand was free");
+        double gone = a.Now + 20; while (a.Now < gone) a.Step();
+        Assert.DoesNotContain(a.Crafts, c => c.Trip == first.Id || c.Trip == v.Id && v.Moves[1].Done);
+    }
+
+    [Fact]
+    public void Saves_from_before_the_largest_jet_was_renamed_still_load()
+    {
+        var a = Ready(1, all); a.HappyJets["waltstream-w560"] = 2; a.CouldCome.Add("waltstream-w560"); string old = a.Save().Replace("waltstream", "walterstream"); Assert.Contains("walterstream-w560", old);
+        Assert.Equal(a.Save(), Aerodrome.Load(old).Save());
     }
 }

@@ -118,7 +118,7 @@ public class SkyTests
     [Fact]
     public void Jets_take_more_wind_than_small_planes_but_not_any_amount()
     {
-        Assert.All(FieldPlane.All, p => Assert.InRange(p.Wind, 10, 40)); var big = FieldPlane.Get("walterstream-w560"); Assert.Equal(big, FieldPlane.All.MaxBy(p => p.Wind));
+        Assert.All(FieldPlane.All, p => Assert.InRange(p.Wind, 10, 40)); var big = FieldPlane.Get("waltstream-w560"); Assert.Equal(big, FieldPlane.All.MaxBy(p => p.Wind));
         var (a, s) = On(SkyKind.Wind, s => s.Knots > FieldPlane.Get("guzzy-violation").Wind); Assert.NotNull(a.Stops(FieldPlane.Get("guzzy-violation"), true, s.From)); Assert.Null(a.Stops(big, true, s.From)); Assert.DoesNotContain("Violation", a.Explain(s)); a.Stage = 2; Assert.Contains("Violation", a.Explain(s));
     }
 
