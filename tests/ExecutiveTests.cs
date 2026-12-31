@@ -122,4 +122,13 @@ public class ExecutiveTests
         var a = New(3); var p = new ExecutivePlayer(a); bool done = false; while (!done && a.Now < 1440 * 21) { a.Step(); p.Think(); if (a.Ticks % 600 == 0) done = a.NextStage().All(r => r.Done); }
         Assert.True(done, string.Join(", ", a.NextStage().Where(r => !r.Done).Select(r => $"{r.Text}: {r.Detail}"))); Assert.True(a.Day >= 8, $"done on day {a.Day}, which is too quick");
     }
+
+    [Fact]
+    public void A_room_closed_during_the_day_is_paid_for_that_day()
+    {
+        var a = Aerodrome.NewExecutive("Test", "TST"); float before = a.WagesPerDay;
+        var t = new Thing { Id = a.NextId++, Kind = ThingKind.Terminal, X = 75, Y = 23 }; a.Ground.Things.Add(t); t.Rooms.Add("kitchen"); float open = a.WagesPerDay; Assert.True(open > before);
+        var kitchen = ComfortPlan.Room("kitchen"); a.SetOpen(kitchen, false); Assert.Equal(open, a.WagesPerDay);
+        int day = a.Day; while (a.Day == day) a.Step(); Assert.Equal(open - kitchen.Wage, a.WagesPerDay, 2);
+    }
 }

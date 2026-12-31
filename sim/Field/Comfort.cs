@@ -19,6 +19,8 @@ public sealed partial class Thing
 {
     /// <summary>The terminal only: rooms that are built, and the ones closed to save their wages.</summary>
     public List<string> Rooms = [], Shut = [];
+    /// <summary>Rooms closed today after being open. Their staff are still paid for the day.</summary>
+    public List<string> Worked = [];
     public bool Open(string room) => Rooms.Contains(room) && !Shut.Contains(room);
 }
 
@@ -62,7 +64,7 @@ public sealed partial class Aerodrome
         return null;
     }
     public string? OrderRoom(TerminalRoom r) => CantAddRoom(r) ?? Order(new Work { Kind = JobKind.Room, Room = r.Id, Cost = r.Cost, Hours = r.Hours, Crew = 6 });
-    public void SetOpen(TerminalRoom r, bool open) { if (Terminal is not { } t || !t.Rooms.Contains(r.Id)) return; t.Shut.Remove(r.Id); if (!open) t.Shut.Add(r.Id); }
+    public void SetOpen(TerminalRoom r, bool open) { if (Terminal is not { } t || !t.Rooms.Contains(r.Id)) return; if (!open && t.Open(r.Id) && !t.Worked.Contains(r.Id)) t.Worked.Add(r.Id); t.Shut.Remove(r.Id); if (!open) t.Shut.Add(r.Id); }
 
     void StepComfort()
     {
@@ -72,6 +74,6 @@ public sealed partial class Aerodrome
         CrowdedUntil = Now + ExecutiveTuning.CrowdedFor;
     }
 
-    float TerminalWages => Terminal is not { } t ? 0 : ComfortPlan.Now.Wage + ComfortPlan.Now.Rooms.Where(r => t.Open(r.Id)).Sum(r => r.Wage);
+    float TerminalWages => Terminal is not { } t ? 0 : ComfortPlan.Now.Wage + ComfortPlan.Now.Rooms.Where(r => t.Open(r.Id) || t.Worked.Contains(r.Id)).Sum(r => r.Wage);
     float TerminalUpkeep => Terminal is not { } t ? 0 : ComfortPlan.Now.Rooms.Where(r => t.Rooms.Contains(r.Id)).Sum(r => r.Upkeep);
 }

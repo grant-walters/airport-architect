@@ -61,7 +61,7 @@ public partial class FieldHud
             var p = new PanelContainer { CustomMinimumSize = new((Wd - 6 * ComfortPlan.Top) / (ComfortPlan.Top + 1), 0) }; bool on = i == level; p.AddThemeStyleboxOverride("panel", Ui.Box(on ? Ui.Accent : i < level ? Ui.Accent with { A = 0.28f } : new(1, 1, 1, 0.055f), 9, 5, 9));
             var t = Ui.Text($"{i}  {Aerodrome.LevelName(i)}", 15, on ? Ui.Ink : i < level ? Ui.White : Ui.Soft); t.HorizontalAlignment = HorizontalAlignment.Center; p.AddChild(t); ladder.AddChild(p);
         }
-        if (A.Crowded) Line($"Guests had to stand, so for now comfort counts one level lower.", Ui.Bad, 14);
+        if (A.Crowded) Line($"The rooms are good for {Aerodrome.LevelName(A.BuiltComfort).ToLowerInvariant()}, but guests had to stand, so until {Moment(A.CrowdedUntil, A.Now)} comfort counts one level lower.", Ui.Bad, 14);
         else if (A.Terminal is not null && level < ComfortPlan.Top) Line($"For {Aerodrome.LevelName(level + 1).ToLowerInvariant()}: {string.Join(", ", A.MissingFor(level + 1).Select(r => r.Name.ToLowerInvariant()))}.", Ui.Soft, 14);
 
         var list = List(MathF.Min(470, root.Size.Y - 330)); list.AddChild(Ui.Text("Who would come", 18, Ui.Head));
@@ -77,11 +77,12 @@ public partial class FieldHud
         {
             var v = Column(660); v.AddThemeConstantOverride("separation", 2); bool has = A.Terminal?.Rooms.Contains(r.Id) == true, on = A.Terminal?.Open(r.Id) == true, coming = A.Jobs.Exists(j => j.Kind == JobKind.Room && j.Room == r.Id); var cant = A.CantAddRoom(r);
             float day = r.Wage + r.Upkeep; SoftButton b;
-            if (has) { b = Ui.Button(on ? "Close it" : "Open it", () => { A.SetOpen(r, !on); Refresh(); }); b.TooltipText = on ? $"Saves {Ui.Money(r.Wage)} a day in wages, but guests will miss it" : $"Costs {Ui.Money(r.Wage)} a day in wages"; b.Visible = r.Wage > 0; }
+            if (has) { b = Ui.Button(on ? "Close it" : "Open it", () => { A.SetOpen(r, !on); Refresh(); }); b.TooltipText = on ? $"Saves {Ui.Money(r.Wage)} a day in wages from tomorrow, but guests will miss it. Today is paid either way" : $"Costs {Ui.Money(r.Wage)} a day in wages"; b.Visible = r.Wage > 0; }
             else { b = Ui.Button(coming ? "Being built" : $"Build, {Ui.Money(r.Cost)}", () => g.Did(A.OrderRoom(r))); b.Disabled = coming || cant is not null || r.Cost > A.Money; b.TooltipText = cant ?? (r.Cost > A.Money ? "You can't afford it yet" : ""); if (!b.Disabled) Ui.Main(b); }
             b.Name = "Room" + r.Id;
             v.AddChild(Row(Wide(r.Name, 16, has && !on ? Ui.Soft : Ui.White, 190), Wide(has ? on ? $"Open, {Ui.Money(day)} a day" : "Closed" : $"Counts for comfort {r.Level}, {Ui.Money(day)} a day", 14, has ? on ? Ui.Good : Ui.Bad : Ui.Soft, 300), new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill }, b));
-            v.AddChild(Wide(r.Help + (r.Seats > 0 ? $" {r.Seats} seats." : "") + (cant is not null && !has && !coming && A.Terminal is not null ? " " + cant : ""), 14, Ui.Soft, 650)); list.AddChild(Card(v));
+            var brings = Aerodrome.Jets.Where(p => p.Expects == r.Level).ToList(); string who = has || brings.Count == 0 ? "" : $" {Aerodrome.LevelName(r.Level)} is what guests of the {string.Join(" and the ", brings.Select(p => $"{AircraftType.Get(p.Id).Model} expect, about {Ui.Money(p.LandingFee + p.FuelProfit)} a visit"))}.";
+            v.AddChild(Wide(r.Help + (r.Seats > 0 ? $" {r.Seats} seats." : "") + who + (cant is not null && !has && !coming && A.Terminal is not null ? " " + cant : ""), 14, Ui.Soft, 650)); list.AddChild(Card(v));
         }
 
         list.AddChild(Ui.Text(A.Reviews.Count == 0 ? "No guest has told you what they thought yet." : "What guests said", 18, Ui.Head));

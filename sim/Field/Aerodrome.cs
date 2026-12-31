@@ -156,7 +156,7 @@ public sealed partial class Aerodrome
             if (p.Mood >= FieldTuning.RenewMood) { p.Until = Day - 1 + FieldTuning.LeaseDays; Tell($"{p.Name} renewed for {FieldTuning.LeaseDays} more days.", 1); }
             else { Tell($"{p.Name} was unhappy and didn't renew.", -1); Leave(p); }
         }
-        Earn(MoneyKind.Wages, -WagesPerDay); Earn(MoneyKind.Upkeep, -UpkeepPerDay);
+        Earn(MoneyKind.Wages, -WagesPerDay); Terminal?.Worked.Clear(); Earn(MoneyKind.Upkeep, -UpkeepPerDay);
         // Good news travels slowly. Without flights, people forget either way.
         Goodwill += (50 - Goodwill) * 0.03f;
         Today.Goodwill = Goodwill;
