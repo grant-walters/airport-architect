@@ -44,9 +44,10 @@ static class Bench
         }
     }
 
-    public static void Fingerprint()
+    public static void Fingerprint(bool fieldOnly)
     {
         var jobs = new List<(string name, Func<string> run)>();
+        if (!fieldOnly) {
         foreach (var (name, make) in new (string, Func<Layout>)[] { ("starter", Presets.Starter), ("thoughtful", Presets.Thoughtful), ("openbox", Presets.OpenBox) })
         {
             foreach (int seed in new[] { 1, 2, 3 }) jobs.Add(($"{name} {seed}", () => Day(make(), Planner.StandardDay(), seed, 6000)));
@@ -56,8 +57,10 @@ static class Bench
         jobs.Add(("campaign, 9 days", Campaign));
         jobs.Add(("crowded hall", () => { var h = new Hall(3000); var p = new Print(); for (int i = 0; i < 500; i++) { h.Step(); p.Crowd(h.Crowd); } return p.Text; }));
         jobs.Add(("crowded lines", () => { var h = new Lines(6000); var p = new Print(); for (int i = 0; i < 500; i++) { h.Step(); p.Crowd(h.Crowd); } return p.Text; }));
+        }
+        jobs.AddRange(FieldBench.Prints());
         var results = new string[jobs.Count];
-        Parallel.For(0, jobs.Count, i => results[i] = jobs[i].run());
+        Parallel.For(0, jobs.Count, i => { var t = Stopwatch.GetTimestamp(); results[i] = jobs[i].run(); if (Stopwatch.GetElapsedTime(t).TotalSeconds > 20) Console.Error.WriteLine($"{jobs[i].name} took {Stopwatch.GetElapsedTime(t).TotalSeconds:F0} s"); });
         for (int i = 0; i < jobs.Count; i++) Console.WriteLine($"{jobs[i].name,-24} {results[i]}");
     }
 
@@ -214,7 +217,7 @@ static class Bench
         }
     }
 
-    static void Show(string name, double[] ms)
+    public static void Show(string name, double[] ms)
     {
         double avg = ms.Average(); Array.Sort(ms);
         Console.WriteLine($"{name,-40} middle {ms[ms.Length / 2],6:F3} ms, average {avg,6:F3} ms, slowest 1% {ms[(int)(ms.Length * 0.99)],6:F3} ms");

@@ -1,11 +1,13 @@
 // Runs whole days without graphics. Usage: dotnet run --project tools/SimRunner -c Release [starter|thoughtful|openbox] [seed] [-v]
-// Or check speed work: fingerprint (must not change), bench (should go down).
+// Or check speed work: fingerprint (must not change, or fingerprint field), bench (should go down), or bench field or bench vehicles for one part.
 // Or the first stage with an automatic player: field [seed] [days] [-v] [-news]
+// Or a save of an airfield with far more planes than a player can have today, to load in the game: busyfield 200 big.json
 // Or a whole campaign with the automatic player: campaign [seed] [days] [-v]
 using AirportSim;
 
-if (args.FirstOrDefault() == "fingerprint") { Bench.Fingerprint(); return; }
-if (args.FirstOrDefault() == "bench") { Bench.Run(); return; }
+if (args.FirstOrDefault() == "fingerprint") { Bench.Fingerprint(args.Contains("field")); return; }
+if (args.FirstOrDefault() == "bench") { if (args.Length == 1) Bench.Run(); if (!args.Contains("vehicles")) FieldBench.Run(); if (!args.Contains("field")) Town.Run(); return; }
+if (args is ["busyfield", var count, var file]) { var big = FieldBench.Big(int.Parse(count)); while (big.Now < 1440 + 9 * 60) big.Step(); File.WriteAllText(file, big.Save()); return; }
 if (args.FirstOrDefault() == "field") { FieldRun.Go(args); return; }
 if (args.FirstOrDefault() == "tight") { TightRun.Go(args); return; }
 if (args.FirstOrDefault() == "campaign") { Campaign(args.Contains("-v"), [.. args.Skip(1).Where(a => a != "-v").Select(int.Parse)]); return; }

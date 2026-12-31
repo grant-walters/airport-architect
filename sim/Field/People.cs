@@ -24,34 +24,37 @@ public sealed partial class Aerodrome
     /// <summary>Cheapest way over tiles, both ends included, or null. A cost of infinity can't be crossed.</summary>
     static List<int>? Walkway(IEnumerable<int> from, Func<int, bool> goal, Func<int, float> cost, bool corners)
     {
-        var best = new Dictionary<int, float>(); var back = new Dictionary<int, int>(); var todo = new PriorityQueue<int, (float, int)>(); var done = new HashSet<int>();
-        foreach (int s in from) { best[s] = 0; back[s] = -1; todo.Enqueue(s, (0, s)); }
-        while (todo.TryDequeue(out int n, out _))
+        var look = Search.Begin(Grounds.Cells); var price = look.Price;
+        foreach (int s in from) look.Reach(s, 0, -1);
+        while (look.Next(out int n))
         {
-            if (!done.Add(n)) continue;
-            if (goal(n)) { var list = new List<int>(); for (int k = n; k >= 0; k = back[k]) list.Add(k); list.Reverse(); return list; }
+            if (goal(n)) return look.WayTo(n);
             int x = n % Grounds.W, y = n / Grounds.W;
             for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++)
             {
                 if (dx == 0 && dy == 0 || dx != 0 && dy != 0 && !corners || !Grounds.In(x + dx, y + dy)) continue;
-                int to = Grounds.At(x + dx, y + dy); float c = goal(to) ? 1 : cost(to); if (float.IsInfinity(c)) continue;
-                if (dx != 0 && dy != 0) { if (float.IsInfinity(cost(Grounds.At(x + dx, y))) || float.IsInfinity(cost(Grounds.At(x, y + dy)))) continue; c *= 1.42f; }
-                c += best[n]; if (best.TryGetValue(to, out float had) && had <= c) continue;
-                best[to] = c; back[to] = n; todo.Enqueue(to, (c, to));
+                int to = Grounds.At(x + dx, y + dy); float c = goal(to) ? 1 : Price(to); if (float.IsInfinity(c)) continue;
+                if (dx != 0 && dy != 0) { if (float.IsInfinity(Price(Grounds.At(x + dx, y))) || float.IsInfinity(Price(Grounds.At(x, y + dy)))) continue; c *= 1.42f; }
+                look.Reach(to, c + look.Cost(n), n);
             }
         }
         return null;
+        float Price(int c) { float p = price[c]; return float.IsNaN(p) ? price[c] = cost(c) : p; }      // each tile is asked about up to eight times
     }
+
+    /// <summary>What stands on each tile, for searches that ask about thousands of them. Only right until something is built or moved.</summary>
+    readonly Thing?[] standing = new Thing?[Grounds.Cells];
+    void MapThings() { Array.Clear(standing); for (int i = Ground.Things.Count - 1; i >= 0; i--) { var t = Ground.Things[i]; for (int y = Math.Max(0, t.Y); y < Math.Min(Grounds.H, t.Y + t.H); y++) for (int x = Math.Max(0, t.X); x < Math.Min(Grounds.W, t.X + t.W); x++) standing[Grounds.At(x, y)] = t; } }
 
     static int CellAt(Vector2 p) { var (x, y) = Grounds.CellOf(p); return Grounds.At(Math.Clamp(x, 0, Grounds.W - 1), Math.Clamp(y, 0, Grounds.H - 1)); }
 
     Vector2[] WalkPath(Vector2 from, Vector2 to)
     {
-        int goal = CellAt(to), start = CellAt(from);
+        int goal = CellAt(to), start = CellAt(from); MapThings();
         float Cost(int c)
         {
             int x = c % Grounds.W, y = c / Grounds.W;
-            if (Ground.ThingAt(x, y) is { Kind: not (ThingKind.CarPark or ThingKind.Bench or ThingKind.TieDown) }) return float.PositiveInfinity;
+            if (standing[c] is { Kind: not (ThingKind.CarPark or ThingKind.Bench or ThingKind.TieDown) }) return float.PositiveInfinity;
             return Ground.StripAt(x, y) is not null ? 30 : Ground.Taxiable(c) ? 1.6f : 1;
         }
         var way = Walkway([start], c => c == goal, Cost, true); if (way is null) return [from, to];

@@ -444,7 +444,7 @@ public partial class SiteTags : Control
     static readonly StyleBoxFlat back = Ui.Box(Ui.Ink with { A = 0.92f }, 0, 0, 7);
     readonly FieldScreen g; public SiteTags() : this(null!) { }
     public SiteTags(FieldScreen g) { this.g = g; MouseFilter = MouseFilterEnum.Ignore; }
-    public override void _Process(double delta) => QueueRedraw();
+    bool any; public override void _Process(double delta) { bool now = g.A.Jobs.Count + g.Tags.Count > 0; if (now || any) QueueRedraw(); any = now; }
     public override void _Draw()
     {
         var font = Ui.Font; var cam = g.Camera.Cam;
