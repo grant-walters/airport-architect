@@ -197,28 +197,37 @@ public sealed partial class Aerodrome
 
     /// <summary>
     /// Whether this booking needs its parking spot between two times. Planes aren't always on time, so a spot is normally kept free for a while before
-    /// and after. "Tight" leaves that out and looks only at the times agreed: if the plane before is late, the next one has to wait in the air.
+    /// and after, and for as long as a jet's guests might stay. "Tight" leaves that out and looks only at the times given: if the plane before is late, the next one
+    /// has to wait in the air.
     /// </summary>
-    static bool Needs(Trip o, double from, double to, bool tight) => o.State == TripState.Booked && (tight ? o.Moves[0].At < to && from < GoneBy(o) : o.Moves[0].At - FieldTuning.HeldBefore < to && from < GoneBy(o) + FieldTuning.HeldAfter);
-    IEnumerable<Thing> FreeSpots(Trip t, double from, double to, bool tight, int not = 0) => Ground.Things.Where(s => Suits(s, t.Type) && s.Pilot == 0 && s.Id != not && !Going(s) && Ground.Lacks(s) is null
+    static bool Needs(Trip o, double from, double to, bool tight) => o.State == TripState.Booked && (tight ? o.Moves[0].At < to && from < About(o) : o.Moves[0].At - FieldTuning.HeldBefore < to && from < GoneBy(o) + FieldTuning.HeldAfter);
+    IEnumerable<Thing> FreeSpots(Trip t, double from, double to, bool tight, int not = 0)
+    {
+        if (tight) to = Math.Max(from + 1, to - Unsure(t));
+        return Ground.Things.Where(s => Suits(s, t.Type) && s.Pilot == 0 && s.Id != not && !Going(s) && Ground.Lacks(s) is null
         && !Trips.Exists(o => o != t && o.Spot == s.Id && Needs(o, from, to, tight)) && !(from < Now + 60 && Stranded(s)));
+    }
+    /// <summary>Of the places that are free if everyone is on time, the smallest that fits, and then the one that has been free for longest.</summary>
+    Thing? RiskySpot(Trip t, double from, double to) => FreeSpots(t, from, to, true).MinBy(s => (s.Kind, Trips.Where(o => o != t && o.Spot == s.Id && o.State == TripState.Booked && o.Moves[0].At < from).Select(GoneBy).DefaultIfEmpty(0).Max()));
     /// <summary>Someone stands there who has no flight booked, so nobody knows when they leave.</summary>
     bool Stranded(Thing s) => Crafts.Exists(c => c.At == s.Id && Trips.Find(o => o.Id == c.Trip) is not { State: TripState.Booked });
     /// <summary>A free tie-down for a visitor between two times, or null.</summary>
     Thing? FreeSpot(Trip t, double from, double to, int not = 0) => FreeSpots(t, from, to, false, not).MinBy(s => s.Kind);
     /// <summary>The same, but if there is no safe one, one that is only free if everyone is on time.</summary>
-    Thing? AnySpot(Trip t, double from, double to) => FreeSpot(t, from, to) ?? FreeSpots(t, from, to, true).MinBy(s => s.Kind);
+    Thing? AnySpot(Trip t, double from, double to) => FreeSpot(t, from, to) ?? RiskySpot(t, from, to);
 
     /// <summary>What can go wrong with parking at these times if somebody is late, or null if there is time to spare. It is allowed: the later plane waits in the air.</summary>
     public string? Tight(Trip t, double first, double second)
     {
         if (!t.Visitor || t.Next is not { } next || next.Started) return null; double to = second + Unsure(t); bool here = t.Moves[0].Done;
-        var spot = here ? Ground.Find(t.Spot) : FreeSpot(t, first, to) is null ? FreeSpots(t, first, to, true).MinBy(s => s.Kind) : null; if (spot is null) return null;
+        var spot = here ? Ground.Find(t.Spot) : FreeSpot(t, first, to) is null ? RiskySpot(t, first, to) : null; if (spot is null) return null;
         string kind = ParkingFor(t.Type);
-        if (!here && Trips.Where(o => o != t && o.Spot == spot.Id && Needs(o, first, to, false) && GoneBy(o) <= first).MaxBy(GoneBy) is { } before)
-            return $"Tight: {before.Name} leaves the {kind} {When(before.Moves[^1].At)}. If they're late, {t.Name} circles until it's free.";
-        if (Trips.Where(o => o != t && o.Spot == spot.Id && !o.Moves[0].Done && o.Moves[0].At >= to && Needs(o, first, to, false) && (!here || FreeSpot(o, o.Moves[0].At, GoneBy(o), spot.Id) is null)).MinBy(o => o.Moves[0].At) is { } after)
-            return $"Tight: {after.Name} lands {When(after.Moves[0].At)} for the same {kind}. If {t.Name} leaves late, they circle until it's free.";
+        if (!here && Trips.Where(o => o != t && o.Spot == spot.Id && Needs(o, first, to, false) && About(o) <= first).MaxBy(GoneBy) is { } before)
+            return StillThere(before, first) is > 0 and var odds ? $"Risky: {before.Name} leaves the {kind} about {When(About(before)).Replace("at ", "")}, but may stay longer. {Odds(odds)} that it's still taken when {t.Name} lands. Then {t.Name} circles until it's free."
+                : $"Tight: {before.Name} leaves the {kind} {When(before.Moves[^1].At)}. If they're late, {t.Name} circles until it's free.";
+        if (Trips.Where(o => o != t && o.Spot == spot.Id && !o.Moves[0].Done && o.Moves[0].At >= second && Needs(o, first, to, false) && (!here || FreeSpot(o, o.Moves[0].At, GoneBy(o), spot.Id) is null)).MinBy(o => o.Moves[0].At) is { } after)
+            return StillThere(t, second, after.Moves[0].At) is > 0 and var odds2 ? $"Risky: {after.Name} lands {When(after.Moves[0].At)} for the same {kind}, and {t.Name} may stay longer than planned. {Odds(odds2)} that it's still taken then. {after.Name} would circle until it's free."
+                : $"Tight: {after.Name} lands {When(after.Moves[0].At)} for the same {kind}. If {t.Name} leaves late, they circle until it's free.";
         return null;
     }
     public string? Tight(Trip t) => Tight(t, t.Moves[0].At, t.Moves[^1].At);
@@ -238,12 +247,12 @@ public sealed partial class Aerodrome
         string kind = ParkingFor(t.Type); double start = double.MaxValue, end = 0; Trip? before = null, after = null;
         foreach (var s in Ground.Things.Where(s => Suits(s, t.Type) && s.Pilot == 0 && !Going(s) && Ground.Lacks(s) is null))
         {
-            var taken = Trips.Where(o => o != t && o.Spot == s.Id && Needs(o, from, to, true)).ToList(); if (taken.Count == 0 || from < Now + 60 && Stranded(s)) continue;
-            var last = taken.MaxBy(GoneBy)!; var next = taken.MinBy(o => o.Moves[0].At)!; double free = Math.Ceiling(GoneBy(last) / FieldTuning.SlotStep) * FieldTuning.SlotStep, until = next.Moves[0].At;
+            var taken = Trips.Where(o => o != t && o.Spot == s.Id && Needs(o, from, to - Unsure(t), true)).ToList(); if (taken.Count == 0 || from < Now + 60 && Stranded(s)) continue;
+            var last = taken.MaxBy(About)!; var next = taken.MinBy(o => o.Moves[0].At)!; double free = Math.Ceiling(About(last) / FieldTuning.SlotStep) * FieldTuning.SlotStep, until = next.Moves[0].At;
             if (free + FieldTuning.ShortestStay <= to && free < start) (start, before) = (free, last);
             if (until - FieldTuning.ShortestStay >= from && until > end) (end, after) = (until, next);
         }
-        if (before is { } b) return b.Moves[^1].Guess ? $"No {kind} is sure to be free before {Short(start)}. {b.Name} leaves about {Short(b.Moves[^1].At)}, but may stay longer."
+        if (before is { } b) return b.Moves[^1].Guess ? $"No {kind} is free before about {Short(start)}, when {b.Name} plans to leave. You can take a later time at a risk, and from {Short(Math.Ceiling((GoneBy(b) + FieldTuning.HeldAfter) / FieldTuning.SlotStep) * FieldTuning.SlotStep)} it's safe."
             : $"No {kind} is free before {Short(start)}, when {b.Name} takes off. From {Short(start + FieldTuning.HeldAfter)} there is time to spare if they're late.";
         if (after is not null) return $"No {kind} is free for that long. One is free until {Short(end)}, when {after.Name} lands.";
         return $"No {kind} is free for the whole visit.";
@@ -297,7 +306,7 @@ public sealed partial class Aerodrome
                 for (int e = 0; e <= 60; e += FieldTuning.SlotStep)
                     foreach (int s2 in e == 0 ? new[] { 0 } : [e, -e])
                     {
-                        double back = b + s + s2; if (back < a + s + FieldTuning.ShortestStay || !t.Moves[1].Guess && Clash(t, t.Moves[1], back) is not null || t.Visitor && FreeSpot(t, a + s, back) is null) continue;
+                        double back = b + s + s2; if (back < a + s + FieldTuning.ShortestStay || !t.Moves[1].Guess && Clash(t, t.Moves[1], back) is not null || t.Visitor && FreeSpot(t, a + s, back + Unsure(t)) is null) continue;
                         return new(a + s, back);
                     }
             }

@@ -13,6 +13,7 @@ public static class ExecutiveTuning
     public const float JetsPerDay = 7f;           // at a goodwill of 50, on a weekday, shared between the planes that can come
     public const float WeekendFactor = 0.7f;        // private jets are mostly for work
     public const float CuriousShare = 0.4f;        // how much of the usual traffic tries you when comfort is one level short
+    public const float ShedShare = 0.08f;          // and with only a shed to wait in: a Jack Air every few days, and nothing else
     public const float OwnersPerDay = 0.55f;        // people who would like hangar space, at a goodwill of 50
     public const int MostOwnersWaiting = 3;
 
