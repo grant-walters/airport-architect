@@ -4,7 +4,7 @@ using System.Threading.Tasks;
 
 namespace AirportGame;
 
-public enum Noise { PropIdle, PropRun, Turbine, Pickup, Car, Pump, Grass, Leaves, Cricket, Starter, Stop, Squeak, Thump, Door, Hammer1, Hammer2, Hammer3, Metal, Saw, Shovel1, Shovel2, Tamp, Robin, Whistle, Trill, Lark, Dove, Chirp, Owl }
+public enum Noise { PropIdle, PropRun, Turbine, Pickup, Car, Pump, Grass, Leaves, Cricket, Rain, Drops, Roof, Gale, Starter, Stop, Squeak, Thump, Door, Hammer1, Hammer2, Hammer3, Metal, Saw, Shovel1, Shovel2, Tamp, Robin, Whistle, Trill, Lark, Dove, Chirp, Owl, Crack, Roll1, Roll2, Roll3 }
 
 /// <summary>
 /// Works out every airfield sound from sine waves and random noise, so the game holds no recordings and no sound files.
@@ -41,6 +41,8 @@ public static class SoundMaker
             Noise.Pickup => Loop(Wheels(r, 1350, 6, 0.8f), 3200), Noise.Car => Loop(Wheels(r, 1650, 4, 1.3f), 3000),
             Noise.Pump => Loop(PumpHum(r), 1800),
             Noise.Grass => Air(r, 420, 90, 0.10f), Noise.Leaves => Air(r, 2100, 700, 0.16f), Noise.Cricket => Cricket(r),
+            Noise.Rain => Loop(Shower(r, 0, 0, 0.9f), 7000), Noise.Drops => Loop(Shower(r, 130, 1700, 0.05f), 6500), Noise.Roof => Loop(Shower(r, 260, 820, 0.12f), 5200), Noise.Gale => Gale(r),
+            Noise.Crack => Shot(Crack(r)), Noise.Roll1 => Shot(Roll(r, 6.5f, 7)), Noise.Roll2 => Shot(Roll(r, 8, 9)), Noise.Roll3 => Shot(Roll(r, 5, 5)),
             Noise.Starter => Shot(Starter(r)), Noise.Stop => Shot(Stop(r)), Noise.Squeak => Shot(Squeak(r)), Noise.Thump => Shot(Thump(r)), Noise.Door => Shot(Door(r)),
             Noise.Hammer1 => Shot(Knock(r, 410, 1)), Noise.Hammer2 => Shot(Knock(r, 465, 0.9f)), Noise.Hammer3 => Shot(Knock(r, 365, 1.1f)), Noise.Metal => Shot(Metal(r)),
             Noise.Saw => Shot(Saw(r)), Noise.Shovel1 => Shot(Shovel(r, 0.26f)), Noise.Shovel2 => Shot(Shovel(r, 0.34f)), Noise.Tamp => Shot(Tamp(r)),
@@ -196,6 +198,42 @@ public static class SoundMaker
             for (int i = 0; i < len; i++) b[(from + i) % b.Length] += Sin(4200.0 * i / Rate) * MathF.Pow(MathF.Sin(i / (float)len * MathF.PI), 1.5f);
         }
         return new(Even(b, 0.09f), true, false);
+    }
+
+    // ---- Weather ----
+
+    /// <summary>Rain on one patch of ground or roof: a steady rush, and single drops that can be told apart.</summary>
+    static float[] Shower(Random r, int drops, float ring, float rush)
+    {
+        const int seconds = 6; var b = Room(seconds); var h = Filter(Filter(Hiss(r, b.Length), Pass.High, 500, 0.6f, true), Pass.Low, 4200, 0.6f, true); Mix(b, h, rush);
+        for (int i = 0; i < drops * seconds; i++)
+        {   // each drop is a tiny knock, and larger ones are lower
+            float size = r.NextSingle(), hz = ring * (1.6f - size * 0.9f) * (0.9f + r.NextSingle() * 0.2f), loud = 0.1f + 0.5f * size * size * size, die = 260 - size * 120; int from = r.Next(b.Length), n = (int)(Rate * 6 / die);
+            for (int k = 0; k < n; k++) { float t = k / (float)Rate; b[(from + k) % b.Length] += loud * MathF.Exp(-t * die) * MathF.Min(1, k / 12f) * (Sin(hz * t) + 0.4f * Rand(r)); }
+        }
+        return b;
+    }
+
+    /// <summary>Strong wind: a hollow rush whose pitch wanders. No pure whistle, which gets tiring.</summary>
+    static Clip Gale(Random r)
+    {
+        const int seconds = 12; var h = Hiss(r, seconds * Rate); var low = Filter(Filter(h, Pass.Band, 240, 0.8f, true), Pass.Band, 260, 0.6f, true); var high = Filter(Filter(h, Pass.Band, 520, 1.6f, true), Pass.Low, 1500, 0.7f, true); var b = new float[h.Length];
+        for (int i = 0; i < b.Length; i++) { double t = i / (double)b.Length; float sway = 0.5f + 0.3f * Sin(t * 2) + 0.2f * Sin(t * 5 + 0.3); b[i] = low[i] * 1.5f * (1.1f - 0.4f * sway) + high[i] * (0.3f + 0.7f * sway); }
+        return new(Even(b, 0.1f), true, false);
+    }
+
+    /// <summary>The first sharp part of close thunder.</summary>
+    static float[] Crack(Random r)
+    {
+        var b = Room(1.6f); float at = 0.01f; for (int i = 0; i < 9; i++) { Puff(b, r, at, 0.1f + 0.05f * i, 1.8f * MathF.Pow(0.8f, i), 1500 - i * 130, 0.5f, 0.0015f); at += 0.018f + r.NextSingle() * 0.05f; }
+        Puff(b, r, 0.05f, 1.4f, 2.4f, 210, 0.6f, 0.03f); return b;
+    }
+
+    /// <summary>Rolling thunder: the same flash heard from many places along it, one after another, each a dull boom.</summary>
+    static float[] Roll(Random r, float seconds, int booms)
+    {
+        var b = Room(seconds); for (int i = 0; i < booms; i++) { float x = i / (float)booms, at = x * seconds * 0.6f + r.NextSingle() * 0.3f, len = 1.2f + r.NextSingle() * 1.3f; if (at + len > seconds) len = seconds - at; Puff(b, r, at, len, (0.5f + r.NextSingle()) * (1 - x * 0.75f) * MathF.Min(1, 0.5f + i * 0.5f), 120 + r.NextSingle() * 130, 0.7f, 0.09f + r.NextSingle() * 0.15f); }
+        return Filter(Filter(b, Pass.Low, 900), Pass.High, 45);
     }
 
     /// <summary>A whistled note that slides from one pitch to another, with an optional quick wobble.</summary>

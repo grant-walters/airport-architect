@@ -121,7 +121,7 @@ Before setting off, a plane follows who waits for whom: promises, planes queued 
 | `Main.cs` | Title pages, starting and loading airports, save files |
 | `CrowdTest.cs` | The performance test on the title screen |
 
-The airfield's sounds fade at the pace of a real clock, whatever the game speed. Machines get quieter as the clock speeds up, and at most about ten short sounds start each second. While paused, machines stop and the countryside goes on. Nature has places too: leaves rustle in the real trees, gusts travel over the open grass, and each bird sings from one tree or meadow for a while. To check a change without hearing it, record a run with `--write-movie`, which keeps the sound, and measure it. The airline stages have only the building and button sounds.
+The airfield's sounds fade at the pace of a real clock, whatever the game speed. Machines get quieter as the clock speeds up, and at most about ten short sounds start each second. While paused, machines stop and the countryside goes on. Nature has places too: leaves rustle in the real trees, gusts travel over the open grass, and each bird sings from one tree or meadow for a while. Rain is heard on the ground and drumming on roofs, strong wind rises in the gusts, and birds go quiet. Thunder comes three seconds after a flash for each kilometre, softer and duller the farther away. To check a change without hearing it, record a run with `--write-movie`, which keeps the sound, and measure it. The airline stages have only the building and button sounds.
 
 People are one mesh with two levels of detail. They are sent to the graphics card once a simulation step, and it animates them and fills in the frames between. `docs/performance.md` explains how.
 
