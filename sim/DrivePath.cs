@@ -327,25 +327,30 @@ public readonly record struct Crosser(Vector2 At, float Radius, float Patience);
 public sealed class RightOfWay
 {
     const float Step = 1.5f, Gap = 1.2f, Creep = 1.2f, GiveUp = 12;
-    readonly List<Pose> poses = []; readonly List<int> first = []; readonly List<List<int>> waits = []; readonly List<float> look = []; readonly List<(Vector2 Min, Vector2 Max)> box = [];
+    const int Most = 32, Many = 120;      // poses for each vehicle, and how many vehicles make it worth using more cores
+    Pose[] poses = []; int[] ends = []; float[] look = []; (Vector2 Min, Vector2 Max)[] box = []; List<Pose>[] ahead = []; List<(int Other, int Mine, int Theirs)>[] meets = []; readonly List<List<int>> waits = [];
+    // The middle and the direction of every pose, worked out once because the checks below ask for them over and over
+    Vector2[] centers = [], faces = []; Crosser[] others = [];
     readonly Nearby near = new(); readonly List<int> found = []; readonly HashSet<int> seen = []; readonly Stack<int> todo = new();
     /// <summary>How often a driver ran out of patience with another vehicle. Should stay at zero.</summary>
-    public int GaveUp { get; private set; }
+    public int GaveUp => gaveUp; int gaveUp;
 
     float since; int count = -1;
 
     static float Reach(VehicleShape s) => (s.Front + s.Back) / 2 + s.Half * 0.4f;
     static Vector2 Center(VehicleShape s, Pose p) => p.At + p.Face * ((s.Front - s.Back) / 2);
 
-    static bool Touches(VehicleShape s, Pose p, Vector2 at, float r)
+    static bool Touches(VehicleShape s, Pose p, Vector2 at, float r) => Touches(s, Center(s, p), p.Face, at, r);
+    static bool Touches(VehicleShape s, Vector2 center, Vector2 f, Vector2 at, float r)
     {
-        var f = p.Face; var d = at - Center(s, p); float x = MathF.Max(0, MathF.Abs(Vector2.Dot(d, f)) - (s.Front + s.Back) / 2), y = MathF.Max(0, MathF.Abs(d.X * f.Y - d.Y * f.X) - s.Half);
+        var d = at - center; float x = MathF.Max(0, MathF.Abs(Vector2.Dot(d, f)) - (s.Front + s.Back) / 2), y = MathF.Max(0, MathF.Abs(d.X * f.Y - d.Y * f.X) - s.Half);
         return x * x + y * y < r * r;
     }
-    static bool Touch(VehicleShape a, Pose p, VehicleShape b, Pose q)
+    /// <summary>Whether one vehicle at pose i would touch another at pose j.</summary>
+    bool Touch(VehicleShape a, int i, VehicleShape b, int j)
     {
-        float reach = Reach(a) + Reach(b) + 0.5f; if (Vector2.DistanceSquared(Center(a, p), Center(b, q)) > reach * reach) return false;
-        var f = q.Face; for (float x = b.Half - b.Back; ; x += 1.6f) { bool last = x >= b.Front - b.Half; if (Touches(a, p, q.At + f * MathF.Min(x, b.Front - b.Half), b.Half + 0.45f)) return true; if (last) return false; }
+        float reach = Reach(a) + Reach(b) + 0.5f; if (Vector2.DistanceSquared(centers[i], centers[j]) > reach * reach) return false;
+        var f = faces[j]; var at = poses[j].At; for (float x = b.Half - b.Back; ; x += 1.6f) { bool last = x >= b.Front - b.Half; if (Touches(a, centers[i], faces[i], at + f * MathF.Min(x, b.Front - b.Half), b.Half + 0.45f)) return true; if (last) return false; }
     }
 
     bool Waits(int who, int on)
@@ -360,68 +365,84 @@ public sealed class RightOfWay
         // Many times a second is enough, however fast the pictures come
         since += dt; if (since < 0.08f && all.Count == count) return;
         dt = since; since = 0; count = all.Count;
-        poses.Clear(); first.Clear(); look.Clear(); box.Clear(); near.Clear(all.Count);
-        for (int n = 0; n < all.Count; n++)
+        if (ends.Length < all.Count)
         {
-            var d = all[n]; if (waits.Count <= n) waits.Add([]); waits[n].Clear(); first.Add(poses.Count);
-            look.Add(d.Left < 0.1f ? 0 : Math.Clamp(d.Speed * d.Speed / 8 + 18, 18, 36));
-            d.Ahead(look[n], Step, poses);
-            Vector2 min = new(float.MaxValue), max = new(float.MinValue); float edge = Reach(d.Shape) + 0.3f;      // all the ground it may cover
-            for (int i = first[n]; i < poses.Count; i++) { var c = Center(d.Shape, poses[i]); min = Vector2.Min(min, c); max = Vector2.Max(max, c); }
-            box.Add((min - new Vector2(edge), max + new Vector2(edge)));
-            d.Room = d.Pace = float.MaxValue; near.Add(n, d.Middle);
+            int size = all.Count * 2; poses = new Pose[size * Most]; centers = new Vector2[size * Most]; faces = new Vector2[size * Most]; ends = new int[size]; look = new float[size]; box = new (Vector2, Vector2)[size];
+            ahead = new List<Pose>[size]; meets = new List<(int, int, int)>[size]; for (int n = 0; n < size; n++) { ahead[n] = []; meets[n] = []; }
         }
-        first.Add(poses.Count);
-        for (int n = 0; n < all.Count; n++) if (look[n] > 0) Follow(all, n);
-        for (int n = 0; n < all.Count; n++) if (look[n] > 0) Cross(all, n);
-        for (int n = 0; n < all.Count; n++)
+        Each(all.Count, n =>
         {
-            var d = all[n]; if (look[n] <= 0) { d.WaitedForVehicles = d.WaitedForOthers = 0; continue; }
+            var d = all[n]; look[n] = d.Left < 0.1f ? 0 : Math.Clamp(d.Speed * d.Speed / 8 + 18, 18, 36);
+            var list = ahead[n]; list.Clear(); d.Ahead(look[n], Step, list); int a = n * Most, b = ends[n] = a + list.Count; list.CopyTo(poses, a);
+            Vector2 min = new(float.MaxValue), max = new(float.MinValue); float edge = Reach(d.Shape) + 0.3f;      // all the ground it may cover
+            for (int i = a; i < b; i++) { faces[i] = poses[i].Face; var c = centers[i] = poses[i].At + faces[i] * ((d.Shape.Front - d.Shape.Back) / 2); min = Vector2.Min(min, c); max = Vector2.Max(max, c); }
+            box[n] = (min - new Vector2(edge), max + new Vector2(edge)); d.Room = d.Pace = float.MaxValue;
+        });
+        near.Clear(all.Count); for (int n = 0; n < all.Count; n++) { if (waits.Count <= n) waits.Add([]); waits[n].Clear(); near.Add(n, all[n].Middle); }
+        if (others.Length < crossers.Count) others = new Crosser[crossers.Count * 2]; for (int i = 0; i < crossers.Count; i++) others[i] = crossers[i];
+        for (int n = 0; n < all.Count; n++) if (look[n] > 0) Follow(all, n);
+        Each(all.Count, n => { meets[n].Clear(); if (look[n] > 0) Meet(all, n); });      // where paths touch doesn't depend on who waits, so every core can look
+        for (int n = 0; n < all.Count; n++) if (look[n] > 0) Cross(all, n);
+        int walkers = crossers.Count;
+        Each(all.Count, n =>
+        {
+            var d = all[n]; if (look[n] <= 0) { d.WaitedForVehicles = d.WaitedForOthers = 0; return; }
             // Never for ever, whatever happens
             d.WaitedForVehicles = d.Room < 1 && d.Speed < 0.3f ? d.WaitedForVehicles + dt : MathF.Max(0, d.WaitedForVehicles - (d.Room < 1 ? dt * 4 : dt * 20));
-            if (d.WaitedForVehicles > GiveUp + 3) d.WaitedForVehicles = 0; else if (d.WaitedForVehicles > GiveUp) { if (d.WaitedForVehicles - dt <= GiveUp) GaveUp++; d.Room = float.MaxValue; d.WaitedForVehicles += dt; }
-            if (crossers.Count > 0) Stop(dt, d, n, crossers);
-        }
+            if (d.WaitedForVehicles > GiveUp + 3) d.WaitedForVehicles = 0; else if (d.WaitedForVehicles > GiveUp) { if (d.WaitedForVehicles - dt <= GiveUp) Interlocked.Increment(ref gaveUp); d.Room = float.MaxValue; d.WaitedForVehicles += dt; }
+            if (walkers > 0) Stop(dt, d, n, others.AsSpan(0, walkers));
+        });
     }
+    static void Each(int n, Action<int> what) { if (n >= Many) Parallel.For(0, n, what); else for (int i = 0; i < n; i++) what(i); }
 
     void Neighbours(IReadOnlyList<Driver> all, int n)
     {   // squares along the way, so that both of two that will meet are found
-        found.Clear(); seen.Clear(); int a = first[n], b = first[n + 1];
+        found.Clear(); seen.Clear(); int a = n * Most, b = ends[n];
         for (int i = a; i < b; i += 5) near.Find(poses[i].At, found); near.Find(poses[b - 1].At, found);
     }
 
     void Follow(IReadOnlyList<Driver> all, int n)
     {
-        var a = all[n]; var d = a.Now.Face * (a.Backward ? -1 : 1); Neighbours(all, n);
+        var a = all[n]; var d = faces[n * Most] * (a.Backward ? -1 : 1); Neighbours(all, n);
         foreach (int m in found)
         {
-            var b = all[m]; if (m == n || look[m] <= 0 || waits[n].Contains(m) || !Same(a, b)) continue;
+            var b = all[m]; if (m == n || look[m] <= 0 || waits[n].Contains(m) || !Same(a, n, b, m)) continue;
             var gap = b.Middle - a.Middle; float ahead = Vector2.Dot(gap, d), aside = MathF.Abs(gap.X * d.Y - gap.Y * d.X);
             if (ahead < 0.1f || aside > a.Shape.Half + b.Shape.Half || ahead > look[n] + 8 || Waits(m, n)) continue;
             a.Room = MathF.Min(a.Room, ahead - (a.Shape.Front + a.Shape.Back + b.Shape.Front + b.Shape.Back) / 2 - 1.5f); waits[n].Add(m);
         }
     }
-    static bool Same(Driver a, Driver b) => Vector2.Dot(a.Now.Face, b.Now.Face) * (a.Backward == b.Backward ? 1 : -1) > 0.7f;
+    bool Same(Driver a, int n, Driver b, int m) => Vector2.Dot(faces[n * Most], faces[m * Most]) * (a.Backward == b.Backward ? 1 : -1) > 0.7f;
 
-    void Cross(IReadOnlyList<Driver> all, int n)
+    /// <summary>Finds everyone whose path touches this one's, and where on both it first happens.</summary>
+    void Meet(IReadOnlyList<Driver> all, int n)
     {
         var a = all[n]; var (amin, amax) = box[n];
         for (int m = n + 1; m < all.Count; m++)
         {   // only a few numbers for each pair, unless they are close
-            var b = all[m]; if (look[m] <= 0) continue;
+            if (look[m] <= 0) continue;
             var (bmin, bmax) = box[m]; if (amin.X > bmax.X || bmin.X > amax.X || amin.Y > bmax.Y || bmin.Y > amax.Y || waits[n].Contains(m) || waits[m].Contains(n)) continue;
-            int i0 = first[n], i1 = first[n + 1], j0 = first[m], j1 = first[m + 1], ia = -1, jb = j1; float close = Reach(a.Shape) + Reach(b.Shape) + 0.5f;
+            var b = all[m]; int i0 = n * Most, i1 = ends[n], j0 = m * Most, j1 = ends[m], ia = -1, jb = j1; float close = Reach(a.Shape) + Reach(b.Shape) + 0.5f;
             for (int i = i0; i < i1; i++)
             {
-                var c = Center(a.Shape, poses[i]); if (c.X < bmin.X - close || c.X > bmax.X + close || c.Y < bmin.Y - close || c.Y > bmax.Y + close) continue;
+                var c = centers[i]; if (c.X < bmin.X - close || c.X > bmax.X + close || c.Y < bmin.Y - close || c.Y > bmax.Y + close) continue;
                 for (int j = j0; j < jb; j++)
                 {   // poses are a fixed step apart, so a far one says how many to skip
-                    float away = Vector2.Distance(c, Center(b.Shape, poses[j])) - close; if (away > Step) { j += (int)(away / (Step * 1.4f)); if (away > Step * 1.4f) j--; continue; }
-                    if (Touch(a.Shape, poses[i], b.Shape, poses[j])) { if (ia < 0) ia = i; jb = j; break; }
+                    float away = Vector2.Distance(c, centers[j]) - close; if (away > Step) { j += (int)(away / (Step * 1.4f)); if (away > Step * 1.4f) j--; continue; }
+                    if (Touch(a.Shape, i, b.Shape, j)) { if (ia < 0) ia = i; jb = j; break; }
                 }
             }
-            if (ia < 0) continue;
-            float da = (ia - i0) * Step, db = (jb - j0) * Step; if (da == 0 && db == 0 && Touch(a.Shape, a.Now, b.Shape, b.Now)) continue;      // too late to help
+            if (ia >= 0) meets[n].Add((m, ia, jb));
+        }
+    }
+
+    void Cross(IReadOnlyList<Driver> all, int n)
+    {
+        var a = all[n]; int i0 = n * Most;
+        foreach (var (m, ia, jb) in meets[n])
+        {
+            var b = all[m]; int j0 = m * Most; if (waits[n].Contains(m) || waits[m].Contains(n)) continue;
+            float da = (ia - i0) * Step, db = (jb - j0) * Step; if (da == 0 && db == 0 && Touch(a.Shape, i0, b.Shape, j0)) continue;      // too late to help
             // Whoever gets there first goes first, and the one who already waits keeps waiting.
             bool aFirst = da / MathF.Max(a.Speed, 1.5f) <= db / MathF.Max(b.Speed, 1.5f);
             if (Waits(aFirst ? n : m, aFirst ? m : n)) { aFirst = !aFirst; if (Waits(aFirst ? n : m, aFirst ? m : n)) continue; }
@@ -430,14 +451,14 @@ public sealed class RightOfWay
         }
     }
 
-    void Stop(float dt, Driver d, int n, IReadOnlyList<Crosser> crossers)
+    void Stop(float dt, Driver d, int n, ReadOnlySpan<Crosser> crossers)
     {
-        float room = float.MaxValue, patience = 0; int a = first[n], b = first[n + 1]; var (min, max) = box[n];
+        float room = float.MaxValue, patience = 0; int a = n * Most, b = ends[n]; var (min, max) = box[n];
         foreach (var c in crossers)
         {
             if (c.At.X < min.X - c.Radius || c.At.X > max.X + c.Radius || c.At.Y < min.Y - c.Radius || c.At.Y > max.Y + c.Radius) continue;
-            if (Touches(d.Shape, d.Now, c.At, c.Radius)) continue;      // beside or under it already
-            for (int i = a + 1; i < b; i++) if (Touches(d.Shape, poses[i], c.At, c.Radius)) { float r = MathF.Max(0, (i - a - 1) * Step - Gap); if (r < room) room = r; patience = MathF.Max(patience, c.Patience); break; }
+            if (Touches(d.Shape, centers[a], faces[a], c.At, c.Radius)) continue;      // beside or under it already
+            for (int i = a + 1; i < b; i++) if (Touches(d.Shape, centers[i], faces[i], c.At, c.Radius)) { float r = MathF.Max(0, (i - a - 1) * Step - Gap); if (r < room) room = r; patience = MathF.Max(patience, c.Patience); break; }
         }
         // A driver who is far behind has less patience. After that they edge forward at walking pace.
         if (room > 1 || d.Speed > 1.5f) d.WaitedForOthers = MathF.Max(0, d.WaitedForOthers - dt * 0.5f); else d.WaitedForOthers += dt;

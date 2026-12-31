@@ -90,10 +90,10 @@ public partial class FieldScreen : Node3D
             if (!A.StageDone && A.Ticks % 50 < 5 && A.NextStage().All(r => r.Done)) { A.StageDone = true; Paused = true; hud.Open(FieldWindow.Next); }
         }
         View.Draw(A, (float)Math.Clamp(carry / Tuning.Tick, 0, 1), sdt, Camera.Cam.GlobalPosition, Chosen);
-        sound.Hear(A, (float)delta, Paused ? 0 : Speed, Camera.Cam.GlobalPosition);
+        sound.Hear(A, (float)delta, Paused ? 0 : Speed, Camera.Cam.GlobalPosition, View.Trees);
         double now = Time.GetTicksMsec() / 1000.0;
         for (int i = floating.Count - 1; i >= 0; i--) { var (l, born) = floating[i]; float k = (float)(now - born) / 2.2f; if (k >= 1) { l.QueueFree(); floating.RemoveAt(i); continue; } l.Position += Vector3.Up * (float)delta * 5; l.Modulate = Ui.Good with { A = 1 - k * k }; }
-        Finished(); DrawPlans();
+        Finished(); pointer = GetViewport().GetMousePosition(); DrawPlans(); pointer = null;
     }
 
     // ---- Tools ----
@@ -112,13 +112,15 @@ public partial class FieldScreen : Node3D
         if (t == FieldTool.Thing) Rot = k == ThingKind.CarPark ? 2 : 0;
     }
 
-    V2 Mouse() { var g = Camera.Ground(GetViewport().GetMousePosition()); return new(g.X, g.Y); }
+    /// <summary>Asking the system where the mouse is takes a while, so while drawing it is asked once a frame.</summary>
+    Vector2 Pointer => pointer ?? GetViewport().GetMousePosition(); Vector2? pointer;
+    V2 Mouse() { var g = Camera.Ground(Pointer); return new(g.X, g.Y); }
     Vector2I Cell() { var (x, y) = Grounds.CellOf(Mouse()); return new(x, y); }
 
     /// <summary>The building under the mouse, counting its walls and roof and not only its floor.</summary>
     Thing? Pointed()
     {
-        var mouse = GetViewport().GetMousePosition(); var from = Camera.Cam.ProjectRayOrigin(mouse); var dir = Camera.Cam.ProjectRayNormal(mouse); Thing? best = null; float near = float.MaxValue;
+        var mouse = Pointer; var from = Camera.Cam.ProjectRayOrigin(mouse); var dir = Camera.Cam.ProjectRayNormal(mouse); Thing? best = null; float near = float.MaxValue;
         foreach (var t in A.Ground.Things)
         {
             var c = Grounds.Corner(t.X, t.Y); float high = t.Kind switch { ThingKind.Hangar => 7, ThingKind.Shed => 4.5f, ThingKind.Pump => 2.5f, _ => 0.2f }, inset = t.Kind == ThingKind.Hangar ? 1.5f : 0.3f;
@@ -411,6 +413,7 @@ public partial class FieldScreen : Node3D
         if (a.ContainsKey("commit") && dragFrom is { } start) { Commit(start, Cell()); dragFrom = null; anchor = null; }
         if (a.TryGetValue("select", out var kind)) Chosen = A.Ground.Things.First(t => t.Kind == Enum.Parse<ThingKind>(kind, true)).Id;
         hud.Refresh(); if (a.ContainsKey("save")) Save();
+        if (a.TryGetValue("measure", out var rounds)) { if (a.TryGetValue("speed", out var pace)) Speed = steady = float.Parse(pace); Paused = false; AddChild(new FieldTest(hud, View, rounds.Length > 0 ? int.Parse(rounds) : 6)); return; }
         if (a.TryGetValue("run", out var length))
         {
             if (a.TryGetValue("speed", out var fast)) Speed = steady = float.Parse(fast); Paused = false; if (length.Length == 0) return;
@@ -460,6 +463,8 @@ public partial class FieldScreen : Node3D
             await Click("Runways"); await Click("Extend runway"); Expect(Tool == FieldTool.Lengthen, "pick the lengthening tool"); await Click("Select");
             while (A.Day == 1) A.Step(); A.Trips.RemoveAll(x => x.State == TripState.Asking); while (!A.Quiet) A.Step(); await Frames(2); await Click("100×"); Expect(Speed == 100, "a faster speed at night");
             while (A.Quiet) A.Step(); await Frames(3); Expect(Speed == 10, "which drops back when someone is up");
+            await Click("Menu"); var slider = hud.FindChildren("VolumeNature", "HSlider", true, false).OfType<HSlider>().First(); var bar = slider.GetGlobalRect(); float loud = Volumes.Get(Channel.Nature), screen = GetViewport().GetScreenTransform().Scale.X;
+            await Drag(bar.GetCenter() * screen, new Vector2(bar.Position.X + bar.Size.X * 0.2f, bar.GetCenter().Y) * screen); Expect(Volumes.Get(Channel.Nature) is > 0.1f and < 0.3f, "turn nature down"); Volumes.Set(Channel.Nature, loud); await Click("Close");
             await Click("Pause"); Save(); var again = Aerodrome.Load(Saves.ReadAirport(slot, false)); Expect(again.Save() == A.Save(), "save and load");
         }
         catch (Exception e) { GD.PrintErr(e.Message); fails++; }

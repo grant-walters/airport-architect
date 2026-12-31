@@ -167,11 +167,13 @@ public partial class FieldHud : CanvasLayer
         if (!hideNext) for (int i = 0; i < next.Count; i++) { int n = i; left.AddChild(Live(leftLive, () => { var r = A.NextStage()[n]; return r.Done ? $"✓ {r.Text}" : $"{r.Text}: {char.ToLower(r.Detail[0])}{r.Detail[1..]}"; }, 14, next[i].Done ? Ui.Good : Ui.Soft, true, 300)); }
         if (lately.Count == 0) return;
         left.AddChild(new HSeparator()); { var fold = Fold("Notifications", ref hideNews, () => hideNews = !hideNews); fold.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill; var clear = Ui.Button("Clear all", () => { foreach (var n in A.News) dismissed.Add(n); Refresh(); }); clear.Slim(); clear.AddThemeFontSizeOverride("font_size", 13); clear.AddThemeColorOverride("font_color", Ui.Soft); left.AddChild(Row(fold, clear)); }
-        if (!hideNews) foreach (var n in lately) left.AddChild(Row(Ui.LinkText($"{Planner.Clock(n.At % 1440)}  {n.Text}", n.Good < 0 ? Ui.Bad : n.Good > 0 ? Ui.White : Ui.Soft, n.Where is null ? null : () => Fly(n.Where), 270), Cross(() => { dismissed.Add(n); Refresh(); }, "Dismiss")));
+        if (!hideNews) foreach (var n in lately) left.AddChild(Row(Ui.LinkText($"{OnDay(n.At)}{Planner.Clock(n.At % 1440)}  {n.Text}", n.Good < 0 ? Ui.Bad : n.Good > 0 ? Ui.White : Ui.Soft, n.Where is null ? null : () => Fly(n.Where), 270), Cross(() => { dismissed.Add(n); Refresh(); }, "Dismiss")));
     }
 
     /// <summary>A small x.</summary>
     static SoftButton Cross(Action go, string tip) { var b = Ui.Button("", go); b.Icon = Pictures.Icon("cross"); b.AddThemeConstantOverride("icon_max_width", 13); b.Tiny(); b.Slim(5); b.CustomMinimumSize = new(24, 24); b.SizeFlagsVertical = Control.SizeFlags.ShrinkBegin; b.TooltipText = tip; b.Name = tip; return b; }
+    /// <summary>Which day something happened, if it wasn't today.</summary>
+    string OnDay(double at) => A.Day - (int)(at / 1440) - 1 is var ago && ago <= 0 ? "" : ago == 1 ? "Yesterday " : $"Day {A.Day - ago}, ";
     bool hideNext, hideNews;
     /// <summary>A heading that hides or shows what is under it.</summary>
     Button Fold(string title, ref bool hidden, Action flip)
@@ -207,7 +209,7 @@ public partial class FieldHud : CanvasLayer
         void Update()
         {
             if (t.State != TripState.Asking) return;
-            var c = A.Clashes(t); clash.Text = c.Count > 0 ? c[0] : ""; clash.Visible = c.Count > 0; var cant = A.CantApprove(t); yes.Disabled = cant is not null; yes.Text = c.Count > 0 && cant is null ? "Approve anyway" : "Approve"; yes.TooltipText = c.Count > 0 && cant is null ? "Somebody will have to wait, and waits over 15 minutes cost goodwill" : "";
+            var c = A.Clashes(t); var cant = A.CantApprove(t); clash.Text = cant ?? c.FirstOrDefault() ?? ""; clash.Visible = clash.Text.Length > 0; yes.Disabled = cant is not null; yes.Text = c.Count > 0 && cant is null ? "Approve anyway" : "Approve"; yes.TooltipText = c.Count > 0 && cant is null ? "Somebody will have to wait, and waits over 15 minutes cost goodwill" : "";
             if (t.Noes > 0) { clash.Visible = true; clash.Text = $"{clash.Text} Said no once. One more no and they go elsewhere.".Trim(); }
         }
         Update(); rightLive.Add(Update);
@@ -301,7 +303,7 @@ public partial class FieldHud : CanvasLayer
 
     void Menu()
     {
-        Head(A.FullName); var slow = new CheckBox { Text = "Slow down to 1× whenever someone asks for something", ButtonPressed = g.SlowForRequests, FocusMode = Control.FocusModeEnum.None }; slow.Toggled += on => g.SlowForRequests = on; window.AddChild(slow); window.AddChild(Sounds.Switch()); window.AddChild(FieldSound.Slider());
+        Head(A.FullName); var slow = new CheckBox { Text = "Slow down to 1× whenever someone asks for something", ButtonPressed = g.SlowForRequests, FocusMode = Control.FocusModeEnum.None }; slow.Toggled += on => g.SlowForRequests = on; window.AddChild(slow); window.AddChild(Volumes.Sliders());
         window.AddChild(Row(Ui.Text("Title after the name", 15, Ui.Soft), TitlePicker.Make(A.Title, t => Career.Unlocked(t, 1), id => { A.Title = id; A.GroundVersion++; windowKey = ""; Refresh(); })));
         window.AddChild(Ui.Button("Save", () => { g.Save(); Close(); g.Say("Saved."); })); window.AddChild(Ui.Button("Save and go to the title screen", () => { g.Save(); g.Main.ShowMenu(); }));
     }
@@ -444,7 +446,7 @@ public partial class SiteTags : Control
     static readonly StyleBoxFlat back = Ui.Box(Ui.Ink with { A = 0.92f }, 0, 0, 7);
     readonly FieldScreen g; public SiteTags() : this(null!) { }
     public SiteTags(FieldScreen g) { this.g = g; MouseFilter = MouseFilterEnum.Ignore; }
-    public override void _Process(double delta) => QueueRedraw();
+    bool any; public override void _Process(double delta) { bool now = g.A.Jobs.Count + g.Tags.Count > 0; if (now || any) QueueRedraw(); any = now; }
     public override void _Draw()
     {
         var font = Ui.Font; var cam = g.Camera.Cam;

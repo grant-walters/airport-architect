@@ -6,12 +6,22 @@ using Godot;
 
 namespace AirportGame;
 
+/// <summary>Sends a buffer to the graphics card only when something in it changed.</summary>
+public sealed class Sent
+{
+    float[] last = []; int length = -1;
+    public void Send(MultiMesh to, List<float> data)
+    {
+        var now = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(data); if (now.Length == length && now.SequenceEqual(last.AsSpan(0, length))) return;
+        if (last.Length < now.Length) last = new float[now.Length]; now.CopyTo(last); length = now.Length; RenderingServer.MultimeshSetBuffer(to.GetRid(), now);
+    }
+}
+
 /// <summary>Draws any number of coloured boxes in one go. Most of the prototype's shapes are made of these.</summary>
 public partial class BoxBatch : MultiMeshInstance3D
 {
-    readonly List<float> data = [];
+    readonly List<float> data = []; readonly Sent sent = new();
     int count, capacity;
-    bool uploaded;
 
     /// <param name="flat">Squares instead of boxes, for shaders that turn them toward the camera.</param>
     public static BoxBatch Make(Node parent, bool glow = false, bool glass = false, bool shadows = true, string? shader = null, bool flat = false)
@@ -55,7 +65,7 @@ public partial class BoxBatch : MultiMeshInstance3D
         Multimesh.VisibleInstanceCount = count;
         if (count == 0) return;
         while (data.Count < capacity * 16) data.Add(0);
-        RenderingServer.MultimeshSetBuffer(Multimesh.GetRid(), System.Runtime.InteropServices.CollectionsMarshal.AsSpan(data));
+        sent.Send(Multimesh, data);
     }
 }
 
@@ -207,12 +217,14 @@ public partial class PeopleView : Node3D
             Send(c, before, news ? dt : 0);
         }
         else since += dt;
+        if (NearCount + FarCount == 0) return;
         foreach (var look in new[] { nearLook, farLook })
         {
-            look.SetShaderParameter("back", 1 - alpha); look.SetShaderParameter("since", since);
-            look.SetShaderParameter("eye", camera); look.SetShaderParameter("detail_distance", DetailDistance);
+            look.SetShaderParameter(Back, 1 - alpha); look.SetShaderParameter(Since, since);
+            look.SetShaderParameter(Eye, camera); look.SetShaderParameter(Detail, DetailDistance);
         }
     }
+    static readonly StringName Back = "back", Since = "since", Eye = "eye", Detail = "detail_distance";
     int[] chunkNear = [], chunkFar = [];
 
     void Send(Crowd c, float before, float dt)
