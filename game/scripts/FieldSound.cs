@@ -28,6 +28,8 @@ public partial class FieldSound : Node3D
     {
         var row = new HBoxContainer(); row.AddThemeConstantOverride("separation", 12); row.AddChild(Ui.Text("Airfield sounds", 15));
         var s = new HSlider { MinValue = 0, MaxValue = 1, Step = 0.05, Value = Volume, CustomMinimumSize = new(220, 24), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter, FocusMode = Control.FocusModeEnum.None, TooltipText = "Planes, vehicles, builders, birds and wind. All the way left is off" };
+        StyleBoxFlat Bar(Color c) => new() { BgColor = c, CornerRadiusTopLeft = 3, CornerRadiusTopRight = 3, CornerRadiusBottomLeft = 3, CornerRadiusBottomRight = 3, ContentMarginTop = 3, ContentMarginBottom = 3 };
+        s.AddThemeStyleboxOverride("slider", Bar(new(1, 1, 1, 0.16f))); foreach (string part in new[] { "grabber_area", "grabber_area_highlight" }) s.AddThemeStyleboxOverride(part, Bar(Ui.White));
         s.ValueChanged += v => Volume = (float)v; row.AddChild(s); return row;
     }
 
