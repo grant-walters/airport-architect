@@ -17,13 +17,13 @@ void vertex() {
 	vec3 spot = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz, to = CAMERA_POSITION_WORLD - spot;
 	float far = max(length(to.xz), 0.1), high = max(spot.y, 0.05), slope = clamp(max(CAMERA_POSITION_WORLD.y, 0.3) / far, 0.05, 3.0);
 	vec2 dir = to.xz / far;
-	float mid = far * high / (high + max(CAMERA_POSITION_WORLD.y, 0.3)), wide = min(COLOR.a, 1.6) * (0.55 + high * 0.03), long_ = min(wide * 1.6 + (0.5 + high * 0.28) / slope, far * 0.5);
+	float mid = far * high / (high + max(CAMERA_POSITION_WORLD.y, 0.3)), wide = min(COLOR.a, 1.6) * (0.42 + high * 0.03), long_ = min(wide * 1.6 + (0.5 + high * 0.28) / slope, far * 0.5);
 	vec2 p = spot.xz + dir * (mid + VERTEX.y * 2.0 * long_) + vec2(-dir.y, dir.x) * VERTEX.x * 2.0 * wide;
 	at = p;
 	POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(p.x, 0.06, p.y, 1.0);
 	tone = COLOR.rgb; if (int(MODEL_MATRIX[1].y + 0.5) == 2) tone = mix(MODEL_MATRIX[2].xyz, tone, smoothstep(-0.08, 0.08, dot(dir, MODEL_MATRIX[0].xz)));
 	float on = 1.0; if (INSTANCE_CUSTOM.x > 0.0) on = step(fract(TIME * INSTANCE_CUSTOM.x + INSTANCE_CUSTOM.z), INSTANCE_CUSTOM.y);
-	bright = on * min(INSTANCE_CUSTOM.w, 2.5) * smoothstep(0.1, 0.7, night) * wet * 1.8 * exp(-far * mist * 0.003) * smoothstep(30.0, 14.0, spot.y) * mix(1.0, 0.45, smoothstep(0.3, 1.5, slope));
+	bright = on * min(INSTANCE_CUSTOM.w, 2.5) * smoothstep(0.1, 0.7, night) * wet * 0.75 * exp(-far * mist * 0.003) * smoothstep(30.0, 14.0, spot.y) * mix(1.0, 0.45, smoothstep(0.3, 1.5, slope));
 }
 void fragment() {
 	vec4 d = texture(edges, (at - area.xy) / area.zw); float paved = smoothstep(-0.5, 1.0, max(max(d.x + 6.0, d.y), max(d.z, d.w)));

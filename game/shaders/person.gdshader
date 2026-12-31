@@ -8,6 +8,8 @@ uniform float since = 0.0;   // simulated seconds since they were sent
 uniform bool detailed = false;           // which of the two figures this is
 uniform vec3 eye = vec3(0.0);
 uniform float detail_distance = 70.0;
+global uniform float rain;
+#include "res://shaders/shelter.gdshaderinc"
 varying vec3 tint;
 
 vec3 skin(float r) { return mix(vec3(0.24, 0.13, 0.08), vec3(0.86, 0.62, 0.48), smoothstep(0.0, 1.0, r)); }
@@ -30,6 +32,11 @@ void vertex() {
 		VERTEX.z += sin(a) * (1.4 - VERTEX.y);
 	} else if (part == 5) {   // suitcase, folded away when not needed
 		if (!bag) VERTEX = vec3(0.0, 0.9, 0.0);
+	} else if (part == 6) {   // umbrella: most people have one up while it rains on them
+		bool dry = roofed(MODEL_MATRIX[3].xz);
+		float open = smoothstep(0.12, 0.3, rain - fract(r * 41.3) * 0.12);
+		if (dry || hat || fract(r * 23.1) > 0.8 || open <= 0.0) VERTEX = vec3(0.0, 0.9, 0.0);
+		else VERTEX.xz = mix(vec2(0.2, -0.12), VERTEX.xz, open);
 	}
 	if (sit && part != 5) VERTEX.y -= 0.38;
 	else VERTEX.y += abs(cos(phase)) * 0.035 * walk;
@@ -44,10 +51,11 @@ void vertex() {
 	else if (part == 2) tint = mix(vec3(0.05, 0.06, 0.09), vec3(0.33, 0.29, 0.24), r3 * r3);
 	else if (part == 4 && hat) tint = r3 > 0.3 ? vec3(0.85, 0.52, 0.03) : vec3(0.80);
 	else if (part == 4) tint = mix(vec3(0.02, 0.015, 0.01), vec3(0.42, 0.27, 0.12), r * r);
+	else if (part == 6) { float u = fract(r * 11.9); tint = VERTEX.y < 1.7 ? vec3(0.1) : u < 0.42 ? vec3(0.025, 0.03, 0.04) : u < 0.55 ? vec3(0.03, 0.07, 0.17) : u < 0.67 ? vec3(0.42, 0.04, 0.04) : u < 0.78 ? vec3(0.62, 0.42, 0.05) : u < 0.89 ? vec3(0.04, 0.22, 0.2) : vec3(0.62, 0.62, 0.58); }
 	else tint = mix(vec3(0.05, 0.07, 0.1), vec3(0.6, 0.15, 0.12), r3);
 }
 
 void fragment() {
 	ALBEDO = tint;
-	ROUGHNESS = 0.85;
+	ROUGHNESS = mix(0.85, 0.5, rain);
 }

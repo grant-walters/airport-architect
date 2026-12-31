@@ -1,5 +1,7 @@
 shader_type spatial;
 // Terminal floors. COLOR.a picks the pattern: 1 stone tiles, 0.6 carpet, 0.3 outdoor paving. Lines fade out before they can shimmer.
+uniform sampler2D mirror : filter_linear, repeat_disable;
+uniform float mirror_on = 0.0;
 global uniform float wet;      // only the paving outside gets wet
 varying vec3 at;
 varying flat float kind;
@@ -32,6 +34,7 @@ void fragment() {
 		c *= 1.0 - max(line(at.x, 1.0, 0.012), line(at.z, 1.0, 0.012)) * 0.4;
 		float dip = smoothstep(0.52, 0.60, n(at.xz * 0.45) * 0.7 + n(at.xz * 1.7) * 0.3);
 		c *= 1.0 - wet * (0.35 + dip * 0.12); ROUGHNESS = mix(0.9, mix(0.38, 0.06, dip), wet);
+		if (mirror_on > 0.0) { float graze = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0), k = mix(mix(0.12, 0.6, graze), mix(0.32, 0.9, graze), dip) * wet; vec2 q = vec2(1.0 - SCREEN_UV.x, SCREEN_UV.y); vec3 m = vec3(0.0); for (int i = 0; i < 5; i++) m += texture(mirror, q + vec2(0.0, (float(i) - 1.5) * 0.009 * (1.0 - dip))).rgb; EMISSION = m / 5.0 * k; c *= 1.0 - k * 0.85; SPECULAR = 0.2; }
 	}
 	ALBEDO = c;
 }

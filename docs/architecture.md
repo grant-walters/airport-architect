@@ -66,6 +66,7 @@ The first campaign stage is its own simulation, in `sim/Field/`. It runs without
 | `Grounds.cs` | The land in 9 metre tiles: surfaces, buildings and runways |
 | `Aerodrome.cs` | The whole state, the clock, midnight, leases, money, saving |
 | `Requests.cs` | Who asks for what, what clashes, and asking a pilot to come at another time |
+| `Sky.cs` | The forecast, what weather stops, and flights that wait it out |
 | `Traffic.cs` | Planes in the air and on the ground. Where two routes meet, the planes agree who goes first before the second one sets off, see below |
 | `People.cs` | Pilots, friends and their cars |
 | `Works.cs` | Orders, builder trucks and runway closures |
@@ -103,6 +104,23 @@ Before setting off, a plane follows who waits for whom: promises, planes queued 
 
 `Propose` asks a pilot for two exact times. Each pilot has a limit, drawn once when they ask for the flight, so asking the same thing twice gets the same answer. `Chance` gives the odds as far as the player can know them from earlier answers. A few minutes always works, and further gets less likely in a straight line. A no changes nothing. After two noes a booked pilot won't discuss it again, and someone who only asked goes elsewhere.
 
+#### Weather and flights
+
+`Sky.cs` works out each day's weather from the day number and one saved number, `SkyLuck`. It takes nothing from the airfield's other random numbers, so changing the weather doesn't change who asks for what. A day has one spell at most, and the first two days are always clear. The forecast covers today and tomorrow and is always right. All the numbers are together in `FieldTuning.cs`.
+
+| Weather | What it does |
+| --- | --- |
+| Strong wind | A plane can't land or take off in more wind than `wind` in `data/field-planes.json`, in knots. For the two smallest planes the limit is the crosswind that real planes of the same size were shown to handle, plus one. The others are guesses, and wind here never gets strong enough for the largest jet |
+| Fog | Nobody can land unless a runway has a landing beam (`Strip.Beam`). Takeoffs go ahead, which is kinder than life |
+| Rain | Landings need five more minutes between them |
+| Thunderstorm | No landings, takeoffs, fueling or building outside. Work inside the terminal goes on. Off unless `Aerodrome.Thunderstorms` is set, which is meant as a sandbox option. There is no switch in the menus yet |
+
+`Clash` names the weather like any other reason a time doesn't fit. A booked flight still due in it an hour before gets the first time afterwards that fits (`WaitOut`), with a message, a note in the schedule and a small loss of goodwill. It is never cancelled. When the player asks a pilot to move out of bad weather, only the minutes beyond it count against their patience. A plane that would reach the runway too late stays parked. One caught at the runway turns back, or takes off after all if planes behind it leave it no way back for ten minutes. A plane already circling when the weather arrives still lands.
+
+A visitor that has to stay longer keeps its parking place, and whoever is booked on it next gets another one (`MakeRoom`), or comes later if there is none. A visiting jet whose guests call during bad weather gets the first time after it, and they don't blame the airport.
+
+`ClearSkies` switches weather off. `SimRunner -- pace 24` measures how long the stage takes over 24 starts, `-clear` without weather and `-storms` with thunderstorms. In the game, `--storms on` allows them.
+
 ## The game
 
 | File | Job |
@@ -139,7 +157,7 @@ Before setting off, a plane follows who waits for whom: promises, planes queued 
 | `Main.cs` | Title pages, starting and loading airports, save files |
 | `CrowdTest.cs` | The performance test on the title screen |
 
-The airfield's sounds fade at the pace of a real clock, whatever the game speed. Machines get quieter as the clock speeds up, and at most about ten short sounds start each second. While paused, machines stop and the countryside goes on. Nature has places too: leaves rustle in the real trees, gusts travel over the open grass, and each bird sings from one tree or meadow for a while. To check a change without hearing it, record a run with `--write-movie`, which keeps the sound, and measure it. The airline stages have only the building and button sounds.
+The airfield's sounds fade at the pace of a real clock, whatever the game speed. Machines get quieter as the clock speeds up, and at most about ten short sounds start each second. While paused, machines stop and the countryside goes on. Nature has places too: leaves rustle in the real trees, gusts travel over the open grass, and each bird sings from one tree or meadow for a while. Rain is heard on the ground and drumming on roofs, strong wind rises in the gusts, and birds go quiet. Thunder comes three seconds after a flash for each kilometre, softer and duller the farther away. It lands with a heavy blow before it rolls off, and the rain makes way for it for a few seconds. To check a change without hearing it, record a run with `--write-movie`, which keeps the sound, and measure it. The airline stages have only the building and button sounds.
 
 Music is made ahead of time, unlike the other sounds. `python3 art/music.py field` writes `game/music/field.ogg`, and without a name it writes all five in about a minute (it needs numpy, scipy and ffmpeg). Each title has a song of its own, with its own tune, chords, rhythm and pace. An early version used one tune for all five, and they sounded like the same song. `art/band.py` holds the instruments. A piece is written into a circle, so echoes at the end carry on at the start and the loop has no seam. The script also reports clashing notes. Each part is set to a measured loudness, and whole tracks to about -20 LUFS. `AirportTitle.Tune` picks the track, and falls back to the usual title for the stage when none is chosen.
 
@@ -181,7 +199,7 @@ godot --path game -- --play starter --until 06:50 --why MA118 --shot out.png
 
 `--tryui` clicks through the building tools, or through a first campaign day, and says which work. `--view x,z,turn,tilt,distance` places the camera, `--overlay crowding` colors the floor, `--panel review` opens a window and `--crowdtest 12` runs the performance test with 12 seconds a step.
 
-`--light 21:30` shows any hour of the day without changing the simulation, `--weather rain` shows a kind of weather (see below), `--lights on` gives the small airfield its lights, and `--nohud` hides the panels.
+`--light 21:30` shows any hour of the day without changing the simulation, `--weather rain` shows a kind of weather (see below), `--lights on` gives the small airfield its lights, and `--quality`, `--lightning` and `--town` are explained below, and `--nohud` hides the panels.
 
 ## Models and airline paint
 
@@ -202,15 +220,31 @@ Parked planes line up by their front door, so stairs and passengers meet the doo
 
 ## Night and weather
 
-Both are pictures only. No flight, price or rule knows about them yet.
+Lights are a picture only. What weather does to flights is under [Weather and flights](#weather-and-flights), and the small airfield's sky follows its forecast. The airline stages are always clear.
 
 - **Lights.** The airline stages always have theirs. The small airfield has none until something sets `FieldView.HasLights`, which is meant for the moment night flying is unlocked. Dirt runways get edge and end lamps. Runways that are paved all the way also get approach lamps and the four slope lights that turn from white to red when seen from too low.
 - **Colors** follow real American airfields: blue along taxiways, white along runways with amber near the end you are heading for, green at the start and red at the end. A lamp can show another color to each side. The distances between lamps and how bright they are were chosen by eye.
 - **Light on the ground** is drawn as flat shapes that multiply what is under them, not as real light sources, so hundreds cost a few draw calls. They don't light up people or vehicles.
 - **Weather.** Set `Weather.Target` to a `Conditions` and the sky changes over in some seconds. `Conditions.Named` lists clear, calm, breezy, overcast, drizzle, rain, storm, fog, haze and gale. `--weather "rain 14 180"` adds a wind speed in m/s and the direction it comes from. The default is clear.
-- **Rain** is moved by the graphics card in a box that follows the camera. The ground takes 18 seconds to get wet and 70 to dry. Lamps are mirrored where the ground is paved. The terminal, which is shown without its roof, stays dry.
-- **Fog** gets thinner when the camera is high up, so the airport can still be run in it.
-- **Wind** turns and lifts the windsock, which stands straight out at about 15 knots like real ones, and moves grass, trees, clouds, smoke, fog and rain.
+- **Rain** is moved by the graphics card, in one box near the camera and a larger one behind it. Drops under a lamp catch its light. Splashes land on paving near where the camera looks, vehicles and fast planes throw up spray, and most people outdoors open an umbrella. The ground takes 18 seconds to get wet and 70 to dry. Buildings that are shown without their roof stay dry. `Weather.Shelter` gets their outline whenever something is built: a map of tiles for the airline terminal, rectangles for the private terminal and its wings. No drop falls inside, and rain and fog are left out wherever a room is what you see behind them, which `shelter.gdshaderinc` works out from the depth picture. `Weather.Unroofed` turns that second part off while a roof is drawn.
+- **Wet ground** mirrors the world. `WetMirror` draws the scene a second time from below the ground, and the ground shader lays that over itself, sharp in puddles and blurred on damp paving. Things on `Graphics.Unmirrored` are left out. It only runs while the ground is wet.
+- **Fog** gets thinner when the camera is high up, so the airport can still be run in it. At night the airport's lamps light it, and show the cones of their light.
+- **Wind** turns and lifts the windsock, which stands straight out at about 15 knots like real ones, and moves grass, trees, leaves, clouds and their shadows, smoke, fog and rain.
+- **Lightning** is off until something sets `Weather.Lightning.Amount` (0 to 1, about how often), or the game starts with `--lightning 1`. A flash swells and fades once in about a second, and the next comes at least five seconds later. `Graphics.Flashes` makes them softer or hides them (`--flashes soft`). `Weather.Flashed` is raised at each flash with its place and strength, also when it is hidden, so that thunder can follow. `--flash 1` holds one flash still for a picture.
+- **Horizon.** `Horizon.cs` makes hills, mountains and a town to the north. The hills stay low to the east and west, where runways point. `TownSize` on `FieldView` and `WorldView` goes from 1, a village, to 6, a big city. The meaning of each number is in the code: one for each stage, recreational to hub. `--town 5` shows one. The same plan is used at every size, so the town grows around what was there.
+
+### Quality levels
+
+`Graphics.cs` has four settings, each Low, Medium, High (the default) or Ultra. They can change at any time, so a settings menu only has to set them. `--quality low` sets all of them.
+
+| Setting | Low | Medium | High | Ultra |
+| --- | --- | --- | --- | --- |
+| Rain | Few drops, no splashes | About half | Most | All |
+| Reflections | Shiny ground only | Lamps are mirrored | Everything, at half size | Everything, at full size |
+| Fog | By distance only | Drifting banks, light cones | Same | Same |
+| Light | Hard shadows | Soft shadows and corners | Softer shadows | Softest, with bounced light |
+
+A rainy noon at the starter terminal takes 167 draw calls on Low, 228 on Medium and 419 on High. Reflections are the largest part, because they draw the scene twice, and they cost nothing when it is dry.
 
 None of this has been measured on a real graphics card yet.
 

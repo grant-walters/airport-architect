@@ -1,0 +1,58 @@
+namespace AirportSim;
+
+/// <summary>Who may count on a parking place, and putting right what older versions left behind.</summary>
+public sealed partial class Aerodrome
+{
+    /// <summary>Builders are about to take it away, so nobody new may count on it.</summary>
+    bool Going(Thing s) => Jobs.Exists(j => j.Kind == JobKind.Remove && j.Thing!.Id == s.Id);
+
+    /// <summary>
+    /// Before a visitor stays longer: gives everyone booked on the same spot until then another one. Returns the first who can't get one, or null.
+    /// Nothing changes unless it is for real.
+    /// </summary>
+    Trip? MakeRoom(Trip t, double until, bool really, List<Trip>? all = null)
+    {
+        if (!t.Visitor) return null; Trip? stuck = null; var was = new List<(Trip o, int spot)>();
+        foreach (var o in Trips.Where(o => o != t && o.State == TripState.Booked && o.Spot == t.Spot && !o.Moves[0].Done && o.Moves[0].At - 10 < until).OrderBy(o => o.Moves[0].At).ToList())
+            if (FreeSpot(o, o.Moves[0].At, GoneBy(o), t.Spot) is { } other) { was.Add((o, o.Spot)); o.Spot = other.Id; if (really) Measure(o); } else { stuck ??= o; all?.Add(o); }
+        if (!really) foreach (var (o, spot) in was) o.Spot = spot;
+        return stuck;
+    }
+    /// <summary>A visitor stays longer than planned, whatever that does to the bookings after it.</summary>
+    void StaysOn(Trip t, double until)
+    {
+        var late = new List<Trip>(); MakeRoom(t, until, true, late);
+        foreach (var o in late) Tell($"{o.Name} may find no free spot {When(o.Moves[0].At)}, because {t.Name} is still here.", -1);
+    }
+    static string Outstays(Trip o) => $"{o.Name} is booked on that spot from {Planner.Clock(o.Moves[0].At % 1440)}, and no other is free.";
+
+    /// <summary>A flight that ended before it began leaves its plane free for the next one.</summary>
+    void LetGo(Trip t)
+    {
+        foreach (var c in Crafts) if (c.Trip == t.Id && c.State != CraftState.Away) { c.Trip = 0; c.PumpWait = -1; }
+        foreach (var p in Parties) if (p.Trip == t.Id && WantsToFly(p)) GoHome(p);
+    }
+    /// <summary>A takeoff was moved to much later, so people who came for it go home, and come back in time for the new one.</summary>
+    void ComeBackLater(Trip t)
+    {
+        if (t.Next is { Landing: false, Started: false } m && m.At > Now + FieldTuning.WaitAboard) foreach (var p in Parties) if (p.Trip == t.Id && WantsToFly(p)) GoHome(p);
+    }
+    static bool WantsToFly(Party p) => p.State is PartyState.Driving or PartyState.ToPlane or PartyState.Aboard;
+
+    /// <summary>
+    /// Games from before this version can hold planes that still wait for a flight that was called off, with the people for it, and planes and leases
+    /// whose place has been taken away. Those pilots would never fly again.
+    /// </summary>
+    void Mend()
+    {
+        bool Alive(int trip) => Trips.Exists(t => t.Id == trip && t.State == TripState.Booked);
+        foreach (var c in Crafts) if (c.Trip != 0 && c.Pilot != 0 && c.State != CraftState.TakingOff && !Alive(c.Trip)) { c.Trip = 0; c.PumpWait = -1; }
+        foreach (var p in Parties) if (WantsToFly(p) && !Alive(p.Trip)) GoHome(p);
+        foreach (var p in Locals.Where(p => Ground.Find(p.Home) is null).ToList()) { Crafts.RemoveAll(c => c.Pilot == p.Id); Tell($"{p.Name} had no place to park any more and left.", -1); Leave(p); }
+        foreach (var c in Crafts.Where(c => c.State == CraftState.Parked && Ground.Find(c.At) is null).ToList())
+        {
+            if (c.Pilot != 0) { c.At = Pilots.Find(p => p.Id == c.Pilot)!.Home; c.Pos = ParkPoint(Ground.Find(c.At)!, c); continue; }
+            Crafts.Remove(c); if (Trips.Find(t => t.Id == c.Trip) is { State: TripState.Booked } t) End(t, "their spot was taken away");
+        }
+    }
+}

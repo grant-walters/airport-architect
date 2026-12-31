@@ -96,7 +96,7 @@ public sealed partial class Aerodrome
     /// <summary>Guests go out once the plane is fueled and it is nearly time.</summary>
     void MaybeBoard(Party p, Thing home)
     {
-        if (Trips.Find(t => t.Id == p.Trip) is not { State: TripState.Booked, Next: { Landing: false } m } t || Crafts.Find(c => c.Id == t.Craft) is not { } c) { p.Departing = false; SendRide(new Trip { Id = p.Trip }, false); return; }
+        if (Trips.Find(t => t.Id == p.Trip) is not { State: TripState.Booked, Next: { Landing: false } m } t || Crafts.Find(c => c.Id == t.Craft) is not { } c || m.At > Now + FieldTuning.WaitAboard) { p.Departing = false; SendRide(new Trip { Id = p.Trip }, false); return; }
         bool cart = home.Open("car"); var path = ToPlaneFrom(home, c); if (Now < m.At - WalkMinutes(path, cart) - ExecutiveTuning.BoardEarly || c.State != CraftState.Parked) return;
         if (t.WantsFuel && !c.Fueled && !UsesPump(c.Type) && Now < m.At + 5) return;
         p.State = PartyState.ToPlane; p.Cart = cart; p.Path = path; p.Leg = 0; p.Pos = path[0];

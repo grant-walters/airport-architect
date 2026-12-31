@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 
 namespace AirportSim;
 
-public enum JobKind { Build, Move, Remove, Surface, Clear, NewStrip, Extend, Pave, Desk, Room, Lights }
+public enum JobKind { Build, Move, Remove, Surface, Clear, NewStrip, Extend, Pave, Desk, Room, Lights, Beam }
 
 /// <summary>Something builders have been asked to do. It is paid for when ordered.</summary>
 public sealed class Work
@@ -32,6 +32,8 @@ public sealed class Truck
 {
     public int Id, Job, Strip; public BuilderState State; public Vector2 Pos; public float Heading; public Vector2[] Path = []; public int Leg;
     public Vector2 Site; public float WalkLeft;
+    /// <summary>It waits for a runway to come free, and whether it is just now moving aside for a plane.</summary>
+    public bool Waits, Aside;
 }
 
 public sealed partial class Aerodrome
@@ -238,7 +240,7 @@ public sealed partial class Aerodrome
     {
         JobKind.Build => $"Build a {j.Thing!.Def.Name.ToLowerInvariant()}", JobKind.Move => $"Move the {j.Thing!.Def.Name.ToLowerInvariant()}", JobKind.Remove => $"Take away a {j.Thing!.Def.Name.ToLowerInvariant()}",
         JobKind.Surface => $"{(j.To == Cover.Road ? "Road" : j.To == Cover.Taxiway ? "Paved taxiway" : "Dirt taxiway")}, {j.Tiles.Count} tiles", JobKind.Clear => $"Clear {j.Tiles.Count} tiles",
-        JobKind.NewStrip => $"New runway, {j.After!.Length * Grounds.Cell:F0} metres", JobKind.Extend => $"Lengthen the runway to {j.After!.Length * Grounds.Cell:F0} metres", JobKind.Pave => $"Pave the runway, {j.Sections.Count * Grounds.Cell:F0} metres", JobKind.Room => $"{ComfortPlan.Room(j.Room).Name} in the terminal", JobKind.Lights => "Runway lights", _ => "Front desk in the shed",
+        JobKind.NewStrip => $"New runway, {j.After!.Length * Grounds.Cell:F0} metres", JobKind.Extend => $"Lengthen the runway to {j.After!.Length * Grounds.Cell:F0} metres", JobKind.Pave => $"Pave the runway, {j.Sections.Count * Grounds.Cell:F0} metres", JobKind.Room => $"{ComfortPlan.Room(j.Room).Name} in the terminal", JobKind.Lights => "Runway lights", JobKind.Beam => "Landing beam for the runway", _ => "Front desk in the shed",
     };
 
     public int BuildersOn(Work j) => Trucks.Count(t => t.Job == j.Id && t.State == BuilderState.Working && t.WalkLeft <= 0) * FieldTuning.BuildersPerTruck;
@@ -246,7 +248,7 @@ public sealed partial class Aerodrome
     /// <summary>Where the work is going on right now.</summary>
     public Vector2 SiteOf(Work j) => j.Kind switch
     {
-        JobKind.Build or JobKind.Move or JobKind.Remove => j.Thing!.Center, JobKind.Desk => Shed.Center, JobKind.Room => (Terminal ?? Shed).Center,
+        JobKind.Build or JobKind.Move or JobKind.Remove => j.Thing!.Center, JobKind.Desk => Shed.Center, JobKind.Beam => BeamSpot(Ground.Strips.Find(s => s.Id == j.Strip)!), JobKind.Room => (Terminal ?? Shed).Center,
         JobKind.Lights => Ground.Strips.Find(s => s.Id == j.Strip) is { } l ? l.Section((int)((l.Length - 1) * j.Progress)) + new Vector2(-l.Along.Y, l.Along.X) * (l.Wide * Grounds.Cell / 2 + 5) : default,
         JobKind.Surface or JobKind.Clear => Grounds.Mid(j.Tiles[Math.Min(j.Done, j.Tiles.Count - 1)]),
         JobKind.Pave => Ground.Strips.Find(s => s.Id == j.Strip)!.Section(j.Sections[Math.Min(j.Done, j.Sections.Count - 1)]),
@@ -259,6 +261,7 @@ public sealed partial class Aerodrome
     /// <summary>Why builders can't do anything on this job just now, or null.</summary>
     string? Blocked(Work j)
     {
+        if (Lightning && j.Kind is not (JobKind.Desk or JobKind.Room)) return "Waiting for the thunderstorm to pass";
         switch (j.Kind)
         {
             case JobKind.Pave:
@@ -316,16 +319,18 @@ public sealed partial class Aerodrome
                 var o = Ground.Find(j.Thing!.Id)!; (o.X, o.Y, o.Rot) = (j.Thing.X, j.Thing.Y, j.Thing.Rot);
                 foreach (var c in Crafts.Where(c => c.At == o.Id)) { c.Pos = ParkPoint(o, c); c.Heading = Angle(-o.Front); }
                 break;
+            case JobKind.Remove when j.Thing!.Parks && Ground.Find(j.Thing.Id) is { } used && CantRemove(used) is { } why: Tell($"The {used.Def.Name.ToLowerInvariant()} stays. {why}", -1); return;
             case JobKind.Remove: FuelTrucks.RemoveAll(f => f.Depot == j.Thing!.Id); Ground.Things.RemoveAll(t => t.Id == j.Thing!.Id); Earn(MoneyKind.Returned, MathF.Round(j.Thing!.Def.Cost * FieldTuning.SellShare)); break;
             case JobKind.NewStrip: Ground.Strips.Add(j.After!); break;
             case JobKind.Extend: var was = Ground.Strips.Find(s => s.Id == j.Strip)!; was.X = j.After!.X; was.Y = j.After.Y; was.Length = j.After.Length; was.Paved = j.After.Paved; break;
             case JobKind.Pave: Ground.Strips.Find(s => s.Id == j.Strip)!.Closed = Closure.Open; break;
             case JobKind.Desk: Shed.Desk = true; break;
+            case JobKind.Beam: Ground.Strips.Find(s => s.Id == j.Strip)!.Beam = true; break;
         }
         busyTiles.ExceptWith(j.Tiles);      // finished, so planes may be timed over them
         timed = []; foreach (var t in Trips.Where(t => t.State != TripState.Over)) Measure(t); timed = null;
         string lacks = j.Kind == JobKind.Build && Ground.Lacks(j.Thing!) is { } l ? " " + l : "";
-        Tell($"Finished: {JobTitle(j)}.{lacks}", lacks.Length > 0 ? -1 : 1, j.Kind == JobKind.Desk ? Shed.Center : j.Kind == JobKind.Room ? Terminal?.Center : SiteOfDone(j));
+        Tell($"Finished: {JobTitle(j)}.{lacks}", lacks.Length > 0 ? -1 : 1, j.Kind is JobKind.Desk or JobKind.Beam ? SiteOf(j) : j.Kind == JobKind.Room ? Terminal?.Center : SiteOfDone(j));
     }
     Vector2 SiteOfDone(Work j) => j.Thing?.Center ?? j.After?.Section(j.After.Length / 2) ?? (j.Tiles.Count > 0 ? Grounds.Mid(j.Tiles[^1]) : Ground.Strips.Find(s => s.Id == j.Strip)?.Section(0) ?? default);
 
@@ -387,9 +392,40 @@ public sealed partial class Aerodrome
     }
     readonly int[] part = new int[Grounds.Cells]; bool joined;
 
+    /// <summary>A truck that waits at a runway moves off the way of a plane that comes by, or the two would wait for each other forever.</summary>
+    bool MakeWay(Truck t)
+    {
+        foreach (var c in Crafts)
+        {
+            if (c.State != CraftState.Taxiing || Vector2.Distance(c.Pos, t.Pos) > FieldTuning.TruckSeesPlane) continue;
+            float near = Off(t.Pos, c); if (near >= FieldTuning.TruckRoom) continue;
+            // The direction that leads away from its way fastest, over open ground.
+            Vector2 best = default; float most = near + 0.01f, step = FieldTuning.TruckGrassSpeed * Tuning.Tick;
+            for (int i = 0; i < 16; i++)
+            {
+                float turn = i * MathF.Tau / 16; var p = t.Pos + new Vector2(MathF.Cos(turn), MathF.Sin(turn)) * step; var (x, y) = Grounds.CellOf(p);
+                if (!Grounds.In(x, y) || Shut(Grounds.At(x, y)) || Ground.StripAt(x, y) is not null) continue;
+                if (Off(p, c) is var off && off > most) { most = off; best = p; }
+            }
+            if (best == default) continue;
+            t.Heading += Math.Clamp(MathF.IEEERemainder(Angle(best - t.Pos) - t.Heading, MathF.Tau), -0.2f, 0.2f); t.Pos = best; return true;
+        }
+        return false;
+        static float Off(Vector2 p, Craft c)
+        {
+            float least = Vector2.Distance(p, c.Pos); var from = c.Pos;
+            for (int i = c.Leg; i < c.Path.Length && Vector2.Distance(from, c.Pos) < FieldTuning.TruckSeesPlane * 2; i++)
+            {
+                var d = c.Path[i] - from; float k = d.LengthSquared() < 1e-6f ? 0 : Math.Clamp(Vector2.Dot(p - from, d) / d.LengthSquared(), 0, 1);
+                least = MathF.Min(least, Vector2.Distance(p, from + d * k)); from = c.Path[i];
+            }
+            return least;
+        }
+    }
+
     void StepTruck(Truck t)
     {
-        if (t.WalkLeft > 0) t.WalkLeft -= Tuning.Tick;
+        t.Waits = t.Aside = false; if (t.WalkLeft > 0) t.WalkLeft -= Tuning.Tick;
         if (t.State != BuilderState.Driving && !(t.State == BuilderState.Idle && t.Strip != 0)) return;
         // Never on a runway that a plane is using or about to use.
         var here = Ground.Strips.Find(s => s.Covers(Grounds.CellOf(t.Pos).x, Grounds.CellOf(t.Pos).y));
@@ -399,7 +435,7 @@ public sealed partial class Aerodrome
             var (x, y) = Grounds.CellOf(t.Path[t.Leg]);
             if (Ground.StripAt(x, y) is { } s && t.Strip != s.Id && here != s)
             {
-                if (s.ClosedAt(Now) ? Crafts.Exists(c => c.Strip == s.Id) : !StripFree(s)) return;
+                if (s.ClosedAt(Now) ? Crafts.Exists(c => c.Strip == s.Id) : !StripFree(s)) { t.Waits = true; t.Aside = MakeWay(t); return; }
                 if (!s.ClosedAt(Now)) t.Strip = s.Id;
             }
         }

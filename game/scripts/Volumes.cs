@@ -5,7 +5,7 @@ using Godot;
 namespace AirportGame;
 
 /// <summary>What a volume slider is for.</summary>
-public enum Channel { Everything, Planes, Vehicles, Builders, Nature, Buttons, Music }
+public enum Channel { Everything, Planes, Vehicles, Builders, Nature, Weather, Buttons, Music }
 
 /// <summary>
 /// The volume sliders and what they do. Halfway is the balance the game was made with, so there is as much room to turn something
@@ -17,7 +17,7 @@ public static class Volumes
     static readonly (Channel channel, string name, string help)[] rows =
     [
         (Channel.Everything, "Everything", "All sound in the game"), (Channel.Planes, "Planes", "Engines, takeoffs and landings"), (Channel.Vehicles, "Cars and trucks", "Also car doors and the fuel pump"),
-        (Channel.Builders, "Builders", "Digging, hammering and sawing"), (Channel.Nature, "Nature", "Birds, wind, leaves and crickets"), (Channel.Buttons, "Buttons and tools", "Clicks, and the sounds of placing things"),
+        (Channel.Builders, "Builders", "Digging, hammering and sawing"), (Channel.Nature, "Nature", "Birds, a light breeze, leaves and crickets"), (Channel.Weather, "Weather", "Rain, strong wind and thunder"), (Channel.Buttons, "Buttons and tools", "Clicks, and the sounds of placing things"),
         (Channel.Music, "Music", "A different tune for each airport title"),
     ];
     static readonly float[] level = Enumerable.Repeat(Half, Enum.GetValues<Channel>().Length).ToArray(); static readonly AudioEffectLowPassFilter haze = new() { CutoffHz = 14000, Resonance = 0.5f }; static bool ready;

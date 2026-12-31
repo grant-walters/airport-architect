@@ -11,6 +11,7 @@ namespace AirportGame;
 /// --menu new --name Tylero fills in the name and --titles opens the title list, --fire engine|spill, --until 06:15, --shot file.png, --view x,z,yaw,pitch,dist,
 /// --run [seconds] keeps the clock going after --until instead of pausing, --speed 4 sets how fast, for clips with --write-movie,
 /// --light 21:30 shows another hour, --weather rain|storm|fog|gale and more shows weather, --lights on gives the small airfield its lights,
+/// --quality low|medium|high|ultra, --lightning 1 for thunderstorms, --flashes off|soft|full, --flash 1 holds a flash still, --town 0 to 6 for the size of the town,
 /// --overlay crowding, --why SP210, --panel flights|offers|airlines|grants|money|airport|review, --crowdtest [seconds per step].
 /// </summary>
 public partial class Main : Node
@@ -23,6 +24,7 @@ public partial class Main : Node
         AddChild(new Sounds()); AddChild(new Music()); var a = OS.GetCmdlineUserArgs();
         for (int i = 0; i < a.Length; i++)
             if (a[i].StartsWith("--")) Args[a[i][2..]] = i + 1 < a.Length && !a[i + 1].StartsWith("--") ? a[i + 1] : "";
+        Graphics.Start();
         if (Args.ContainsKey("crowdtest")) Show(new CrowdTest(this));
         else if (Args.TryGetValue("play", out var preset) && preset is "campaign" or "sandbox")
         {
@@ -40,6 +42,17 @@ public partial class Main : Node
 
     /// <summary>Closing the window saves, like going to the title screen does.</summary>
     public override void _Notification(int what) { if (what != NotificationWMCloseRequest || Args.Count > 0) return; if (screen is GameScreen { Career: not null } game) game.Save(); if (screen is FieldScreen field) field.Save(); }
+
+    /// <summary>
+    /// However the game is closed, work on other cores ends first. Godot 4.8 can wait forever while closing if small jobs, such as
+    /// preparing shaders, are still in line (WorkerThreadPool::exit_languages_threads: threads that went to sleep while the line wasn't
+    /// empty are never woken). Low priority jobs run in order, so once one at the end of the line is done, the line is empty.
+    /// </summary>
+    public override void _ExitTree()
+    {
+        if (!AirportSim.Background.Finish(3000)) GD.PrintErr("Closed while work on other cores was still going.");
+        WorkerThreadPool.WaitForTaskCompletion(WorkerThreadPool.AddTask(Callable.From(() => { }), false, "last in line"));
+    }
 
     /// <summary>The airport's title picks the music, and the player can change it at any time.</summary>
     public override void _Process(double delta) => Music.For(screen switch
@@ -77,7 +90,7 @@ public partial class Main : Node
 
     public void ShowMenu()
     {
-        var col = Page("Airport Architect", "Build 9, with a draft of the executive stage. This game was created by AI.");
+        var col = Page("Airport Architect", "Build 10, with weather, music and a draft of the executive stage. This game was created by AI.");
         var saved = Saves.Airports();
         if (saved.Count > 0) { var last = saved[0]; Item(col, $"Continue {last.Name} ({last.Code}), day {last.Day}", "Your most recent airport", () => Load(last.Slot)); }
         Item(col, "New airport", "Start a campaign or a sandbox", ShowNew);

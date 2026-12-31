@@ -68,7 +68,7 @@ The recreational airfield has its own simulation and picture. Tested with 100 an
 | Game code for each frame, ordinary airfield | 0.93 ms | 0.38 ms |
 | Game code for each frame, 200 planes | 1.24 ms | 0.28 ms |
 
-The frame times come from an optimized build with drawing turned off, before night lights and weather were added (with them, 200 planes take 0.39 ms), and part of the first one is particular to Linux. Nothing here has been measured on a gaming PC yet.
+The frame times come from an optimized build with drawing turned off, before night lights and weather were added (with them, 200 planes take 0.39 ms), and part of the first one is particular to Linux. What a gaming PC says is further down.
 
 | Shortcut | How it works | Why it can't change anything |
 | --- | --- | --- |
@@ -81,7 +81,20 @@ The frame times come from an optimized build with drawing turned off, before nig
 
 Pictures from before and after were compared at several moments by day, at night, in rain and in fog. They were identical, apart from a few pixels where a lamp blinks: when it blinks depends on a number Godot hands out.
 
-**To find out where a frame goes**, start the game with `--play field --days 6 --speed 10 --measure 6`. It shows the airfield complete, without the blur behind the panels, without the panels and without the 3D world, six times each, and prints the frame rate and times. `--scripts` leaves out the drawing. Its numbers need a real graphics card to say anything about drawing. `SimRunner -- busyfield 200 big.json` writes a save with 200 planes to load in the game.
+**To find out where a frame goes**, start the game with `--play field --days 6 --speed 10 --measure 6`. It shows the airfield complete, without the blur behind the panels and without the panels, six times each in turn, then without the 3D world, and prints the frame rate and times. `--scripts` leaves out the drawing. Its numbers need a real graphics card to say anything about drawing. `SimRunner -- busyfield 200 big.json` writes a save with 200 planes to load in the game.
+
+**On a gaming PC** (a Windows desktop with a dedicated graphics card, the ordinary airfield, two runs each, alternating), milliseconds a frame:
+
+| | Before | After |
+| --- | --- | --- |
+| Everything | 1.77 and 1.79 | 1.84 and 1.76 |
+| Of that, game code | 0.13 and 0.13 | 0.08 and 0.08 |
+
+The game code got about 40% faster, but the frame rate, around 560, didn't change, because the graphics card sets the pace there. The gain is for bigger airfields and slower processors.
+
+**Two traps when measuring.** Compare only runs that alternate, or parts within one run: the same build gave 478 frames a second one time and 739 another, for reasons nobody has found. And whatever was measured right after the 3D world came back ran slower, which made the blur behind the panels look two or three times as costly as it is. `--measure` now leaves the 3D world on until everything else has been measured. Turning the panels back on may still have a small effect of the same kind, so treat differences below 0.1 ms with care.
+
+**Tried and dropped:** a blur that works only on the pixels under the panels, instead of making smaller and smaller blurred copies of the whole screen. It looked the same, but whichever of the two came first in the test was the slower one, so it wasn't shown to be faster. The blur costs roughly 0.1 to 0.2 ms a frame, so there is little to win.
 
 **Not done:** finding the nearest free time for a request takes about 0.15 ms per request, several times a second while the panels are open. It is fine for today's handful of requests, but would be the next thing to look at.
 

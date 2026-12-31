@@ -2,10 +2,12 @@ shader_type spatial;
 render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
 // Banks of fog that drift over the ground. A few flat sheets above each other, soft where they meet anything.
 global uniform float mist;
+global uniform float night;
 global uniform vec2 blown;
 uniform vec3 tone : source_color = vec3(0.8);
 uniform float layer = 0.0;
-uniform vec4 roof = vec4(0.0);
+uniform vec4 roof = vec4(0.0);      // the building area, where fog is thinner
+#include "res://shaders/shelter.gdshaderinc"
 uniform sampler2D depth : hint_depth_texture, filter_nearest, repeat_disable;
 varying vec3 at;
 float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -22,5 +24,5 @@ void fragment() {
 	float inside = smoothstep(-3.0, 3.0, min(min(at.x - roof.x, roof.z - at.x), min(at.z - roof.y, roof.w - at.z)));
 	float above = mix(1.0, 0.62, smoothstep(50.0, 260.0, CAMERA_POSITION_WORLD.y));      // thinner from high up, so the airport can still be run
 	ALBEDO = tone;
-	ALPHA = bank * mist * 0.36 * above * smoothstep(0.0, 5.0, behind) * smoothstep(2.0, 18.0, dist) * mix(0.35, 1.0, smoothstep(0.02, 0.25, slant)) * smoothstep(1700.0, 900.0, dist) * (1.0 - inside * 0.85);
+	ALPHA = bank * mist * mix(0.30, 0.46, night) * above * smoothstep(0.0, 5.0, behind) * smoothstep(2.0, 18.0, dist) * mix(0.35, 1.0, smoothstep(0.02, 0.25, slant)) * smoothstep(1700.0, 900.0, dist) * (1.0 - inside * 0.85) * open_air(v.xyz / v.w, INV_VIEW_MATRIX);
 }

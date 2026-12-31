@@ -13,7 +13,7 @@ public partial class CameraRig : Node3D
 
     public override void _Ready()
     {
-        Cam = new Camera3D { Fov = 50, Near = 0.15f, Far = 4000, Current = true };
+        Cam = new Camera3D { Fov = 50, Near = 0.15f, Far = 7500, Current = true };
         AddChild(Cam);
         Snap();
     }

@@ -20,7 +20,8 @@ public partial class Paving : Node3D
     public float Inner = 15, Outer = 10;
     Task<(byte[] edges, byte[]? soil)>? working; bool again;
     readonly ShaderMaterial ground = new() { Shader = GD.Load<Shader>("res://shaders/ground.gdshader") };
-    readonly MeshInstance3D paint = new() { CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+    public ShaderMaterial Ground => ground;
+    readonly MeshInstance3D paint = new() { Layers = Graphics.Unmirrored, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
     readonly List<Vector3> at = []; readonly List<Color> colors = []; readonly List<int> order = [];
     readonly float[][] depth = [[], [], [], [], [], []];
 
@@ -114,7 +115,7 @@ public partial class Paving : Node3D
     public void End() { Show(Work(filled)); Paint(); }
 
     /// <summary>Like End, but works out the edges on other cores, so building a tile at a time never makes the picture stutter.</summary>
-    public void EndSoon() { Paint(); if (working is not null) { again = true; return; } var copy = Array.ConvertAll(filled, f => (bool[])f.Clone()); working = Task.Run(() => Work(copy)); }
+    public void EndSoon() { Paint(); if (working is not null) { again = true; return; } var copy = Array.ConvertAll(filled, f => (bool[])f.Clone()); working = AirportSim.Background.Run(() => Work(copy)); }
     public override void _Process(double delta)
     {
         if (working is not { IsCompleted: true } done) return;
