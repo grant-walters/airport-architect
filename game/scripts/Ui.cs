@@ -41,9 +41,11 @@ public static class Ui
         return t;
     }
 
-    static ShaderMaterial? frost;
+    static ShaderMaterial? frost; static readonly List<WeakReference<Control>> glazed = []; static bool frosted = true;
+    /// <summary>Can be turned off to measure what the blur costs.</summary>
+    public static bool Frosted { set { frosted = value; foreach (var g in glazed) if (g.TryGetTarget(out var c) && GodotObject.IsInstanceValid(c)) c.Material = value ? frost : null; } }
     /// <summary>Makes a panel frosted glass.</summary>
-    public static T Glass<T>(T panel) where T : Control { panel.Material = frost ??= new() { Shader = GD.Load<Shader>("res://shaders/frost.gdshader") }; return panel; }
+    public static T Glass<T>(T panel) where T : Control { frost ??= new() { Shader = GD.Load<Shader>("res://shaders/frost.gdshader") }; if (frosted) panel.Material = frost; glazed.Add(new(panel)); return panel; }
 
     public static Label Text(string s, int size = 15, Color? c = null, bool wrap = false)
     {

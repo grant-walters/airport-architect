@@ -72,18 +72,12 @@ public sealed partial class Aerodrome
     /// <summary>The cheapest way from any start to any goal, both ends included, or null.</summary>
     List<int>? FindRoute(IEnumerable<int> from, Func<int, bool> goal)
     {
-        var cost = new Dictionary<int, float>(); var back = new Dictionary<int, int>(); var todo = new PriorityQueue<int, (float, int)>();
-        foreach (int s in from) { cost[s] = 0; back[s] = -1; todo.Enqueue(s, (0, s)); }
-        var done = new HashSet<int>();
-        while (todo.TryDequeue(out int n, out _))
+        var look = Search.Begin(FirstSection + Ground.Strips.Count * SectionsEach);
+        foreach (int s in from) look.Reach(s, 0, -1);
+        while (look.Next(out int n))
         {
-            if (!done.Add(n)) continue;
-            if (goal(n)) { var list = new List<int>(); for (int k = n; k >= 0; k = back[k]) list.Add(k); list.Reverse(); return list; }
-            foreach (var (to, c) in Ways(n))
-            {
-                float now = cost[n] + c; if (cost.TryGetValue(to, out float had) && had <= now) continue;
-                cost[to] = now; back[to] = n; todo.Enqueue(to, (now, to));
-            }
+            if (goal(n)) return look.WayTo(n);
+            foreach (var (to, c) in Ways(n)) look.Reach(to, look.Cost(n) + c, n);
         }
         return null;
     }
@@ -106,6 +100,11 @@ public sealed partial class Aerodrome
     /// <summary>Game minutes a landing or takeoff keeps the runway, before and after its time, from the shape of the taxiways.</summary>
     (double lead, double takes) RunwayMinutes(FieldPlane p, bool landing, Thing? spot)
     {
+        if (timed is not null && spot is not null) { if (!timed.TryGetValue((p.Id, landing, spot.Id), out var known)) timed[(p.Id, landing, spot.Id)] = known = WorkOutMinutes(p, landing, spot); return known; }
+        return WorkOutMinutes(p, landing, spot);
+    }
+    (double lead, double takes) WorkOutMinutes(FieldPlane p, bool landing, Thing? spot)
+    {
         var s = Ground.Strips.Find(s => s.CantUse(p) is null); if (s is null || spot is null) return (landing ? ApproachMinutes(p) : 0, 6);
         static double Half(double seconds) => Math.Round(seconds / Tuning.SecondsPerGameMinute * 2, MidpointRounding.AwayFromZero) / 2;
         float taxi = s.AllPaved ? FieldTuning.PavedTaxi : FieldTuning.DirtTaxi;
@@ -119,6 +118,8 @@ public sealed partial class Aerodrome
         double begin = 5 + before * Grounds.Cell / taxi - 3 * Tuning.SecondsPerGameMinute;       // it sets off three minutes early
         return (Half(Math.Max(0, -begin)), Half(Math.Max(0, begin) + 3 + (run > 1 ? 6 : 0) + run * Grounds.Cell / taxi + p.Speed / (s.AllPaved ? FieldTuning.PavedPull : FieldTuning.DirtPull) + 3));
     }
+    /// <summary>Answers of <see cref="RunwayMinutes"/> while many trips are timed at once and nothing on the ground changes.</summary>
+    Dictionary<(string, bool, int), (double lead, double takes)>? timed;
 
     // ---- Keeping planes apart ----
 

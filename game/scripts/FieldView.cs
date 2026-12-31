@@ -16,7 +16,7 @@ public partial class FieldView : Node3D
     ThingBatch cars = null!, things = null!, sites = null!; Scatter country = null!, grass = null!, wires = null!; PeopleView people = null!;
     readonly Crowd crowd = new(new NavGrid(1, 1), 400);
     readonly Dictionary<long, int> who = []; readonly Dictionary<int, (Color shirt, bool bag)> looks = [];
-    readonly Dictionary<int, PlaneView> planes = [];
+    readonly Dictionary<int, PlaneView> planes = []; readonly HashSet<int> here = [];
     readonly Dictionary<object, (Vector3 was, Vector3 now, float yaw0, float yaw1)> smooth = [];
     Label3D sign = null!, roadside = null!; long stage = -1;
     int shown = -1; long tick = -1; bool first = true;
@@ -297,14 +297,15 @@ public partial class FieldView : Node3D
             return (s.was.Lerp(s.now, alpha), Mathf.LerpAngle(s.yaw0, s.yaw1, alpha));
         }
         // Planes
-        foreach (var (id, n) in planes.ToList()) if (a.Crafts.Find(c => c.Id == id) is not { State: not (CraftState.Away or CraftState.Circling) }) { n.QueueFree(); planes.Remove(id); }
+        here.Clear(); foreach (var c in a.Crafts) if (c.State is not (CraftState.Away or CraftState.Circling)) here.Add(c.Id);
+        if (planes.Count > 0) foreach (var (id, n) in planes) if (!here.Contains(id)) { n.QueueFree(); planes.Remove(id); }
         foreach (var c in a.Crafts)
         {
             if (c.State is CraftState.Away or CraftState.Circling) continue;
             if (!planes.TryGetValue(c.Id, out var node)) { planes[c.Id] = node = new PlaneView(c.Type.Type.Shape, Liveries.For("local-pilots", c.Paint)); AddChild(node); smooth.Remove(c); }
-            var (at, h) = Between(c, At(c.Pos, c.Height), c.Heading); node.Position = at;
+            var (at, h) = Between(c, At(c.Pos, c.Height), c.Heading);
             float pitch = c.State == CraftState.TakingOff && c.Speed > c.Type.Speed - 3 ? Mathf.Min(0.2f, (c.Speed - c.Type.Speed + 3) * 0.02f) : c.Height > 0 ? 0.045f : 0;
-            node.Quaternion = new Quaternion(Vector3.Up, MathF.Atan2(-MathF.Cos(h), -MathF.Sin(h))) * new Quaternion(Vector3.Right, pitch);
+            node.Place(at, new Quaternion(Vector3.Up, MathF.Atan2(-MathF.Cos(h), -MathF.Sin(h))) * new Quaternion(Vector3.Right, pitch));
             node.Running = c.Moves; node.Moving = c.Speed > 0.3f; node.Strobes = c.State is CraftState.Landing or CraftState.TakingOff; node.Animate(dt, Night); node.AddLamps(lamps);
             if (c.Moves && c.Height <= 0 && c.Speed > 9) Dust(at, h, c.Speed);
         }
@@ -325,7 +326,7 @@ public partial class FieldView : Node3D
         people.Draw(crowd, alpha, camera, dt, a.Ticks);
         if (Night > 0.1f) foreach (var (at, k) in homes) if (k > 0) lamps.Add(at + new Vector3(1.2f, 2.6f, -4.6f), new("ffcf8a"), 1.4f * Night, 2);
         lamps.End(); pools.End();
-        if (smooth.Count > 200) smooth.Clear();
+        if (smooth.Count > 200 + a.Crafts.Count * 2) smooth.Clear();
     }
 
     sealed class FieldTrip { public required Driver Driver; public V2[] Path = []; public float Length, Was, Left; public long Tick = -1; }

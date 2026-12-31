@@ -254,7 +254,13 @@ public partial class TodayStrip : Control
     public TodayStrip() : this(null!, null!, () => { }) { }
     public TodayStrip(FieldHud h, Aerodrome a, Action open) { this.h = h; this.a = a; this.open = open; MouseDefaultCursorShape = CursorShape.PointingHand; }
     public override void _GuiInput(InputEvent e) { if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left }) { open(); AcceptEvent(); } }
-    public override void _Process(double delta) => QueueRedraw();
+    int drawn;
+    public override void _Process(double delta)
+    {   // drawn again only when the clock moved or a flight changed
+        var h = new HashCode(); h.Add(a.Ticks); h.Add(Size); h.Add(Look?.Id); foreach (var s in a.Ground.Strips) { h.Add(s.Closed); h.Add(s.ClosedFrom); }
+        foreach (var t in a.Trips) { h.Add(t.Id); h.Add(t.State); foreach (var m in t.Moves) { h.Add(m.At); h.Add(m.Lead); h.Add(m.Takes); h.Add(m.From); h.Add(m.To); h.Add(m.Done); } }
+        int now = h.ToHashCode(); if (now != drawn) { drawn = now; QueueRedraw(); }
+    }
     public string Under(Vector2 p)
     {
         var near = hits.Where(x => x.r.Grow(4).HasPoint(p)).ToList(); if (near.Count > 0) { var (_, t, m) = near.MinBy(x => MathF.Abs(x.r.GetCenter().X - p.X)); return h.About(t, m); }
@@ -282,7 +288,7 @@ public partial class Fuse : Control
 {
     readonly Func<float> left; public Fuse() : this(() => 1) { }
     public Fuse(Func<float> left) { this.left = left; CustomMinimumSize = new(0, 5); MouseFilter = MouseFilterEnum.Ignore; }
-    public override void _Process(double delta) => QueueRedraw();
+    float drawn = -1; public override void _Process(double delta) { float f = left(); if (f != drawn || f <= 0.2f) { drawn = f; QueueRedraw(); } }      // a new size draws it again by itself
     public override void _Draw()
     {
         float f = Math.Clamp(left(), 0, 1); var c = f > 0.5f ? Ui.Accent : f > 0.2f ? Ui.Gold : Ui.Bad; if (f <= 0.2f) c = c with { A = 0.65f + 0.35f * MathF.Sin(Time.GetTicksMsec() * 0.009f) };
