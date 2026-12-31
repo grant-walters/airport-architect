@@ -43,8 +43,16 @@ public partial class Main : Node
     /// <summary>Closing the window saves, like going to the title screen does.</summary>
     public override void _Notification(int what) { if (what != NotificationWMCloseRequest || Args.Count > 0) return; if (screen is GameScreen { Career: not null } game) game.Save(); if (screen is FieldScreen field) field.Save(); }
 
-    /// <summary>However the game is closed, work on other cores ends first.</summary>
-    public override void _ExitTree() { if (!AirportSim.Background.Finish(3000)) GD.PrintErr("Closed while work on other cores was still going."); }
+    /// <summary>
+    /// However the game is closed, work on other cores ends first. Godot 4.8 can wait forever while closing if small jobs, such as
+    /// preparing shaders, are still in line (WorkerThreadPool::exit_languages_threads: threads that went to sleep while the line wasn't
+    /// empty are never woken). Low priority jobs run in order, so once one at the end of the line is done, the line is empty.
+    /// </summary>
+    public override void _ExitTree()
+    {
+        if (!AirportSim.Background.Finish(3000)) GD.PrintErr("Closed while work on other cores was still going.");
+        WorkerThreadPool.WaitForTaskCompletion(WorkerThreadPool.AddTask(Callable.From(() => { }), false, "last in line"));
+    }
 
     /// <summary>The airport's title picks the music, and the player can change it at any time.</summary>
     public override void _Process(double delta) => Music.For(screen switch
