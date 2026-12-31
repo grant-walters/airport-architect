@@ -190,11 +190,12 @@ public sealed partial class Aerodrome
 
     // ---- Leases ----
 
-    [JsonIgnore] public IEnumerable<Thing> FreeHomes => Ground.Things.Where(t => t.Parks && t.Pilot == 0);
+    [JsonIgnore] public IEnumerable<Thing> FreeHomes => Ground.Things.Where(t => t.Parks && t.Pilot == 0 && !Going(t));
 
     /// <summary>Null if this pilot can have this place, or why not.</summary>
     public string? CantLease(Pilot p, Thing home)
     {
+        if (Going(home)) return "Builders are about to take it away.";
         if (home.Pilot != 0) return "Someone else leases it.";
         if (p.WantsHangar && home.Kind != ThingKind.Hangar) return $"{p.Name} wants a hangar.";
         if (Ground.Lacks(home) is { } why) return why;
@@ -275,7 +276,7 @@ public sealed partial class Aerodrome
         if (f.Version > SaveVersion) throw new InvalidDataException("This airport was saved by a newer version of the game.");
         foreach (var t in f.Field.Trips.Where(t => t.State != TripState.Over)) f.Field.Measure(t);      // older saves know less about each flight
         if (f.Version < 2) foreach (var p in f.Field.Pilots) p.Rent = MathF.Round(p.Rent * (p.WantsHangar ? 2 : 1.4f));       // rents were lower before build 9
-        return f.Field;
+        f.Field.Mend(); return f.Field;
     }
 
     static float Angle(Vector2 v) => MathF.Atan2(v.Y, v.X);

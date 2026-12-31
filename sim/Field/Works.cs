@@ -309,6 +309,7 @@ public sealed partial class Aerodrome
                 var o = Ground.Find(j.Thing!.Id)!; (o.X, o.Y, o.Rot) = (j.Thing.X, j.Thing.Y, j.Thing.Rot);
                 foreach (var c in Crafts.Where(c => c.At == o.Id)) { c.Pos = o.Center; c.Heading = Angle(-o.Front); }
                 break;
+            case JobKind.Remove when j.Thing!.Parks && Ground.Find(j.Thing.Id) is { } used && CantRemove(used) is { } why: Tell($"The {used.Def.Name.ToLowerInvariant()} stays. {why}", -1); return;
             case JobKind.Remove: Ground.Things.RemoveAll(t => t.Id == j.Thing!.Id); Earn(MoneyKind.Returned, MathF.Round(j.Thing!.Def.Cost * FieldTuning.SellShare)); break;
             case JobKind.NewStrip: Ground.Strips.Add(j.After!); break;
             case JobKind.Extend: var was = Ground.Strips.Find(s => s.Id == j.Strip)!; was.X = j.After!.X; was.Y = j.After.Y; was.Length = j.After.Length; was.Paved = j.After.Paved; break;
