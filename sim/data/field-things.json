@@ -1,6 +1,6 @@
 [
   { "kind": "tieDown", "name": "Tie-down", "w": 2, "h": 2, "cost": 300, "hours": 1.5, "crew": 2, "upkeep": 0, "needs": "taxiway", "help": "Parking for one small plane. Lease it out or keep it free for visitors." },
-  { "kind": "hangar", "name": "Small hangar", "w": 2, "h": 2, "cost": 1500, "hours": 12, "crew": 6, "upkeep": 6, "needs": "taxiway", "help": "Covered parking for one plane. Tenants pay more rent, fly more and buy more fuel." },
+  { "kind": "hangar", "name": "Small hangar", "w": 2, "h": 2, "cost": 1150, "hours": 12, "crew": 6, "upkeep": 6, "needs": "taxiway", "help": "Covered parking for one plane. Tenants pay more rent, fly more and buy more fuel." },
   { "kind": "pump", "name": "Fuel pump", "w": 2, "h": 2, "cost": 1200, "hours": 5, "crew": 4, "upkeep": 8, "needs": "taxiway", "help": "Refuels one small plane at a time." },
   { "kind": "carPark", "name": "Car park", "w": 2, "h": 2, "cost": 400, "hours": 3, "crew": 4, "upkeep": 0, "needs": "road", "help": "8 parking spaces for pilots and friends." },
   { "kind": "bench", "name": "Picnic bench", "w": 1, "h": 1, "cost": 60, "hours": 0.3, "crew": 2, "upkeep": 0, "needs": "", "help": "Slightly more goodwill per flight. Counts up to 4." },

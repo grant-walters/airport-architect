@@ -180,7 +180,7 @@ public class FieldTests
     public void Calling_work_off_returns_what_is_left()
     {
         var a = New(); a.OrderThing(ThingKind.Hangar, 55, 20, 0); a.Withdraw(a.Jobs[0]); Assert.Equal(6000, a.Money);
-        a.OrderThing(ThingKind.Hangar, 55, 20, 0); while (a.Jobs[0].Progress < 0.5f) a.Step(); float before = a.Money; a.Withdraw(a.Jobs[0]); Assert.InRange(a.Money - before, 700, 800);
+        a.OrderThing(ThingKind.Hangar, 55, 20, 0); while (a.Jobs[0].Progress < 0.5f) a.Step(); float before = a.Money; a.Withdraw(a.Jobs[0]); Assert.InRange(a.Money - before, 535, 615);
         while (a.Trucks[0].State != BuilderState.Idle || Vector2.Distance(a.Trucks[0].Pos, a.Shed.Center) > 20) a.Step();
     }
 
