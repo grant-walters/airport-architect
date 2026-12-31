@@ -175,9 +175,9 @@ public sealed partial class Aerodrome
         if (day > Dusk || day < Dawn)
         {   // nobody can leave in the dark
             t.Dark = day > Dusk; m.At = Math.Floor(want / 1440 + (day > Dusk ? 1 : 0)) * 1440 + Dawn + 45; while (Clash(t, m, m.At) is not null && m.At % 1440 < Dusk) m.At += FieldTuning.SlotStep;
-            t.Wanted = m.At; Earn(MoneyKind.VisitorParking, NightFee(t)); Tell($"{t.Name} wanted to leave at {Planner.Clock(day)}, but it's too dark here. They stay the night{(t.Dark ? " and aren't happy about it" : "")}.", -1, at); return;
+            t.Wanted = m.At; Earn(MoneyKind.VisitorParking, NightFee(t)); Tell($"{t.Name} wanted to leave at {Planner.Clock(day)}, but it's too dark here. They stay the night{(t.Dark ? " and aren't happy about it" : "")}.", -1, at); StaysOn(t, m.At); return;
         }
-        m.At = FirstFree(t, m, want, 240) ?? want;
+        m.At = FirstFree(t, m, want, 240) ?? want; StaysOn(t, m.At);
         if (m.At <= want) return;      // nothing to decide, and the schedule shows it
         t.DecideBy = Math.Min(Now + ExecutiveTuning.DecideWithin, want - 15);
         Tell($"{t.Name} wants to leave at {Planner.Clock(day)}, but the runway is taken. They'll wait until {Planner.Clock(m.At % 1440)} unless you let them go first.", -1, at);
@@ -207,8 +207,9 @@ public sealed partial class Aerodrome
             undo.AddRange(o.Moves.Select(y => (y, y.At, y.Wanted))); double from = x.At; x.At = double.MinValue / 4;
             var free = FirstFree(o, x, Round(Math.Max(from, m.At + m.Takes + x.Lead)), ExecutiveTuning.MoveOthersWithin);
             var next = o.Moves.Find(y => y != x && !y.Done && !y.Guess && y.At > from); double? later = free is { } f && next is not null && next.At < f + 30 ? FirstFree(o, next, Round(f + 30), ExecutiveTuning.MoveOthersWithin) : next?.At;
-            if (free is null || next is not null && later is null) { foreach (var (s, at, w) in undo) (s.At, s.Wanted) = (at, w); m.At = had; return $"There is no room to move {o.Name} within an hour."; }
+            if (free is null || next is not null && later is null || o.Moves[0].Done && MakeRoom(o, free.Value, false) is not null) { foreach (var (s, at, w) in undo) (s.At, s.Wanted) = (at, w); m.At = had; return $"There is no room to move {o.Name} within an hour."; }
             x.Wanted ??= from; x.At = free.Value; if (next is not null && next.At != later) { next.Wanted ??= next.At; next.At = later!.Value; }
+            if (o.Moves[0].Done) MakeRoom(o, x.At, true);
         }
         if (Clash(t, m, m.At) is { } still) { foreach (var (s, at, w) in undo) (s.At, s.Wanted) = (at, w); m.At = had; return still; }
         t.DecideBy = 0;
