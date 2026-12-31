@@ -464,4 +464,17 @@ public class FieldTests
         if (late > 60) { Assert.False(v.Moves[0].Done); Assert.Equal("couldn't land", v.Off); return first.Moves[1].From; }
         Assert.True(v.Moves[0].Done && v.Moves[1].Done); Assert.NotEmpty(outWay.Intersect(inWay)); Assert.InRange(v.Moves[0].SpotWait, 0.1, late + 25); Assert.DoesNotContain(a.Crafts, c => c.Trip == first.Id || c.Trip == v.Id); return first.Moves[1].From;
     }
+
+    [Fact]
+    public void A_plane_at_the_pump_keeps_its_tie_down()
+    {
+        var (a, first) = OneSpot(600, 630); first.WantsFuel = true; var v = Visit(a, 630, 780); Assert.Null(a.Approve(v)); bool atPump = false, said = false;
+        Until(a, 850, null, () =>
+        {
+            foreach (var x in a.Asking.ToList()) a.Decline(x); a.Coming.Clear(); if (a.Now is > 590 and < 600) first.Moves[0].At = 612;
+            var (one, two) = (a.Crafts.Find(c => c.Trip == first.Id), a.Crafts.Find(c => c.Trip == v.Id)); atPump |= one?.State == CraftState.Pumping; said |= two?.Why.Contains("still needs its tie-down") == true;
+            Assert.NotEqual("its parking place is taken", one?.Why); if (one is { State: CraftState.Pumping or CraftState.Parked } && two is not null) Assert.Equal(CraftState.Circling, two.State);
+        });
+        Assert.True(atPump); Assert.True(said); Assert.Equal(TripState.Over, first.State); Assert.Equal(TripState.Over, v.State); Assert.True(first.Moves[1].Done && v.Moves[1].Done);
+    }
 }
