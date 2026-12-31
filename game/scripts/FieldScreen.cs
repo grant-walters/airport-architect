@@ -405,6 +405,7 @@ public partial class FieldScreen : Node3D
         if (a.ContainsKey("commit") && dragFrom is { } start) { Commit(start, Cell()); dragFrom = null; anchor = null; }
         if (a.TryGetValue("select", out var kind)) Chosen = A.Ground.Things.First(t => t.Kind == Enum.Parse<ThingKind>(kind, true)).Id;
         hud.Refresh(); if (a.ContainsKey("save")) Save();
+        if (a.TryGetValue("measure", out var rounds)) { if (a.TryGetValue("speed", out var pace)) Speed = steady = float.Parse(pace); Paused = false; AddChild(new FieldTest(hud, View, rounds.Length > 0 ? int.Parse(rounds) : 6)); return; }
         if (a.TryGetValue("run", out var length))
         {
             if (a.TryGetValue("speed", out var fast)) Speed = steady = float.Parse(fast); Paused = false; if (length.Length == 0) return;
