@@ -128,7 +128,7 @@ public partial class PlanView : Node3D
     public void Orders(Aerodrome a)
     {
         foreach (var j in a.Jobs)
-            if (j.Thing is { } t && j.Kind is JobKind.Build or JobKind.Move) { if (j.Progress < 0.02f) { float age = Age(j.Id), drop = MathF.Exp(-age * 9) * MathF.Cos(age * 17); Thing(t, Fit.Ordered, 1, default, null, new(1 + drop * 0.07f, 1 - drop * 0.22f, 1 + drop * 0.07f)); } else Outline(t.Center, t.W * Cell - 0.5f, t.H * Cell - 0.5f, Tint(Fit.Ordered) with { A = 0.8f }); }
+            if (j.Thing is { } t && j.Kind is JobKind.Build or JobKind.Move) { if (j.Progress < 0.02f) { float age = Age(j.Id), drop = MathF.Exp(-age * 9) * MathF.Cos(age * 17); Thing(t, Fit.Ordered, 1, default, null, new(1 + drop * 0.07f, 1 - drop * 0.22f, 1 + drop * 0.07f)); } else if (t.Hall is { } hall) Outline(t.Center, hall.W + 3, hall.H + 3, Tint(Fit.Ordered) with { A = 0.6f }); else Outline(t.Center, t.W * Cell - 0.5f, t.H * Cell - 0.5f, Tint(Fit.Ordered) with { A = 0.8f }); }
             else if (j.Kind == JobKind.Hall) { }
             else if (j.Kind == JobKind.Remove) Outline(j.Thing!.Center, j.Thing.W * Cell - 0.5f, j.Thing.H * Cell - 0.5f, Tint(Fit.Bad) with { A = 0.8f });
             else if (j.Tiles.Count > 0) foreach (int c in j.Tiles.Skip(j.Done)) Tile(c, j.Kind == JobKind.Clear ? Fit.Bad : Fit.Ordered, 0.75f);

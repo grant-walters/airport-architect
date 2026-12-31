@@ -104,7 +104,7 @@ public partial class HallView : Node3D
         if (door) { if (high > lintel) { Part(solid, lintel, high, Thick, outer ? Edge : Plaster); } return; }
         if (outer)
         {
-            float sill = MathF.Min(high, (a.Length > 0 ? a : b) == "kitchen" ? 1.5f : 0.5f); Part(solid, 0, sill, Thick, Plaster); Part(glass, sill, high - 0.06f, 0.06f, Colors.White); Part(solid, high - 0.09f, high, Thick + 0.03f, Edge);
+            float sill = MathF.Min(high - 0.09f, (a.Length > 0 ? a : b) == "kitchen" ? 1.5f : 0.5f); Part(solid, 0, sill, Thick, Plaster); Part(glass, sill, high - 0.06f, 0.06f, Colors.White); Part(solid, high - 0.09f, high, Thick + 0.03f, Edge);
             if ((flat ? x : y) % 2 == 0 && high > sill) { var at = Hall.Corner(x, y); solid.Add(new(at.X, (sill + high) / 2, at.Y), flat ? new(0.07f, high - sill, 0.14f) : new(0.14f, high - sill, 0.07f), Edge); }
         }
         else { Part(solid, 0, high - 0.05f, Thick - 0.04f, Plaster); Part(solid, 0, MathF.Min(0.85f, high - 0.05f), Thick, Wood); Part(solid, high - 0.06f, high, Thick + 0.03f, Dark); }

@@ -85,11 +85,11 @@ public partial class FieldView
         DrawHalls(a, camera, selected);
 
         if (Night <= 0.1f) return;
-        if (a.Terminal?.Hall is { } lit) foreach (var f in lit.Fittings) if (f.Def.Door && lit.Outer(f)) lamps.Add(At(f.Center, 2.5f), new("ffd9a0"), 2.4f * Night, 1.8f);
+        if (a.Terminal?.Hall is { } lit) foreach (var f in lit.Fittings) if (f.Def.Door && lit.Outer(f)) lamps.Add(At(f.Center, 2.5f), new("ffd9a0"), 0.9f * Night, 1.6f);
         foreach (var t in a.Ground.Things)
         {
             var (ahead, up, n) = t.Kind switch { ThingKind.JetHangar => (16f, 7.6f, 3), ThingKind.FuelDepot => (3f, 4.4f, 2), _ => (0f, 0f, 0) };
-            for (int i = 0; i < n; i++) lamps.Add(At(t.Center + t.Front * ahead + Side(t.Front) * ((i - (n - 1) / 2f) * (t.Kind == ThingKind.JetHangar ? 18 : 7)), up), new("ffd9a0"), 2.4f * Night, 1.8f);
+            for (int i = 0; i < n; i++) lamps.Add(At(t.Center + t.Front * ahead + Side(t.Front) * ((i - (n - 1) / 2f) * (t.Kind == ThingKind.JetHangar ? 18 : 7)), up), new("ffd9a0"), 0.9f * Night, 1.6f);
         }
     }
 

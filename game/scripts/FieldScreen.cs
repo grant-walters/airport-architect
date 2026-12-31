@@ -416,7 +416,7 @@ public partial class FieldScreen : Node3D
         if (a.TryGetValue("until", out var time) && time.Split(':') is [var h, var mm]) until = Math.Max(0, Math.Ceiling((until - Aerodrome.StartMinute) / 1440)) * 1440 + int.Parse(h) * 60 + int.Parse(mm);
         while (A.Now < until) { A.Step(); if (!a.ContainsKey("alone")) think(); }
         if (a.TryGetValue("wait", out var state)) for (int i = 0; i < 60000 && !A.Crafts.Exists(c => c.State.ToString().Equals(state, StringComparison.OrdinalIgnoreCase) && (state != "landing" || c.Height is > 0 and < 5)); i++) { A.Step(); if (!a.ContainsKey("alone")) think(); }
-        if (a.TryGetValue("site", out var part)) for (int i = 0; i < 60000 && !A.Jobs.Exists(j => j.Thing?.Kind == ThingKind.Hangar && j.Started && j.Progress >= float.Parse(part)); i++) { A.Step(); if (!a.ContainsKey("alone")) think(); }      // --site 0.5 runs until a hangar is half built
+        if (a.TryGetValue("site", out var part)) { var s = part.Split(','); var what = s.Length > 1 ? Enum.Parse<ThingKind>(s[1], true) : ThingKind.Hangar; for (int i = 0; i < 600000 && !A.Jobs.Exists(j => j.Thing?.Kind == what && j.Started && j.Progress >= float.Parse(s[0])); i++) { A.Step(); if (!a.ContainsKey("alone")) think(); } }      // --site 0.5 runs until a hangar is half built, and --site 0.5,Terminal until a terminal is
         if (a.ContainsKey("impatient")) for (int i = 0; i < 400000 && !A.Impatient.Any(); i++) { think(); A.Step(); }      // --impatient waits for a jet that wants to leave while the runway is taken
         if (a.ContainsKey("guests")) for (int i = 0; i < 200000 && A.InLounge < 4; i++) { A.Step(); think(); }      // --guests waits for people in the terminal
         if (a.ContainsKey("tight")) for (int i = 0; i < 400000 && !A.Asking.Any(t => t.Visitor && A.CantApprove(t) is null && A.Tight(t) is not null); i++) A.Step();      // --tight waits for a request that fits a tie-down with little time to spare
@@ -437,7 +437,7 @@ public partial class FieldScreen : Node3D
         if (a.ContainsKey("demo")) { await Demo(); GetTree().Quit(); return; }
         if (a.ContainsKey("commit") && dragFrom is { } start) { Commit(start, Cell()); dragFrom = null; anchor = null; }
         if (a.TryGetValue("select", out var kind)) Chosen = A.Ground.Things.First(t => t.Kind == Enum.Parse<ThingKind>(kind, true)).Id;
-        if (a.TryGetValue("near", out var close) && A.Ground.Find(Chosen) is { } mark) { var v = close.Split(',').Select(float.Parse).ToArray(); Camera.Set(new(mark.Center.X, 0, mark.Center.Y), v[0], v[1], v[2]); await Frames(30); }      // --near 0,50,40 looks at what --select chose: which way, how steep, how far
+        if (a.TryGetValue("near", out var close) && A.Ground.Find(Chosen) is { } mark) { var v = close.Split(',').Select(float.Parse).ToArray(); Camera.Set(new(mark.Center.X, 0, mark.Center.Y), v[0], v[1], v[2]); RenderingServer.RenderLoopEnabled = false; await ToSignal(GetTree().CreateTimer(0.6), SceneTreeTimer.SignalName.Timeout); RenderingServer.RenderLoopEnabled = true; }      // --near 0,50,40 looks at what --select chose: which way, how steep, how far
         hud.Refresh(); if (a.ContainsKey("save")) Save();
         if (a.TryGetValue("measure", out var rounds)) { if (a.TryGetValue("speed", out var pace)) Speed = steady = float.Parse(pace); Paused = false; AddChild(new FieldTest(hud, View, rounds.Length > 0 ? int.Parse(rounds) : 6)); return; }
         if (a.TryGetValue("run", out var length))
