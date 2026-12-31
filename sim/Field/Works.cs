@@ -69,7 +69,7 @@ public sealed partial class Aerodrome
     {
         "taxiway" => t.FrontCells().Any(c => Ground.Taxiable(c) || Jobs.Exists(j => j.Kind == JobKind.Surface && j.To != Cover.Road && j.Tiles.Contains(c))),
         "road" => t.FrontCells().Any(c => Ground[c] == Cover.Road || Jobs.Exists(j => j.Kind == JobKind.Surface && j.To == Cover.Road && j.Tiles.Contains(c))),
-        _ => t.Hall is null || HallMap.Judge(t.Hall, Ground, t.Id, Ground.JoinedRoads(OrderedRoads())).Closed is null,
+        _ => t.Hall is null || JudgeAt(t).Closed is null,
     };
 
     /// <summary>How long a typical landing keeps the runway, now or with these tiles added as taxiway. Changes nothing.</summary>

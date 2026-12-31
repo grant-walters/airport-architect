@@ -19,7 +19,7 @@ public static class HallDesigns
         if (wide) { foreach (int x in new[] { 15, 17 }) { Do(h.Put("sofa", x, 6, 2)); Do(h.Put("sofa", x, 11, 0)); } Do(h.Put("plant", 14, 6, 0)); Do(h.Put("plant", 14, 12, 0)); }
         if (Has("quiet"))
         {
-            if (!wide) Do(h.Paint("hall", 14, 9, 18, 10)); Do(h.Paint("quiet", 8, 6, 13, 12)); Do(h.Put("door", 14, 9, 3)); if (!wide) Do(h.Put("door", 19, 10, 3));
+            if (!wide) Do(h.Paint("hall", 14, 10, 18, 11)); Do(h.Paint("quiet", 8, 6, 13, 12)); Do(h.Put("door", 14, wide ? 9 : 10, 3)); if (!wide) Do(h.Put("door", 19, 11, 3));
             Do(h.Put("desk", 11, 12, 0)); Do(h.Put("drinks", 9, 12, 0)); foreach (int x in new[] { 9, 10, 12 }) Do(h.Put("armchair", x, 6, 2)); foreach (int y in new[] { 7, 9, 10 }) Do(h.Put("armchair", 8, y, 1)); Do(h.Put("plant", 13, 6, 0));
         }
         if (Has("kitchen") || Has("rooms") || Has("catering"))
@@ -62,6 +62,7 @@ public sealed partial class Aerodrome
     /// <summary>Saves from before players shaped their terminals: gives each terminal the same rooms in the new form, and pays rooms back that weren't finished.</summary>
     void ShapeTerminals()
     {
+        bool old = Ground.Things.Exists(t => t.Kind == ThingKind.Terminal && t.Hall is null);
         foreach (var t in Ground.Things.Concat(Jobs.Select(j => j.Thing!).Where(t => t is not null)).Where(t => t.Kind == ThingKind.Terminal && t.Hall is null))
         {
             var had = Ground.Find(t.Id) ?? t; var made = HallDesigns.Place(t.Id, t.X, t.Y, t.Rot, had.Rooms ?? t.Rooms ?? []); t.Hall = made.Hall; t.Settled();
@@ -69,5 +70,6 @@ public sealed partial class Aerodrome
         }
         foreach (var t in Ground.Things) t.Rooms = t.Shut = null; foreach (var j in Jobs) if (j.Thing is { } t) t.Rooms = t.Shut = null;
         foreach (var j in Jobs.Where(j => j.Kind == JobKind.Room).ToList()) { Withdraw(j); Tell("You can now shape the terminal yourself, so the room that was being built has been paid back.", 1, Terminal?.Center); }
+        if (old && Terminal is { } home) Redirect(home);
     }
 }

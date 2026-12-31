@@ -373,7 +373,7 @@ public partial class FieldHud : CanvasLayer
     {
         v.AddChild(Ui.Text(A.JobTitle(j), 18, Ui.Head)); var p = new ProgressBar { MaxValue = 1, ShowPercentage = false, CustomMinimumSize = new(326, 10) }; rightLive.Add(() => p.Value = j.Progress); p.Value = j.Progress; v.AddChild(p); v.AddChild(Live(rightLive, () => JobState(j), 15, Ui.White, true, 326));
         var where = Ui.Text($"Number {A.Jobs.IndexOf(j) + 1} of {A.Jobs.Count} in line", 15, Ui.Soft); where.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill; v.AddChild(Row(where, Order(j)));
-        if (j.Thing?.Hall is not null && !j.Started && j.Kind != JobKind.Remove) v.AddChild(Ui.Button("Edit plan", g.Design));
+        if (j.Thing?.Hall is not null && !j.Started && j.Kind is JobKind.Build or JobKind.Hall) v.AddChild(Ui.Button("Edit plan", g.Design));
         v.AddChild(Row(Ui.Button("Call it off", () => { float back = MathF.Round(j.Cost * (1 - j.Progress)); A.Withdraw(j); g.Chosen = 0; g.Say($"Called off. You got {Ui.Money(back)} back."); Refresh(); }), Ui.Button("All jobs", () => Open(FieldWindow.Builders))));
     }
 

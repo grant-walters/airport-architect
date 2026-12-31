@@ -204,8 +204,11 @@ public sealed class Hall
         {
             string a = was.KindAt(x, y), c = now.KindAt(x, y); if (a == c) continue;
             if (a.Length == 0) { cost += p.FloorCost; hours += p.FloorHours; } if (c.Length == 0) { back += p.FloorCost * FieldTuning.SellShare; hours += p.FloorHours / 4; continue; }
-            var d = HallPlan.Room(c); cost += d.Cost; hours += d.Hours;
+            var d = HallPlan.Room(c); cost += d.Cost; hours += a.Length == 0 ? d.Hours : MathF.Max(d.Hours, p.FloorHours / 4);
         }
+        // Walls between rooms that both plans have take some work to put up or pull down. New floor comes with its walls.
+        if (!was.Empty) for (int y = t; y < b; y++) for (int x = l; x < r; x++) foreach (int side in (ReadOnlySpan<int>)[0, 3])
+            if (now.Wall(x, y, side) != was.Wall(x, y, side) && was[x, y] != 0 && now[x, y] != 0 && (side == 0 ? was[x, y - 1] != 0 && now[x, y - 1] != 0 : was[x - 1, y] != 0 && now[x - 1, y] != 0)) hours += p.FloorHours / 2;
         foreach (var f in now.Fittings) { if (was.Fittings.Find(o => o.Id == f.Id && o.Kind == f.Kind) is not { } old) { cost += f.Def.Cost; hours += f.Def.Hours; } else if ((old.X, old.Y, old.Rot) != (f.X, f.Y, f.Rot)) hours += f.Def.Hours / 2; }
         foreach (var f in was.Fittings) if (!now.Fittings.Exists(o => o.Id == f.Id && o.Kind == f.Kind)) { back += f.Def.Cost * FieldTuning.SellShare; hours += f.Def.Hours / 4; }
         return ((int)MathF.Round(cost), hours, MathF.Round(back));

@@ -167,10 +167,11 @@ public partial class FieldScreen : Node3D
     }
     Thing Seek(ThingKind k, int ignore)
     {
-        var at = Mouse(); var like = ignore != 0 && A.Ground.Find(ignore) is { } had ? had : Thing.New(k, 0, 0, Rot); var plain = Put(like, at, Rot); bool Fine(Thing t) => A.CantPlace(t, ignore) is null && A.WillReach(t); if (plain.Def.Needs.Length == 0 && plain.Hall is null || Fine(plain)) return plain;
+        var at = Mouse(); var like = ignore != 0 && A.Ground.Find(ignore) is { } had ? had : Thing.New(k, 0, 0, Rot); var plain = Put(like, at, Rot); bool Fine(Thing t) => A.CantPlace(t, ignore) is null && Reaches(t); if (plain.Def.Needs.Length == 0 && plain.Hall is null || Fine(plain)) return plain;
         Thing? best = null; float least = Grounds.Cell * 1.7f;
-        for (int turn = 0; turn < (turned ? 1 : 4); turn++) for (int dx = -1; dx <= 1; dx++) for (int dy = -1; dy <= 1; dy++)
+        for (int turn = 0; turn < (turned || plain.Hall?.Area > 600 ? 1 : 4); turn++) for (int dx = -1; dx <= 1; dx++) for (int dy = -1; dy <= 1; dy++)
         {
+            if (plain.Hall is not null && (dx, dy) != (0, 0)) continue;      // only turned, since looking at each takes a while
             var t = Put(like, at, (Rot + turn) & 3); t = t.At(t.X + dx, t.Y + dy, t.Rot); float far = V2.Distance(t.Center, at) + (turn > 0 ? 3 : 0);
             if (far < least && Fine(t)) { least = far; best = t; }
         }
@@ -233,7 +234,7 @@ public partial class FieldScreen : Node3D
             case FieldTool.Thing:
                 {
                     var row = anchor is null ? [Snap(Kind)] : InRow(anchor); float left = A.Money, sum = 0; int fine = 0; string? why = null; bool reach = true;
-                    foreach (var t in row) { var no = A.CantPlace(t); bool can = no is null && left >= t.Cost, touches = A.WillReach(t); why ??= no; plan.Hold(t, !can ? Fit.Bad : touches ? Fit.Good : Fit.Warn); if (no is null) sum += t.Cost; if (can) { left -= t.Cost; fine++; reach &= touches; } }
+                    foreach (var t in row) { var no = A.CantPlace(t); bool can = no is null && left >= t.Cost, touches = Reaches(t); why ??= no; plan.Hold(t, !can ? Fit.Bad : touches ? Fit.Good : Fit.Warn); if (no is null) sum += t.Cost; if (can) { left -= t.Cost; fine++; reach &= touches; } }
                     Tick(row.Count); var one = row[0]; string keys = anchor is null ? "R turns it. Drag for a row" : "";
                     if (fine == 0) { Say(why ?? Cost(one.Cost), Fit.Bad, "", keys); break; }
                     Say(row.Count == 1 ? Cost(one.Cost) : $"{fine} for {Ui.Money(fine * one.Cost)}", reach ? Fit.Good : Fit.Warn, Labor(one.Hours * fine, one.Def.Crew) + (fine < row.Count ? why is null ? $"\nYou can't afford more than {fine}" : $"\n{row.Count - fine} won't fit. {why}" : "") + (reach ? "" : $"\n{Useless(one)}"), keys); break;
@@ -243,7 +244,7 @@ public partial class FieldScreen : Node3D
             case FieldTool.Move:
                 {
                     if (A.Ground.Find(moving) is not { } old) { moving = 0; break; }
-                    var t = Snap(old.Kind, moving); var why = A.CantPlace(t, moving); bool reach = A.WillReach(t); Around(moving, PlanView.Tint(Fit.Ordered)); plan.Hold(t, why is not null ? Fit.Bad : reach ? Fit.Good : Fit.Warn);
+                    var t = Snap(old.Kind, moving); var why = A.CantPlace(t, moving); bool reach = Reaches(t); Around(moving, PlanView.Tint(Fit.Ordered)); plan.Hold(t, why is not null ? Fit.Bad : reach ? Fit.Good : Fit.Warn);
                     Say(why ?? "Move it here", why is not null ? Fit.Bad : reach ? Fit.Good : Fit.Warn, (why is null ? Labor(MathF.Max(0.5f, t.Hours / 2), t.Def.Crew) : "") + (why is null && !reach ? $"\n{Useless(t)}" : ""), "R turns it. Esc puts it back"); break;
                 }
             case FieldTool.Runway:
@@ -274,7 +275,11 @@ public partial class FieldScreen : Node3D
         }
         plan.End();
     }
-    string Useless(Thing t) => t.Hall is { } h ? HallMap.Judge(h, A.Ground, t.Id).Closed ?? "" : $"Its arrow must point at a {t.Def.Needs.Split(' ')[0]}, or nobody can use it";
+    (Thing thing, int ground, string? closed)? looked;
+    /// <summary>Why guests couldn't use a terminal there. Remembered while it stays in the hand.</summary>
+    string? Closed(Thing t) { if (looked is not { } l || l.thing != t || l.ground != A.GroundVersion) looked = l = (t, A.GroundVersion, A.JudgeAt(t).Closed); return l.closed; }
+    bool Reaches(Thing t) => t.Hall is null ? A.WillReach(t) : Closed(t) is null;
+    string Useless(Thing t) => t.Hall is not null ? Closed(t) ?? "" : $"Its arrow must point at a {t.Def.Needs.Split(' ')[0]}, or nobody can use it";
     static Vector3 At3(V2 p, float y = 1) => new(p.X, y, p.Y);
 
     /// <summary>What a new taxiway does for the runway. Worked out again only when the drag changes.</summary>

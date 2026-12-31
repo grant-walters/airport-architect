@@ -34,9 +34,9 @@ public sealed partial class Aerodrome
     /// The way between a room in the terminal and somewhere on the field, through doors and round the furniture. With the covered car door in use,
     /// guests walk to it and are driven from there: that is where the path has its swap.
     /// </summary>
-    (Vector2[] path, int swap) Between(Thing home, int room, Vector2 to, bool car)
+    (Vector2[] path, int swap) Between(Thing home, int room, Vector2 to, bool car, Vector2? start = null)
     {
-        var r = Report!; var from = SpotIn(home, room); if (r.Map is not { } m) return ([from, to], 0); int at = m.Near(from); var pts = new List<Vector2>(); int swap = 0;
+        var r = Report!; var from = start ?? SpotIn(home, room); if (r.Map is not { } m) return ([from, to], 0); int at = m.Near(from); var pts = new List<Vector2>(); int swap = 0;
         if (car && r.Car is { } door)
         {
             var (a, b) = door.Sides; if (home.Hall![a.x, a.y] != 0) (a, b) = (b, a); int inner = m.At(b), outer = m.At(a);

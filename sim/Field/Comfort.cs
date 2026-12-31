@@ -15,7 +15,9 @@ public sealed record ComfortPlan(List<string> Levels, List<float> Spend)
 public sealed partial class Aerodrome
 {
     /// <summary>Until when guests remember that there weren't enough seats.</summary>
-    public double CrowdedUntil; float standing;
+    public double CrowdedUntil;
+    /// <summary>For how many minutes guests have had to stand.</summary>
+    public float Standing;
 
     [JsonIgnore] public Thing? Terminal => Ground.Things.Find(t => t.Kind == ThingKind.Terminal);
     /// <summary>What the terminal is good for as it stands now. It is worked out again when something on the ground or inside changes.</summary>
@@ -59,7 +61,16 @@ public sealed partial class Aerodrome
     /// <summary>The terminal as it would stand after this plan. For a new one, a building that isn't there yet.</summary>
     public Thing Planned(Hall plan) => (Terminal is { } t ? t.With(plan) : new Thing { Kind = ThingKind.Terminal, Hall = plan }).Settled();
     /// <summary>What a plan would be good for, counting roads that are ordered but not built yet.</summary>
-    public HallReport Judge(Hall plan) => HallMap.Judge(plan, Ground, Terminal?.Id ?? 0, Ground.JoinedRoads(OrderedRoads()));
+    public HallReport Judge(Hall plan) => HallMap.Judge(AsStaffed(plan), Ground, Terminal?.Id ?? 0, Ground.JoinedRoads(OrderedRoads()));
+    /// <summary>What a terminal would be good for in some other place.</summary>
+    public HallReport JudgeAt(Thing t) => HallMap.Judge(t.Hall!, Ground, t.Id, Ground.JoinedRoads(OrderedRoads()));
+    /// <summary>The same plan, with everything closed that is closed in the terminal now.</summary>
+    Hall AsStaffed(Hall plan)
+    {
+        if (Terminal?.Hall is not { } now) return plan; Hall? made = null;
+        for (int i = 0; i < plan.Fittings.Count; i++) { var f = plan.Fittings[i]; if (f.Def.Wage > 0 && now.Fittings.Find(o => o.Id == f.Id && o.Kind == f.Kind) is { } was && was.Shut != f.Shut) (made ??= plan.Copy()).Fittings[i].Shut = was.Shut; }
+        return made ?? plan;
+    }
     IEnumerable<int> OrderedRoads() => Jobs.Where(j => j.Kind == JobKind.Surface && j.To == Cover.Road).SelectMany(j => j.Tiles);
 
     public string? CantBuild(Hall plan)
@@ -83,9 +94,14 @@ public sealed partial class Aerodrome
     void Refit(Thing home, Thing plan)
     {
         foreach (var f in plan.Hall!.Fittings) if (home.Hall!.Fittings.Find(o => o.Id == f.Id && o.Kind == f.Kind) is { } was) (f.Shut, f.Worked) = (was.Shut, was.Worked);
-        home.Hall = plan.Hall; home.Rot = plan.Rot; home.Settled(); report = null; GroundVersion++;
-        foreach (var p in Parties)
+        home.Hall = plan.Hall; home.Rot = plan.Rot; home.Settled(); report = null; GroundVersion++; Redirect(home);
+    }
+    /// <summary>Everyone in and around the terminal looks for a new way, after its walls have moved.</summary>
+    void Redirect(Thing home)
+    {
+        report = null; foreach (var p in Parties)
         {
+            if (p.State is PartyState.ToPlane or PartyState.Exiting && p.Path.Length > 0 && Report?.Map is { } m && m.Holds(p.Pos)) { bool car = p.State == PartyState.ToPlane && p.Swap > 0 && !p.Cart; (p.Path, p.Swap) = Between(home, p.Room, p.Path[^1], car, p.Pos); p.Leg = 0; }
             if (p.State == PartyState.Lounge) { p.Room = RoomFor(p); p.Pos = SpotIn(home, p.Room); }
             else if (p.State == PartyState.Entering) { p.Room = RoomFor(p); (p.Path, p.Swap) = (Between(home, p.Room, p.Pos, false).path.Reverse().ToArray(), 0); p.Cart = false; p.Leg = 0; }
         }
@@ -93,8 +109,8 @@ public sealed partial class Aerodrome
 
     void StepComfort()
     {
-        if (InLounge > 0 && InLounge > Seats && Terminal is not null) standing += Tuning.Tick / Tuning.SecondsPerGameMinute; else standing = 0;
-        if (standing < ExecutiveTuning.CrowdedAfter) return;
+        if (InLounge > 0 && InLounge > Seats && Terminal is not null) Standing += Tuning.Tick / Tuning.SecondsPerGameMinute; else Standing = 0;
+        if (Standing < ExecutiveTuning.CrowdedAfter) return;
         if (!Crowded) Tell($"There aren't enough seats in the terminal: {InLounge} guests for {Seats}. Until guests forget it, comfort counts one level lower.", -1, Terminal!.Center);
         CrowdedUntil = Now + ExecutiveTuning.CrowdedFor;
     }

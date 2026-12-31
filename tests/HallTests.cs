@@ -64,27 +64,79 @@ public class HallTests
         Assert.Equal("can't be reached", a.Judge(walled).Needs.Find(n => n.Text == "Host desk")!.Detail);
     }
 
-    [Fact]
-    public void A_drawn_terminal_is_built_and_guests_walk_through_its_doors()
+    /// <summary>An airport with a drawn terminal: an L with the lounge round the corner, so nobody can walk straight.</summary>
+    static Aerodrome Bent()
     {
-        // An L with the lounge round the corner, so nobody can walk straight.
         var a = Field(); a.Ground[Grounds.At(72, 15)] = Cover.Taxiway; for (int x = 73; x <= 80; x++) a.Ground[Grounds.At(x, 15)] = Cover.Taxiway; a.Ground.Things.Add(new Thing { Id = a.NextId++, Kind = ThingKind.JetStand, X = 73, Y = 16 });
         var h = new Hall(); void Do(string? no) => Assert.Null(no); Do(h.Paint("hall", 680, 200, 683, 218)); Do(h.Paint("lounge", 684, 200, 695, 206)); Do(h.Put("door", 684, 203, 3)); Do(h.Put("door", 681, 219, 0)); Do(h.Put("door", 681, 200, 0));
         Do(h.Put("desk", 690, 200, 2)); Do(h.Put("drinks", 693, 200, 2)); Do(h.Put("toilet", 693, 205, 0)); for (int x = 685; x < 691; x++) Do(h.Put("armchair", x, 206, 0));
-        Do(a.OrderHall(h)); Assert.Null(a.Terminal); Finish(a); Assert.True(a.TerminalOpen, a.Report?.Closed); Assert.Equal(1, a.BuiltComfort); Assert.Equal(6, a.Seats);
-        var p = new ExecutivePlayer(a) { OnlyDesk = true }; int inside = 0; var last = new Dictionary<Party, (int x, int y)>(); double end = a.Now + 1440 * 3; h = a.Terminal!.Hall!;
+        Do(a.OrderHall(h)); Assert.Null(a.Terminal); Finish(a); Assert.True(a.TerminalOpen, a.Report?.Closed); Assert.Equal(1, a.BuiltComfort); Assert.Equal(6, a.Seats); return a;
+    }
+    /// <summary>Checks that nobody goes through a wall or stands in the furniture, and says how many groups are walking inside.</summary>
+    static int Walks(Aerodrome a, Dictionary<Party, (int x, int y)> last)
+    {
+        int inside = 0; var h = a.Terminal!.Hall!;
+        foreach (var g in a.Parties.Where(g => g.State is PartyState.Entering or PartyState.Exiting or PartyState.ToPlane))
+        {
+            var at = Hall.SquareOf(g.Pos); if (h[at.x, at.y] != 0) { inside++; Assert.Null(h.At(at.x, at.y)); }
+            if (last.TryGetValue(g, out var was) && was != at && Math.Abs(was.x - at.x) + Math.Abs(was.y - at.y) == 1)
+            {
+                int x = Math.Max(was.x, at.x), y = Math.Max(was.y, at.y), side = was.x == at.x ? 0 : 3; Assert.True(!h.Wall(x, y, side) || h.DoorAt(x, y, side) is not null, $"through the wall at {x - h.X}, {y - h.Y}");
+            }
+            last[g] = at;
+        }
+        return inside;
+    }
+
+    [Fact]
+    public void Guests_find_a_new_way_when_a_door_moves()
+    {
+        var a = Bent(); var p = new ExecutivePlayer(a) { OnlyDesk = true }; var last = new Dictionary<Party, (int x, int y)>(); int north = 681; double end = a.Now + 1440 * 4;
+        for (int moved = 0; moved < 3;)
+        {
+            Assert.True(a.Now < end, $"only {moved} times"); var h = a.Terminal!.Hall!;
+            if (a.HallJob is null) { var plan = h.Copy(); var door = plan.Fittings.Find(f => f.Def.Door && f.Y == 200 && f.Rot == 0)!; north = north == 681 ? 683 : 681; Assert.Null(plan.PutAgain(door, north, 200, 0)); Assert.Null(a.OrderHall(plan)); }
+            // The builders finish just when someone walks out through it.
+            bool leaving = a.Parties.Exists(g => g.State == PartyState.ToPlane && Hall.SquareOf(g.Pos) is var at && h[at.x, at.y] != 0 && at.y < 208); a.HallJob!.HoursLeft = leaving ? 0.0001f : 5; a.Step(); if (a.HallJob is null) { moved++; last.Clear(); } p.Think(); Walks(a, last);
+        }
+    }
+
+    [Fact]
+    public void Moving_walls_is_work_even_if_no_room_is_new()
+    {
+        var a = Field(); a.Ground.Things.Add(HallDesigns.Place(a.NextId++, 75, 23, 0, HallDesigns.Extras)); a.GroundVersion++; var now = a.Terminal!.Hall!; var rooms = now.Rooms.Where(r => r.Kind == "private").ToList(); Assert.NotNull(a.CantBuild(now.Copy()));
+        // Drag from one private room across the other: the wall between them goes.
+        var h = now.Copy(); int l = h.X + h.W, y = 0; for (int x = h.X + h.W - 1; x >= h.X; x--) for (int j = h.Y; j < h.Y + h.H; j++) if (h.KindAt(x, j) == "private") { l = x; y = j; }
+        Assert.Null(h.Paint("private", l, y, l + 7, y - 3)); Assert.Single(h.Rooms, r => r.Kind == "private"); var (cost, hours, back) = Hall.Change(now, h); Assert.True(hours > 0); Assert.Null(a.CantBuild(h));
+    }
+
+    [Fact]
+    public void Doors_into_a_closed_courtyard_lead_nowhere()
+    {
+        var a = Field(); var h = Draw(("hall", 676, 200, 695, 219)); Assert.Null(h.Paint("lounge", 676, 200, 695, 209)); Assert.Null(h.Erase(683, 209, 688, 212)); Assert.Null(h.Put("door", 680, 220, 0)); Assert.Null(h.Put("door", 684, 209, 0));
+        for (int x = 677; x < 683; x++) Assert.Null(h.Put("armchair", x, 200, 2)); var r = a.Judge(h); Assert.False(r.Usable); Assert.False(r.Needs.Find(n => n.Text == "Door to the planes")!.Done); Assert.Null(h.Put("door", 676, 215, 3)); Assert.False(a.Judge(h).Usable);
+        Assert.Null(h.Put("door", 678, 210, 0)); Assert.True(a.Judge(h).Usable);
+    }
+
+    [Fact]
+    public void Every_old_set_of_rooms_becomes_a_working_terminal()
+    {
+        for (int set = 0; set < 64; set++)
+        {
+            var a = Field(); var t = HallDesigns.Place(a.NextId++, 75, 23, 0); t.Hall = null; (t.X, t.Y) = (75, 23); t.Rooms = [.. HallDesigns.Extras.Where((_, i) => (set >> i & 1) != 0)]; a.Ground.Things.Add(t);
+            var b = Aerodrome.Load(a.Save()); Assert.True(b.TerminalOpen, $"{string.Join(", ", b.Terminal!.Rooms ?? [])}: {b.Report?.Closed}"); if ((set & 7) == 7) Assert.True(b.BuiltComfort >= 3);
+        }
+    }
+
+    [Fact]
+    public void A_drawn_terminal_is_built_and_guests_walk_through_its_doors()
+    {
+        var a = Bent();
+        var p = new ExecutivePlayer(a) { OnlyDesk = true }; int inside = 0; var last = new Dictionary<Party, (int x, int y)>(); double end = a.Now + 1440 * 3;
         while (a.Now < end)
         {
             a.Step(); p.Think();
-            foreach (var g in a.Parties.Where(g => g.State is PartyState.Entering or PartyState.Exiting or PartyState.ToPlane))
-            {
-                var at = Hall.SquareOf(g.Pos); if (h[at.x, at.y] != 0) { inside++; Assert.Null(h.At(at.x, at.y)); }
-                if (last.TryGetValue(g, out var was) && was != at && Math.Abs(was.x - at.x) + Math.Abs(was.y - at.y) == 1)
-                {
-                    int x = Math.Max(was.x, at.x), y = Math.Max(was.y, at.y), side = was.x == at.x ? 0 : 3; Assert.True(!h.Wall(x, y, side) || h.DoorAt(x, y, side) is not null, $"through the wall at {x - h.X}, {y - h.Y}");
-                }
-                last[g] = at;
-            }
+            inside += Walks(a, last);
         }
         Assert.True(inside > 100, $"{inside}"); Assert.True(a.JetFlights >= 4);
     }

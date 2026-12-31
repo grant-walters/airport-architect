@@ -24,7 +24,7 @@ public sealed class HallMap
 {
     /// <summary>How far round the terminal it reaches. Two airfield tiles.</summary>
     const int Margin = 18;
-    readonly Hall hall; readonly int x0, y0, w, h; readonly bool[] open, north, west, home;
+    readonly Hall hall; readonly int x0, y0, w, h; readonly bool[] open, north, west, home, outdoors;
 
     public HallMap(Hall hall, Grounds g, int id)
     {
@@ -36,6 +36,10 @@ public sealed class HallMap
             int tile = Grounds.At(x / 9, y / 9); if (!free.TryGetValue(tile, out bool f)) free[tile] = f = Free(g, x / 9, y / 9, id); open[i] = f;
         }
         foreach (var f in hall.Fittings) if (f.Def.Door) (f.Rot == 0 ? north : west)[At(f.X, f.Y)] = false; else for (int y = f.Y; y < f.Y + f.H; y++) for (int x = f.X; x < f.X + f.W; x++) open[At(x, y)] = false;
+        // Closed courtyards lead nowhere, so what counts as outdoors is only what hangs together with the edge of the map.
+        outdoors = new bool[w * h]; var list = new List<int>(); void To(int i) { if (open[i] && !outdoors[i] && !Inside(i)) { outdoors[i] = true; list.Add(i); } }
+        for (int x = 0; x < w; x++) { To(x); To((h - 1) * w + x); } for (int y = 0; y < h; y++) { To(y * w); To(y * w + w - 1); }
+        for (int n = 0; n < list.Count; n++) foreach (var (dx, dy) in new[] { (0, -1), (1, 0), (0, 1), (-1, 0) }) if (Step(list[n], dx, dy)) To(list[n] + dy * w + dx);
     }
     static bool Free(Grounds g, int x, int y, int id) => g.StripAt(x, y) is null && (g.ThingAt(x, y) is not { } t || t.Id == id || Walkable(t.Kind));
     public static bool Walkable(ThingKind k) => k is ThingKind.CarPark or ThingKind.Bench or ThingKind.TieDown or ThingKind.JetStand or ThingKind.LargeStand;
@@ -44,7 +48,9 @@ public sealed class HallMap
     public int At((int x, int y) s) => At(s.x, s.y);
     public bool Holds(Vector2 p) => At(Hall.SquareOf(p)) >= 0;
     /// <summary>Whether people who walk over the field's tiles can go on from here.</summary>
-    public bool Leaves(int i) => !home[i];
+    public bool Leaves(int i) => !home[i] && outdoors[i];
+    /// <summary>Under the open sky, and not in a closed courtyard.</summary>
+    public bool Outdoors(int i) => i >= 0 && outdoors[i];
     public Vector2 Mid(int i) => Hall.Mid(x0 + i % w, y0 + i / w);
     public bool Inside(int i) => hall[x0 + i % w, y0 + i / w] != 0;
     public int RoomAt(int i) => hall[x0 + i % w, y0 + i / w];
@@ -61,15 +67,17 @@ public sealed class HallMap
     bool Move(int i, int dx, int dy) => dx == 0 || dy == 0 ? Step(i, dx, dy) : Step(i, dx, 0) && Step(i + dx, 0, dy) && Step(i, 0, dy) && Step(i + dy * w, dx, 0);
 
     /// <summary>How far every square is from the nearest of these, on foot. Infinity where nobody gets to.</summary>
-    public float[] Far(IEnumerable<int> from, bool inside = false)
+    /// <param name="inside">Only through the building.</param>
+    /// <param name="around">Only round the outside of it.</param>
+    public float[] Far(IEnumerable<int> from, bool inside = false, bool around = false)
     {
-        var look = Search.Begin(open.Length); var far = new float[open.Length]; Array.Fill(far, float.PositiveInfinity); foreach (int s in from) if (Free(s) && (!inside || Inside(s))) look.Reach(s, 0, -1);
-        while (look.Next(out int n)) { far[n] = look.Cost(n); Around(look, n, inside); }
+        var look = Search.Begin(open.Length); var far = new float[open.Length]; Array.Fill(far, float.PositiveInfinity); foreach (int s in from) if (Free(s) && (!inside || Inside(s)) && (!around || !Inside(s))) look.Reach(s, 0, -1);
+        while (look.Next(out int n)) { far[n] = look.Cost(n); Around(look, n, inside, around); }
         return far;
     }
-    void Around(Search look, int n, bool inside)
+    void Around(Search look, int n, bool inside, bool around = false)
     {
-        for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) if ((dx != 0 || dy != 0) && Move(n, dx, dy) && (!inside || Inside(n + dy * w + dx))) look.Reach(n + dy * w + dx, look.Cost(n) + (dx != 0 && dy != 0 ? 1.414f : 1), n);
+        for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) if ((dx != 0 || dy != 0) && Move(n, dx, dy) && (!inside || Inside(n + dy * w + dx)) && (!around || !Inside(n + dy * w + dx))) look.Reach(n + dy * w + dx, look.Cost(n) + (dx != 0 && dy != 0 ? 1.414f : 1), n);
     }
 
     /// <summary>The shortest way from a square to one that will do, or null. A price can be put on where it ends.</summary>
@@ -107,11 +115,11 @@ public sealed class HallMap
     {
         var p = HallPlan.Now; roads ??= g.JoinedRoads(); var needs = new List<HallNeed>(); var holds = new Dictionary<int, int>();
         if (hall.Empty) { var bare = new Hall(); bare.Paint("hall", 0, 0, 0, 0); return Judge(bare, g, id, roads) with { Closed = "There is nothing inside.", Map = null }; }      // everything is still to do
-        var m = new HallMap(hall, g, id); var outer = hall.Fittings.Where(f => f.Def.Door && hall.Outer(f)).ToList();
-        int Outside(Fitting d) { var (a, b) = d.Sides; return m.At(hall[a.x, a.y] == 0 ? a : b); }
+        var m = new HallMap(hall, g, id); int Outside(Fitting d) { var (a, b) = d.Sides; return m.At(hall[a.x, a.y] == 0 ? a : b); }
+        var outer = hall.Fittings.Where(f => f.Def.Door && hall.Outer(f) && m.Outdoors(Outside(f))).ToList();
         int Inner(Fitting d) { var (a, b) = d.Sides; return m.At(hall[a.x, a.y] == 0 ? b : a); }
-        var street = m.Far(m.All.Where(i => !m.Inside(i) && roads.Contains(m.Tile(i)))); var entry = outer.Where(d => Outside(d) is >= 0 and var o && street[o] <= p.RoadWithin).MinBy(d => street[Outside(d)]);
-        bool loose = entry is null && m.Far(m.All.Where(i => !m.Inside(i) && g[m.Tile(i)] == Cover.Road)) is var near_ && outer.Exists(d => Outside(d) is >= 0 and var o && near_[o] <= p.RoadWithin);
+        var street = m.Far(m.All.Where(i => !m.Inside(i) && roads.Contains(m.Tile(i))), false, true); var entry = outer.Where(d => Outside(d) is >= 0 and var o && street[o] <= p.RoadWithin).MinBy(d => street[Outside(d)]);
+        bool loose = entry is null && m.Far(m.All.Where(i => !m.Inside(i) && g[m.Tile(i)] == Cover.Road), false, true) is var near_ && outer.Exists(d => Outside(d) is >= 0 and var o && near_[o] <= p.RoadWithin);
         var reach = m.Far(outer.Where(d => m.Free(Outside(d))).Select(Inner), true);
         bool Works(Fitting f) => !f.Shut && (f.Def.Front ? f.Before().Any(s => m.At(s) is >= 0 and var i && m.RoomAt(i) == hall.RoomOf(f) && reach[i] < 9999) : f.Def.Door || Touched(f));
         bool Touched(Fitting f) { for (int y = f.Y; y < f.Y + f.H; y++) for (int x = f.X; x < f.X + f.W; x++) foreach (var (dx, dy) in new[] { (0, -1), (1, 0), (0, 1), (-1, 0) }) if (hall[x + dx, y + dy] == hall.RoomOf(f) && m.At(x + dx, y + dy) is >= 0 and var i && reach[i] < 9999) return true; return false; }
@@ -141,7 +149,7 @@ public sealed class HallMap
         Need(3, $"Quiet lounge, {p.Premium.Area} m²", quiets.Exists(r => Short(r) is null), quiets.Select(Short).FirstOrDefault() ?? "", "nowhere quiet to wait");
         var own = hall.Rooms.Where(r => r.Kind == "private").ToList(); int fine = own.Count(r => hall.AreaOf(r.Id) >= p.Luxury.Area && Has(r, "table")); string? Lacks(HallRoom r) => hall.AreaOf(r.Id) < p.Luxury.Area ? $"{hall.AreaOf(r.Id)} m²" : !hall.Fittings.Exists(f => f.Kind == "table" && hall.RoomOf(f) == r.Id) ? "needs a table" : !Has(r, "table") ? "needs a door" : null;
         Need(4, $"{p.Luxury.Rooms} private rooms, {p.Luxury.Area} m²", fine >= p.Luxury.Rooms, own.Select(Lacks).FirstOrDefault(s => s is not null) ?? (fine > 0 ? $"{fine}" : ""), "no private room for a meeting");
-        Need(4, "Catering station", cook is not null && Has(cook, "catering"), Closed("catering", _ => true, ""), "nothing prepared for the flight"); Need(4, "Covered car door", working.Exists(f => f.Kind == "car" && reach[Inner(f)] < 9999), Closed("car", _ => true, ""), "a long walk to the plane");
+        Need(4, "Catering station", cook is not null && Has(cook, "catering"), Closed("catering", _ => true, ""), "nothing prepared for the flight"); Need(4, "Covered car door", working.Exists(f => f.Kind == "car" && m.Outdoors(Outside(f)) && reach[Inner(f)] < 9999), Closed("car", _ => true, ""), "a long walk to the plane");
         int top = 0; while (top < ComfortPlan.Top && needs.TrueForAll(n => n.Level > top + 1 || n.Done)) top++;
         string? closed = entry is null ? $"Cars can't reach it. It needs a door within {p.RoadWithin:F0} m of a road{(loose ? " that leads to town" : "")}." : outer.Count < 2 ? "It needs a second outside door, toward the planes." : holds.Count == 0 ? "It needs a room with seats." : null;
         var spots = new Dictionary<int, int>(); foreach (int id_ in holds.Keys)
@@ -149,7 +157,7 @@ public sealed class HallMap
             var at = working.Where(f => hall.RoomOf(f) == id_ && f.Def.Seats > 0).Select(f => f.Center).Aggregate(Vector2.Zero, (a, b) => a + b) / working.Count(f => hall.RoomOf(f) == id_ && f.Def.Seats > 0);
             spots[id_] = m.All.Where(i => m.RoomAt(i) == id_ && reach[i] < 9999).MinBy(i => Vector2.DistanceSquared(m.Mid(i), at));
         }
-        int curb = -1; if (entry is not null) { var out_ = m.Far([Outside(entry)]); curb = m.Tile(m.All.Where(i => !m.Inside(i) && roads.Contains(m.Tile(i))).MinBy(i => out_[i])); }
-        return new(needs, top, holds, closed, spots, curb, working.Find(f => f.Kind == "car" && reach[Inner(f)] < 9999), m);
+        int curb = -1; if (entry is not null) { var out_ = m.Far([Outside(entry)], false, true); curb = m.Tile(m.All.Where(i => !m.Inside(i) && roads.Contains(m.Tile(i))).MinBy(i => out_[i])); }
+        return new(needs, top, holds, closed, spots, curb, working.Find(f => f.Kind == "car" && m.Outdoors(Outside(f)) && reach[Inner(f)] < 9999), m);
     }
 }
