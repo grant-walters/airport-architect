@@ -161,9 +161,10 @@ Parked planes line up by their front door, so stairs and passengers meet the doo
 
 The simulation moves vehicles along straight lines with square corners. That is all its timing needs, and it keeps a day exactly repeatable. `DrivePath.cs` turns each trip into something a driver could steer, and the game draws that. It never changes the outcome of a day.
 
-- **Turning circles.** Each kind has its own size and tightest turn (guesses, close to real ones): 3.4 m for a bag cart, 6.5 m for a fuel truck, 8.5 m for a fire truck.
+- **Turning circles.** Each kind has its own size and tightest turn (guesses, close to real ones): 3.4 m for a bag cart, 7.2 m for a fuel truck, 8.5 m for a fire truck.
+- **Room to spare.** A path keeps clear of light poles and parked planes. If a slightly longer one stays another 0.65 m away, the driver takes that.
 - **A planned path.** For each trip it tries several hundred ways and takes the best one that touches nothing: back out or make a three-point turn if needed, join the right-hand lane, follow it, turn off, and back in where that is wanted. Light poles, parked planes and stopped vehicles are in the way, and wheels stay on the paving. If every way touches something, it takes the one that gets furthest first. This happens on another processor core, because it can take longer than a frame.
-- **Speed.** Vehicles speed up, brake before bends, stop to change gear and keep a gap behind the one ahead. They hurry a little when they fall behind the simulation.
+- **Speed.** Vehicles speed up, slow down for bends as a loaded truck would, stop to change gear and keep a gap behind the one ahead. They hurry a little when they fall behind the simulation.
 - **Parking.** At the depot each vehicle has its own bay, a few meters from its spot in the simulation. Fire trucks go home by the taxiway and back down their drive. On the way to a fire they may cross the grass.
 
 - **Giving way.** `RightOfWay` decides about twelve times a second. Everyone looks a braking distance ahead along their own path. Where two paths cross, whoever gets there first goes first. Nobody is made to wait for someone who is waiting for them, directly or through others, so vehicles cannot lock each other in.

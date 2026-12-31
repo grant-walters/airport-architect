@@ -250,7 +250,7 @@ public partial class WorldView : Node3D
     DriveSpace Obstacles(Simulation sim, object me)
     {
         var space = new DriveSpace { Open = p => !(p.X is > 0 and < Layout.W && p.Y is > 0 and < Layout.H) && (paving.Depth(Surface.Apron, p.X, p.Y) > -0.8f || paving.Depth(Surface.Road, p.X, p.Y) > -0.8f || paving.Depth(Surface.Taxiway, p.X, p.Y) > -0.8f) };
-        foreach (var m in Driving.Masts(sim.Layout.Stands)) space.Posts.Add((m, 0.9f));
+        foreach (var m in Driving.Masts(sim.Layout.Stands)) space.Posts.Add((m, 1.15f));
         foreach (var p in sim.Planes)
         {   // the bodies of parked planes; wings are high enough to pass under
             if (p.Flight.Phase != FlightPhase.AtStand) continue;

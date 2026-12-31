@@ -13,7 +13,7 @@ public class DrivingTests(ITestOutputHelper log)
         bool In(float a, float b, float c, float d) => p.X > a - 0.8f && p.X < c + 0.8f && p.Y > b - 0.8f && p.Y < d + 0.8f;
         return In(-12, -80, 172, 0) || In(-30, 1, -9, 40) || In(-9, -8, -1, 52) || In(161, -8, 169, 52) || In(-9, -8, 169, 0);
     }
-    static DriveSpace Space() { var s = new DriveSpace { Open = Paved }; foreach (var m in Driving.Masts(4)) s.Posts.Add((m, 0.9f)); return s; }
+    static DriveSpace Space() { var s = new DriveSpace { Open = Paved }; foreach (var m in Driving.Masts(4)) s.Posts.Add((m, 1.15f)); return s; }
 
     static Driver Trip(Driver d, Vector2 from, Vector2 to, DriveSpace space)
     {
@@ -54,8 +54,8 @@ public class DrivingTests(ITestOutputHelper log)
         for (int i = 0; i < 60; i++) d.Advance(0.1f, 1);
         var was = d.Middle; 
         d.Go(Driving.Lane(was, new(8, -23)), new Vector2(8, -23), Driving.Facing(new(8, -23)), space, cut: true);
-        for (int i = 0; i < 2000 && d.Left > 0.01f; i++) { d.Advance(0.05f, 1); Assert.True(Vector2.Distance(was, d.Middle) < 1.6f); was = d.Middle; }
-        Assert.True(Vector2.Distance(d.Middle, new(8, -23)) < 0.3f);
+        for (int i = 0; i < 2000 && d.Left > 0.01f; i++) { d.Advance(0.05f, 1); Assert.True(Vector2.Distance(was, d.Middle) < 1.6f, $"Jumped from {was} to {d.Middle}"); was = d.Middle; }
+        Assert.True(Vector2.Distance(d.Middle, new(8, -23)) < 0.3f, $"Ended at {d.Middle}");
     }
 
     [Fact]
