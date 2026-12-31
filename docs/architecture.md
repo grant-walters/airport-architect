@@ -149,6 +149,7 @@ All of them are made by scripts, so a change is an edit and a rerun, not a new d
 | --- | --- |
 | `python art/planes.py` | A model for each plane in `game/models/planes/`, and `planes.json` with door, lamp and size facts |
 | `python art/things.py` | Vehicles, cars and furniture in `game/models/things/` |
+| `python art/executive.py` | The private terminal with its lounge, its roof as a separate model so it can be lifted off, and a private plane's folding steps. Only the steps are in the game so far |
 | `python art/field.py` | Everything on and around the small airfield: hangars and their half-built stages, office, pump, builder truck, fences, trees, homes and barns. Also in `game/models/things/` |
 | `python art/liveries.py` | Pictures for each airline in `game/liveries/<airline id>/`, and `liveries.json` with colors |
 
@@ -165,7 +166,10 @@ The simulation moves vehicles along straight lines with square corners. That is 
 - **Speed.** Vehicles speed up, brake before bends, stop to change gear and keep a gap behind the one ahead. They hurry a little when they fall behind the simulation.
 - **Parking.** At the depot each vehicle has its own bay, a few meters from its spot in the simulation. Fire trucks go home by the taxiway and back down their drive. On the way to a fire they may cross the grass.
 
-Moving vehicles going different ways do not avoid each other yet, and nobody slows down for people on foot.
+- **Giving way.** `RightOfWay` decides about twelve times a second. Everyone looks a braking distance ahead along their own path. Where two paths cross, whoever gets there first goes first. Nobody is made to wait for someone who is waiting for them, directly or through others, so vehicles cannot lock each other in.
+- **People and planes.** Drivers stop for people on foot and for moving planes. A steady stream of boarding passengers can't hold them for ever: after about 8 seconds (a guess) they edge through at walking pace.
+
+Vehicles can still brush past each other in a tight jam, and people don't step aside for a vehicle that edges through.
 
 ## Runways, taxiways and roads
 

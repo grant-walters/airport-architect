@@ -329,8 +329,13 @@ public partial class WorldView : Node3D
             }
         }
         foreach (var f in sim.Flights)
-            if (f.Phase == FlightPhase.AtStand && !f.DoorsClosed && !f.Plan.Private)
-            {   // stairs reach the door sill; private planes carry their own step
+            if (f.Phase == FlightPhase.AtStand && !f.DoorsClosed && f.Plan.Private)
+            {   // they fold down their own steps; the smallest have a step on the wing or the wheel instead
+                var d = Airfield.PlaneDoor(f.Plan); var door = PlaneFacts.Of(f.Plan.Type.Shape).Door;
+                if (door.Y > 1.05f) traffic.Add("airstairs", new(Layout.StandX(f.Plan.Stand) - door.X - 0.03f, 0, d.Y), new(0, -1), null, door.Y);
+            }
+            else if (f.Phase == FlightPhase.AtStand && !f.DoorsClosed)
+            {   // stairs reach the door sill
                 var d = Airfield.PlaneDoor(f.Plan); var door = PlaneFacts.Of(f.Plan.Type.Shape).Door; float k = door.Y / 3.2f;
                 if (k > 0.35f) traffic.Add("stairs", new(Layout.StandX(f.Plan.Stand) - door.X + 1.25f * k, 0, d.Y), new(-1, 0), null, k);
             }
