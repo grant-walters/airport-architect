@@ -37,6 +37,7 @@ static class FieldBench
         foreach (int seed in new[] { 1, 2, 3, 4 }) yield return ($"airfield {seed}, 8 days", () => Days(Aerodrome.New("Test Field", "TST", seed), 8));
         yield return ("busy airfield, 100 planes", () => Days(Big(100), 2)); yield return ("busy airfield, 200 planes", () => Days(Big(200), 2));
         foreach (int seed in new[] { 5, 6 }) yield return ($"airfield {seed}, building all day", () => { var a = Aerodrome.New("Test Field", "TST", seed); a.Money = 500_000; for (int i = 0; i < 3; i++) a.BuyTruck(); return Days(a, 3, true); });
+        foreach (int n in new[] { 12, 60, 200 }) yield return ($"{n} vehicles", () => Town.Fingerprint(n));
     }
 
     static string Days(Aerodrome a, int days, bool build = false)
@@ -74,6 +75,12 @@ static class FieldBench
             }
             int n = ms.Count; Bench.Show($"airfield, {a.Crafts.Count} planes, 8:00 to 12:00", [.. ms]);
             Console.WriteLine($"    longest {ms.Max():F1} ms. {a.Handled - from} flights, {moving / n:F1} planes moving, {cars / n:F0} cars, {a.Trips.Count} trips, {asking / n:F1} asking. For the panels: alerts {alerts / looks:F3} ms, answers to requests {answers / looks:F3} ms");
+        }
+        foreach (int planes in new[] { 12, 200 })
+        {
+            var a = Big(planes); while (a.Now < 1440 + 7 * 60) a.Step(); if (a.OrderClear([Grounds.At(30, 14)]) is { } no) throw new(no); var ms = new List<double>();
+            for (int i = 0; i < 300; i++) { long t = Stopwatch.GetTimestamp(); a.Step(); if (i % 5 == 0) ms.Add(0); ms[^1] += Stopwatch.GetElapsedTime(t).TotalMilliseconds; }
+            Bench.Show($"half a second with work out of reach, {planes} planes", [.. ms]); Console.WriteLine($"    {a.Jobs[0].Why}");
         }
     }
 }
