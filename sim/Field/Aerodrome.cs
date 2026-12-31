@@ -20,7 +20,7 @@ public sealed class DayBook
 public sealed record FieldNews(double At, string Text, int Good, Vector2? Where);
 
 /// <summary>A local pilot. Everyone who keeps a plane here, or would like to.</summary>
-public sealed class Pilot
+public sealed partial class Pilot
 {
     public int Id, Paint, Friends, Flex; public string Name = "", Plane = "guzzy-127";
     /// <summary>Flights on an ordinary day.</summary>
@@ -78,7 +78,7 @@ public sealed partial class Aerodrome
 
     public static Aerodrome New(string name, string code, int seed = 1, string title = "field")
     {
-        var a = new Aerodrome { Name = name.Trim(), Code = code.Trim().ToUpperInvariant(), Title = title, Luck = (ulong)seed * 0x9E3779B97F4A7C15 + 77 };
+        var a = new Aerodrome { Name = name.Trim(), Code = code.Trim().ToUpperInvariant(), Title = title, Luck = (ulong)seed * 0x9E3779B97F4A7C15 + 77, SkyLuck = (ulong)seed * 0xA0761D6478BD642F + 5 };
         a.Ground = Grounds.Start(() => a.NextId++);
         a.Books.Add(new DayBook { Day = 1, Goodwill = a.Goodwill });
         a.Trucks.Add(new Truck { Id = a.NextId++, Pos = a.TruckHome(0) });
@@ -144,8 +144,8 @@ public sealed partial class Aerodrome
     void Please(Trip t, float by) { Please(by); if (t.Pilot != 0 && Pilots.Find(p => p.Id == t.Pilot) is { } p) p.Mood = Math.Clamp(p.Mood + by * 5, 0, 100); }
 
     public float RentPerDay => Locals.Sum(p => p.Rent);
-    public float WagesPerDay => Trucks.Count * FieldTuning.BuildersPerTruck * FieldTuning.BuilderWage + (Clerk ? FieldTuning.ClerkWage : 0);
-    public float UpkeepPerDay => Ground.Things.Sum(t => t.Def.Upkeep);
+    public float WagesPerDay => Trucks.Count * FieldTuning.BuildersPerTruck * FieldTuning.BuilderWage + (Clerk ? FieldTuning.ClerkWage : 0) + JetWages;
+    public float UpkeepPerDay => Ground.Things.Sum(t => t.Def.Upkeep) + TerminalUpkeep;
 
     void Midnight()
     {
@@ -156,21 +156,21 @@ public sealed partial class Aerodrome
             if (p.Mood >= FieldTuning.RenewMood) { p.Until = Day - 1 + FieldTuning.LeaseDays; Tell($"{p.Name} renewed for {FieldTuning.LeaseDays} more days.", 1); }
             else { Tell($"{p.Name} was unhappy and didn't renew.", -1); Leave(p); }
         }
-        Earn(MoneyKind.Wages, -WagesPerDay); Earn(MoneyKind.Upkeep, -UpkeepPerDay);
+        Earn(MoneyKind.Wages, -WagesPerDay); Terminal?.Worked.Clear(); Earn(MoneyKind.Upkeep, -UpkeepPerDay);
         // Good news travels slowly. Without flights, people forget either way.
         Goodwill += (50 - Goodwill) * 0.03f;
         Today.Goodwill = Goodwill;
         foreach (var p in Waiting.Where(p => p.Until < Day).ToList()) { Tell($"{p.Name} got tired of waiting for a {(p.WantsHangar ? "hangar" : "tie-down")} and went elsewhere.", 0); Pilots.Remove(p); }
         Books.Add(new DayBook { Day = Day, Goodwill = Goodwill }); if (Books.Count > 60) Books.RemoveAt(0);
         Trips.RemoveAll(t => t.State is TripState.Over);
-        int most = 2 + (int)(Goodwill / 16);
+        int most = 2 + (int)(Goodwill / 16) + Waiting.Count(p => p.Jet);
         for (double n = FieldTuning.ApplicantsPerDay * Goodwill / 50; Waiting.Count() < most && Dice() < n; n--)
         {   // people already in a tie-down ask for a hangar first
             var here = Locals.Where(p => !p.WantsHangar && p.Keen > 0.6f && Ground.Find(p.Home)?.Kind == ThingKind.TieDown).ToList();
             var a = MakePilot(Dice() < 0.65 || here.Count > 3);
             Tell($"{a.Name} would like to lease a {(a.WantsHangar ? "hangar" : "tie-down")} for ${a.Rent:N0} a day.", 1);
         }
-        PlanDay(first: false);
+        JetMidnight(); PlanDay(first: false);
     }
 
     // ---- The clock ----
@@ -179,14 +179,14 @@ public sealed partial class Aerodrome
     {
         int day = Day; Ticks++;
         if (Day != day) Midnight();
-        if (Ticks % 10 == 0) { StepRequests(); StepBookings(); }
-        StepCrafts(); StepPeople(); StepWorks();
+        if (Ticks % 10 == 0) { TellForecast(); StepRequests(); StepJets(); StepBookings(); }
+        StepCrafts(); StepPeople(); StepGuests(); StepFuel(); StepComfort(); StepWorks();
     }
 
     /// <summary>Nothing is moving, nobody is waiting for an answer and nobody is booked soon, so the clock may run very fast.</summary>
     [JsonIgnore] public bool Quiet => !Trips.Exists(t => t.State == TripState.Asking) && Parties.Count == 0
-        && !Crafts.Exists(c => c.State is not (CraftState.Parked or CraftState.Away) && !WaitsForMorning(c)) && !(NextBooked() < Now + 50);
-    double NextBooked() => Trips.Where(t => t.State is TripState.Booked).SelectMany(t => t.Moves).Where(m => !m.Done && !m.Started).Select(m => m.At).DefaultIfEmpty(double.MaxValue).Min();
+        && !Crafts.Exists(c => c.State is not (CraftState.Parked or CraftState.Away) && !WaitsForMorning(c)) && JetsQuiet && !(NextBooked() < Now + 50);
+    double NextBooked() => Trips.Where(t => t.State is TripState.Booked).SelectMany(t => t.Moves).Where(m => !m.Done && !m.Guess && !m.Started).Select(m => m.At).DefaultIfEmpty(double.MaxValue).Min();
 
     // ---- Leases ----
 
@@ -196,6 +196,7 @@ public sealed partial class Aerodrome
     public string? CantLease(Pilot p, Thing home)
     {
         if (Going(home)) return "Builders are about to take it away.";
+        if (CantLeaseJet(p, home, out string? jet)) return jet;
         if (home.Pilot != 0) return "Someone else leases it.";
         if (p.WantsHangar && home.Kind != ThingKind.Hangar) return $"{p.Name} wants a hangar.";
         if (Ground.Lacks(home) is { } why) return why;
@@ -208,11 +209,12 @@ public sealed partial class Aerodrome
     public string? Lease(Pilot p, Thing home)
     {
         if (CantLease(p, home) is { } why) return why;
-        p.Home = home.Id; home.Pilot = p.Id; p.Until = Day + FieldTuning.LeaseDays;
+        if (home.Kind == ThingKind.JetHangar) p.Bay = FreeBay(home, p.Type); else home.Pilot = p.Id;
+        p.Home = home.Id; p.Until = Day + FieldTuning.LeaseDays;
         double from = Minute < FieldTuning.Dawn ? Math.Floor(Now / 1440) * 1440 + FieldTuning.Dawn + 45 : Minute < 16 * 60 ? Now + 60 : Math.Floor(Now / 1440 + 1) * 1440 + FieldTuning.Dawn + 45;
         var t = new Trip { Id = NextId++, Pilot = p.Id, Name = p.Name, Plane = p.Plane, Paint = p.Paint, People = 1, Spot = home.Id, State = TripState.Booked, Asked = Now, MovingIn = true };
         t.Moves.Add(new Slot { Landing = true, At = Round(from) }); Measure(t);
-        for (int d = 0; d <= FieldTuning.OfferWithin && Clashes(t).Count > 0; d += FieldTuning.SlotStep) t.Moves[0].At += FieldTuning.SlotStep;
+        for (int d = 0; d <= 2 * FieldTuning.OfferWithin && Clashes(t).Count > 0; d += FieldTuning.SlotStep) t.Moves[0].At += FieldTuning.SlotStep;
         Trips.Add(t);
         Tell($"{p.Name} moves in {When(t.Moves[0].At)}, paying ${p.Rent:N0} a day.", 1, home.Center);
         return null;
@@ -247,9 +249,10 @@ public sealed partial class Aerodrome
 
     // ---- What comes next ----
 
-    /// <summary>What the airfield needs before private jets can come. That stage isn't in this version.</summary>
+    /// <summary>What the airport needs before its next stage.</summary>
     public List<Requirement> NextStage()
     {
+        if (Stage >= 2) return AfterExecutive();
         int hangars = Locals.Count(p => Ground.Find(p.Home)?.Kind == ThingKind.Hangar); var best = Ground.Strips.Where(s => s.AllPaved).Select(s => s.Length).DefaultIfEmpty(0).Max(); int longest = Ground.Strips.Count == 0 ? 0 : Ground.Strips.Max(s => s.Length);
         return
         [
@@ -275,7 +278,8 @@ public sealed partial class Aerodrome
         var f = JsonSerializer.Deserialize<File>(json, Json) ?? throw new InvalidDataException("The save is empty.");
         if (f.Version > SaveVersion) throw new InvalidDataException("This airport was saved by a newer version of the game.");
         foreach (var t in f.Field.Trips.Where(t => t.State != TripState.Over)) f.Field.Measure(t);      // older saves know less about each flight
-        if (f.Version < 2) foreach (var p in f.Field.Pilots) p.Rent = MathF.Round(p.Rent * (p.WantsHangar ? 2 : 1.4f));       // rents were lower before build 9
+        if (f.Version < 2) foreach (var p in f.Field.Pilots.Where(p => !p.Jet)) p.Rent = MathF.Round(p.Rent * (p.WantsHangar ? 2 : 1.4f));       // rents were lower before build 9
+        if (f.Field.SkyLuck == 0) { f.Field.SkyLuck = f.Field.Luck | 1; f.Field.SkyFrom = f.Field.Day + FieldTuning.FirstWeatherDay - 1; }      // saved before there was weather
         f.Field.Mend(); return f.Field;
     }
 

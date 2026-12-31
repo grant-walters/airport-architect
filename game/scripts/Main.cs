@@ -7,10 +7,11 @@ namespace AirportGame;
 
 /// <summary>
 /// Entry point and title menu. For testing without hands, start with arguments after "--":
-/// --play [field|campaign|sandbox|starter|thoughtful|openbox|empty|saved], --days 5 (automatic player first), --load slot, --menu new|load|practice,
+/// --play [field|executive|campaign|sandbox|starter|thoughtful|openbox|empty|saved], --days 5 (automatic player first), --load slot, --menu new|load|practice,
 /// --menu new --name Tylero fills in the name and --titles opens the title list, --fire engine|spill, --until 06:15, --shot file.png, --view x,z,yaw,pitch,dist,
 /// --run [seconds] keeps the clock going after --until instead of pausing, --speed 4 sets how fast, for clips with --write-movie,
 /// --light 21:30 shows another hour, --weather rain|storm|fog|gale and more shows weather, --lights on gives the small airfield its lights,
+/// --quality low|medium|high|ultra, --lightning 1 for thunderstorms, --flashes off|soft|full, --flash 1 holds a flash still, --town 0 to 6 for the size of the town,
 /// --overlay crowding, --why SP210, --panel flights|offers|airlines|grants|money|airport|review, --crowdtest [seconds per step].
 /// </summary>
 public partial class Main : Node
@@ -20,9 +21,10 @@ public partial class Main : Node
 
     public override void _Ready()
     {
-        AddChild(new Sounds()); var a = OS.GetCmdlineUserArgs();
+        AddChild(new Sounds()); AddChild(new Music()); var a = OS.GetCmdlineUserArgs();
         for (int i = 0; i < a.Length; i++)
             if (a[i].StartsWith("--")) Args[a[i][2..]] = i + 1 < a.Length && !a[i + 1].StartsWith("--") ? a[i + 1] : "";
+        Graphics.Start();
         if (Args.ContainsKey("crowdtest")) Show(new CrowdTest(this));
         else if (Args.TryGetValue("play", out var preset) && preset is "campaign" or "sandbox")
         {
@@ -30,6 +32,7 @@ public partial class Main : Node
             Show(new GameScreen(this, c, "test-" + preset));
         }
         else if (preset == "field") Show(new FieldScreen(this, AirportSim.Aerodrome.New("Port Merrow", "PMR", Args.TryGetValue("seed", out var luck) ? int.Parse(luck) : 1), "test-field"));
+        else if (preset == "executive") Show(new FieldScreen(this, AirportSim.Aerodrome.NewExecutive("Port Merrow", "PMR", Args.TryGetValue("seed", out var luck2) ? int.Parse(luck2) : 1), "test-executive"));
         else if (Args.TryGetValue("load", out var slot)) Load(slot);
         else if (Args.ContainsKey("play")) Show(new GameScreen(this, preset!));
         else if (Args.TryGetValue("menu", out var page)) { if (page == "new") ShowNew(); else if (page == "load") ShowLoad(); else ShowPractice(); }
@@ -39,6 +42,12 @@ public partial class Main : Node
 
     /// <summary>Closing the window saves, like going to the title screen does.</summary>
     public override void _Notification(int what) { if (what != NotificationWMCloseRequest || Args.Count > 0) return; if (screen is GameScreen { Career: not null } game) game.Save(); if (screen is FieldScreen field) field.Save(); }
+
+    /// <summary>The airport's title picks the music, and the player can change it at any time.</summary>
+    public override void _Process(double delta) => Music.For(screen switch
+    {
+        FieldScreen f => AirportSim.AirportTitle.Tune(f.A.Name, f.A.Title, 1), GameScreen g => AirportSim.AirportTitle.Tune(g.Career?.Name ?? "", g.Career?.Title ?? "", g.Career?.Stage ?? 2), _ => "",
+    });
 
     void Show(Node n) { screen?.QueueFree(); screen = n; AddChild(n); }
     public void StartGame(string preset) => Show(new GameScreen(this, preset));
@@ -70,7 +79,7 @@ public partial class Main : Node
 
     public void ShowMenu()
     {
-        var col = Page("Airport Architect", "Build 9, the recreational airfield. This game was created by AI.");
+        var col = Page("Airport Architect", "Build 10, with weather, music and a draft of the executive stage. This game was created by AI.");
         var saved = Saves.Airports();
         if (saved.Count > 0) { var last = saved[0]; Item(col, $"Continue {last.Name} ({last.Code}), day {last.Day}", "Your most recent airport", () => Load(last.Slot)); }
         Item(col, "New airport", "Start a campaign or a sandbox", ShowNew);
@@ -136,8 +145,8 @@ public partial class Main : Node
         bool typed = false; code.TextChanged += t => { typed = t.Length > 0; int at = code.CaretColumn; code.Text = t.ToUpperInvariant(); code.CaretColumn = at; };
         col.AddChild(Ui.Text("Mode", 15, Ui.Soft));
         var modes = new HBoxContainer(); col.AddChild(modes);
-        var options = new VBoxContainer(); var campaign = Ui.Button("Campaign", () => { }, true); var later = Ui.Button("Airline stages", () => { }, true); var sandbox = Ui.Button("Sandbox", () => { }, true);
-        foreach (var b in new[] { campaign, later, sandbox }) { b.CustomMinimumSize = new(184, 40); modes.AddChild(b); }
+        var options = new VBoxContainer(); var campaign = Ui.Button("Campaign", () => { }, true); var jets = Ui.Button("Executive stage", () => { }, true); var later = Ui.Button("Airline stages", () => { }, true); var sandbox = Ui.Button("Sandbox", () => { }, true);
+        foreach (var b in new[] { campaign, jets, later, sandbox }) { b.CustomMinimumSize = new(135, 40); modes.AddChild(b); }
         var about = Ui.Text("", 15, Ui.Soft, true); about.CustomMinimumSize = new(560, 0); col.AddChild(about); col.AddChild(options);
         CheckBox Tick(string text, bool on) { var c = new CheckBox { Text = text, ButtonPressed = on, FocusMode = Control.FocusModeEnum.None }; options.AddChild(c); return c; }
         var free = Tick("Unlimited money", true); var regional = Tick("Start as a regional airport, with a small airline terminal", true); var keen = Tick("Every airline already trusts you", true); var fires = Tick("Fires and fuel spills can happen", true);
@@ -158,17 +167,19 @@ public partial class Main : Node
         regional.Pressed += ShowTitle;
         void Pick(int mode)
         {
-            campaign.SetPressedNoSignal(mode == 0); later.SetPressedNoSignal(mode == 1); sandbox.SetPressedNoSignal(mode == 2); options.Visible = mode == 2;
-            about.Text = mode == 0 ? "Start with a dirt strip, a shed and two local pilots, and make it a place people want to fly to. This is the first stage, and the only one rebuilt so far."
+            campaign.SetPressedNoSignal(mode == 0); later.SetPressedNoSignal(mode == 1); sandbox.SetPressedNoSignal(mode == 2); jets.SetPressedNoSignal(mode == 3); options.Visible = mode == 2;
+            about.Text = mode == 0 ? "Start with a dirt strip, a shed and two local pilots, and make it a place people want to fly to. This is the first stage, and the first jets come later."
+                : mode == 3 ? $"Skip the first stage. Start with its paved runway, its pilots, a front desk and {Ui.Money(AirportSim.ExecutiveTuning.StartingMoney)}, on the day private jets begin to call. This is a first draft."
                 : mode == 1 ? "The airport from build 4: a small office with two stands, then airlines. It will be reworked to follow on from the campaign." : "The airport from build 4, with what you like switched on.";
             ShowTitle();
         }
-        campaign.Pressed += () => Pick(0); later.Pressed += () => Pick(1); sandbox.Pressed += () => Pick(2); Pick(0);
+        campaign.Pressed += () => Pick(0); later.Pressed += () => Pick(1); jets.Pressed += () => Pick(3); sandbox.Pressed += () => Pick(2); Pick(0);
         var problem = Ui.Text("", 15, Ui.Bad); col.AddChild(problem);
         Item(col, "Open the airport", "", () =>
         {
             if (AirportSim.Career.CheckName(name.Text, code.Text) is { } why) { problem.Text = why; return; }
             bool sand = sandbox.ButtonPressed; int luck = 1 + (int)(GD.Randi() % 100000);
+            if (jets.ButtonPressed) { var f = new FieldScreen(this, AirportSim.Aerodrome.NewExecutive(name.Text, code.Text, luck, title), Saves.NewSlot(code.Text.Trim().ToUpperInvariant())); Show(f); f.Save(); return; }
             if (campaign.ButtonPressed) { var f = new FieldScreen(this, AirportSim.Aerodrome.New(name.Text, code.Text, luck, title), Saves.NewSlot(code.Text.Trim().ToUpperInvariant())); Show(f); f.Save(); return; }
             var c = AirportSim.Career.New(name.Text, code.Text, sand ? AirportSim.GameMode.Sandbox : AirportSim.GameMode.Campaign,
                 sand ? new(free.ButtonPressed, fires.ButtonPressed, keen.ButtonPressed) : null, Stage(), luck, title);

@@ -431,7 +431,7 @@ public partial class Hud : CanvasLayer
 
     void MenuPage()
     {
-        window.AddChild(Ui.Text("Menu", 26, Ui.Head)); window.AddChild(Volumes.Sliders(Channel.Everything, Channel.Buttons));
+        window.AddChild(Ui.Text("Menu", 26, Ui.Head)); window.AddChild(Volumes.Sliders(Channel.Everything, Channel.Buttons, Channel.Music));
         window.AddChild(Ui.Button("Save this airport", () => { g.Save(); g.Say("Saved."); CloseWindows(); }));
         window.AddChild(Ui.Button("Save and go to the title screen", () => { g.Save(); g.Main.ShowMenu(); }));
         window.AddChild(Ui.Button("Go to the title screen without saving", () => g.Main.ShowMenu()));

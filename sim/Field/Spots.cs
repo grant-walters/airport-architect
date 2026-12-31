@@ -14,7 +14,7 @@ public sealed partial class Aerodrome
     {
         if (!t.Visitor) return null; Trip? stuck = null; var was = new List<(Trip o, int spot)>();
         foreach (var o in Trips.Where(o => o != t && o.State == TripState.Booked && o.Spot == t.Spot && !o.Moves[0].Done && o.Moves[0].At - 10 < until).OrderBy(o => o.Moves[0].At).ToList())
-            if (FreeSpot(o, o.Moves[0].At, o.Moves[^1].At, t.Spot) is { } other) { was.Add((o, o.Spot)); o.Spot = other.Id; if (really) Measure(o); } else { stuck ??= o; all?.Add(o); }
+            if (FreeSpot(o, o.Moves[0].At, GoneBy(o), t.Spot) is { } other) { was.Add((o, o.Spot)); o.Spot = other.Id; if (really) Measure(o); } else { stuck ??= o; all?.Add(o); }
         if (!really) foreach (var (o, spot) in was) o.Spot = spot;
         return stuck;
     }
@@ -51,7 +51,7 @@ public sealed partial class Aerodrome
         foreach (var p in Locals.Where(p => Ground.Find(p.Home) is null).ToList()) { Crafts.RemoveAll(c => c.Pilot == p.Id); Tell($"{p.Name} had no place to park any more and left.", -1); Leave(p); }
         foreach (var c in Crafts.Where(c => c.State == CraftState.Parked && Ground.Find(c.At) is null).ToList())
         {
-            if (c.Pilot != 0) { c.At = Pilots.Find(p => p.Id == c.Pilot)!.Home; c.Pos = Ground.Find(c.At)!.Center; continue; }
+            if (c.Pilot != 0) { c.At = Pilots.Find(p => p.Id == c.Pilot)!.Home; c.Pos = ParkPoint(Ground.Find(c.At)!, c); continue; }
             Crafts.Remove(c); if (Trips.Find(t => t.Id == c.Trip) is { State: TripState.Booked } t) End(t, "their spot was taken away");
         }
     }

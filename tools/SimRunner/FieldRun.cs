@@ -6,7 +6,7 @@ static class FieldRun
     public static void Go(string[] args)
     {
         var n = args.Skip(1).Where(a => a[0] != '-').Select(int.Parse).ToList(); int seed = n.ElementAtOrDefault(0) is > 0 and var s ? s : 1, days = n.ElementAtOrDefault(1) is > 0 and var d ? d : 12;
-        var a = Aerodrome.New("Port Merrow", "PMR", seed); var player = new FieldPlayer(a, !args.Contains("-careless")); int told = 0, logged = 0, day = 1; double asked = a.Now; var gaps = new List<double>(); int doneDay = 0; var clock = System.Diagnostics.Stopwatch.StartNew();
+        var a = Aerodrome.New("Port Merrow", "PMR", seed); a.ClearSkies = args.Contains("-clear"); a.Thunderstorms = args.Contains("-storms"); var player = new FieldPlayer(a, !args.Contains("-careless")); int told = 0, logged = 0, day = 1; double asked = a.Now; var gaps = new List<double>(); int doneDay = 0; var clock = System.Diagnostics.Stopwatch.StartNew();
         FieldNews? last = null;
         Console.WriteLine("day   money  goodwill  requests (declined, ignored)  landings  takeoffs   landing    fuel  parking   rent   wages  upkeep  building");
         while (a.Day <= days)

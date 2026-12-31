@@ -229,6 +229,7 @@ public class FieldTests
         var moving = a.Crafts.Where(c => c.Moves && c.Height < 1).ToList();
         for (int i = 0; i < moving.Count; i++) for (int k = i + 1; k < moving.Count; k++) Assert.True(Vector2.Distance(moving[i].Pos, moving[k].Pos) > 8.9f, $"{Planner.Clock(a.Minute)}: {Where(moving[i])} / {Where(moving[k])}");
         foreach (var s in a.Ground.Strips) Assert.True(a.Crafts.Count(c => c.Strip == s.Id) <= 1);
+        foreach (var c in a.Crafts.Where(c => c.State == CraftState.TakingOff && c.Speed < 1)) if (a.Ground.Strips.Find(s => s.Id == c.Strip) is { } from) Assert.False(from.DarkAt(a.Minute + 15) && from.DarkAt(a.Minute - 15), Where(c));
     }
 
     [Fact]

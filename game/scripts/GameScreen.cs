@@ -97,7 +97,7 @@ public partial class GameScreen : Node3D
     public override void _Ready()
     {
         World = new WorldView { AirportName = Career?.FullName ?? "", AirportCode = Career?.Code ?? "" }; AddChild(World);
-        people = new PeopleView(6000) { Look = LookOf }; AddChild(people); AddChild(Hand);
+        people = new PeopleView(6000) { Look = LookOf }; AddChild(people); people.Under(World.Weather); World.TownSize = Career is { Stage: 1 } ? 2 : 3; AddChild(Hand);
         Camera = new CameraRig(); AddChild(Camera);
         hud = new Hud(this); AddChild(hud);
         World.Rebuild(Sim?.Layout ?? Layout); PlanBoxes();
