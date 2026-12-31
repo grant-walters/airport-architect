@@ -55,8 +55,8 @@ public static class FieldTuning
     public const int TruckCost = 2500, BuildersPerTruck = 2, MaxTrucks = 6;
 
     // Surfaces. Prices and builder hours are for one tile, 9 by 9 metres.
-    public const int DirtTaxiCost = 45, PavedTaxiCost = 150, RoadCost = 30, DirtRunwayCost = 35, PavedRunwayCost = 40;
-    public const float DirtTaxiHours = 0.15f, PavedTaxiHours = 0.75f, RoadHours = 0.25f, DirtRunwayHours = 0.35f, PavedRunwayHours = 0.25f;
+    public const int DirtTaxiCost = 45, PavedTaxiCost = 150, RoadCost = 30, DirtRunwayCost = 35, PavedRunwayCost = 75;
+    public const float DirtTaxiHours = 0.15f, PavedTaxiHours = 0.75f, RoadHours = 0.25f, DirtRunwayHours = 0.35f, PavedRunwayHours = 0.4f;
     public const float ClearHours = 0.15f;
 
     // Getting about, in metres a second
