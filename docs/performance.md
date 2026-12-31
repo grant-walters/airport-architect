@@ -68,7 +68,7 @@ Processor time to send the crowd, average per frame in the crowd test at a prete
 | 15,000 | Eye level | 4.4 ms | 0.14 ms |
 
 - The saving is in the frames between steps. A frame with a new step still sends everyone, so the slowest frames gain little. The fewer frames there are between steps, as at 10× speed, the smaller the saving.
-- Frame rates on a real graphics card have not been compared yet. The crowd test now reports the sending time too.
+- Frame rates on a real graphics card before and after are in `docs/architecture.md`, under measured performance. With 5,000 and 10,000 people the average rose by 6 to 17%. With 15,000 it rose by 7% for the whole hall and fell by 2 to 6% in the closer views. Each is a single run. The crowd test now reports the sending time too.
 - Pictures from both versions were compared at the same 12 moments, with the camera still and moving. At most 12 of 230,400 pixels differed, nearly all by one or two shades out of 255, which is rounding.
 
 **Not done:** skipping people who are off screen. It would help most at eye level, but anyone whose shadow can still be seen must stay, and turning the camera would mean sending again.
