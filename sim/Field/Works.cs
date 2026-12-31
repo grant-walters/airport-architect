@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 
 namespace AirportSim;
 
-public enum JobKind { Build, Move, Remove, Surface, Clear, NewStrip, Extend, Pave, Desk, Room, Lights }
+public enum JobKind { Build, Move, Remove, Surface, Clear, NewStrip, Extend, Pave, Desk, Room, Lights, Beam }
 
 /// <summary>Something builders have been asked to do. It is paid for when ordered.</summary>
 public sealed class Work
@@ -238,7 +238,7 @@ public sealed partial class Aerodrome
     {
         JobKind.Build => $"Build a {j.Thing!.Def.Name.ToLowerInvariant()}", JobKind.Move => $"Move the {j.Thing!.Def.Name.ToLowerInvariant()}", JobKind.Remove => $"Take away a {j.Thing!.Def.Name.ToLowerInvariant()}",
         JobKind.Surface => $"{(j.To == Cover.Road ? "Road" : j.To == Cover.Taxiway ? "Paved taxiway" : "Dirt taxiway")}, {j.Tiles.Count} tiles", JobKind.Clear => $"Clear {j.Tiles.Count} tiles",
-        JobKind.NewStrip => $"New runway, {j.After!.Length * Grounds.Cell:F0} metres", JobKind.Extend => $"Lengthen the runway to {j.After!.Length * Grounds.Cell:F0} metres", JobKind.Pave => $"Pave the runway, {j.Sections.Count * Grounds.Cell:F0} metres", JobKind.Room => $"{ComfortPlan.Room(j.Room).Name} in the terminal", JobKind.Lights => "Runway lights", _ => "Front desk in the shed",
+        JobKind.NewStrip => $"New runway, {j.After!.Length * Grounds.Cell:F0} metres", JobKind.Extend => $"Lengthen the runway to {j.After!.Length * Grounds.Cell:F0} metres", JobKind.Pave => $"Pave the runway, {j.Sections.Count * Grounds.Cell:F0} metres", JobKind.Room => $"{ComfortPlan.Room(j.Room).Name} in the terminal", JobKind.Lights => "Runway lights", JobKind.Beam => "Landing beam for the runway", _ => "Front desk in the shed",
     };
 
     public int BuildersOn(Work j) => Trucks.Count(t => t.Job == j.Id && t.State == BuilderState.Working && t.WalkLeft <= 0) * FieldTuning.BuildersPerTruck;
@@ -246,7 +246,7 @@ public sealed partial class Aerodrome
     /// <summary>Where the work is going on right now.</summary>
     public Vector2 SiteOf(Work j) => j.Kind switch
     {
-        JobKind.Build or JobKind.Move or JobKind.Remove => j.Thing!.Center, JobKind.Desk => Shed.Center, JobKind.Room => (Terminal ?? Shed).Center,
+        JobKind.Build or JobKind.Move or JobKind.Remove => j.Thing!.Center, JobKind.Desk => Shed.Center, JobKind.Beam => BeamSpot(Ground.Strips.Find(s => s.Id == j.Strip)!), JobKind.Room => (Terminal ?? Shed).Center,
         JobKind.Lights => Ground.Strips.Find(s => s.Id == j.Strip) is { } l ? l.Section((int)((l.Length - 1) * j.Progress)) + new Vector2(-l.Along.Y, l.Along.X) * (l.Wide * Grounds.Cell / 2 + 5) : default,
         JobKind.Surface or JobKind.Clear => Grounds.Mid(j.Tiles[Math.Min(j.Done, j.Tiles.Count - 1)]),
         JobKind.Pave => Ground.Strips.Find(s => s.Id == j.Strip)!.Section(j.Sections[Math.Min(j.Done, j.Sections.Count - 1)]),
@@ -259,6 +259,7 @@ public sealed partial class Aerodrome
     /// <summary>Why builders can't do anything on this job just now, or null.</summary>
     string? Blocked(Work j)
     {
+        if (Lightning && j.Kind is not (JobKind.Desk or JobKind.Room)) return "Waiting for the thunderstorm to pass";
         switch (j.Kind)
         {
             case JobKind.Pave:
@@ -322,11 +323,12 @@ public sealed partial class Aerodrome
             case JobKind.Extend: var was = Ground.Strips.Find(s => s.Id == j.Strip)!; was.X = j.After!.X; was.Y = j.After.Y; was.Length = j.After.Length; was.Paved = j.After.Paved; break;
             case JobKind.Pave: Ground.Strips.Find(s => s.Id == j.Strip)!.Closed = Closure.Open; break;
             case JobKind.Desk: Shed.Desk = true; break;
+            case JobKind.Beam: Ground.Strips.Find(s => s.Id == j.Strip)!.Beam = true; break;
         }
         busyTiles.ExceptWith(j.Tiles);      // finished, so planes may be timed over them
         timed = []; foreach (var t in Trips.Where(t => t.State != TripState.Over)) Measure(t); timed = null;
         string lacks = j.Kind == JobKind.Build && Ground.Lacks(j.Thing!) is { } l ? " " + l : "";
-        Tell($"Finished: {JobTitle(j)}.{lacks}", lacks.Length > 0 ? -1 : 1, j.Kind == JobKind.Desk ? Shed.Center : j.Kind == JobKind.Room ? Terminal?.Center : SiteOfDone(j));
+        Tell($"Finished: {JobTitle(j)}.{lacks}", lacks.Length > 0 ? -1 : 1, j.Kind is JobKind.Desk or JobKind.Beam ? SiteOf(j) : j.Kind == JobKind.Room ? Terminal?.Center : SiteOfDone(j));
     }
     Vector2 SiteOfDone(Work j) => j.Thing?.Center ?? j.After?.Section(j.After.Length / 2) ?? (j.Tiles.Count > 0 ? Grounds.Mid(j.Tiles[^1]) : Ground.Strips.Find(s => s.Id == j.Strip)?.Section(0) ?? default);
 

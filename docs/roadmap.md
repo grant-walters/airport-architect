@@ -8,7 +8,7 @@ Each step should end with a version that is playable and worth keeping. If the p
 | 1. Small airport | Private airfield and regional stages, money, grants, airline offers, fire station, basic sandbox | Built and playtested once. Being reworked after it |
 | 1b. Recreational airfield | A smaller, livelier start: a dirt strip, landing requests through the day, hangars and tie-downs, runways drawn in tiles, builders who take time | Played once. Scheduling and taxiing rebuilt from what the playtest showed |
 | 1c. Executive airport | Private planes, a lounge, runway lights, closing part of a runway. Then the airline stages are moved onto the same foundation | First draft built, not played yet |
-| 2. Busy airport | Multiple floors, piers and bridges, basement belts, tag sorting, vehicle depots, weather, basic threats | |
+| 2. Busy airport | Multiple floors, piers and bridges, basement belts, tag sorting, vehicle depots, weather for the airline stages, basic threats | |
 | 3. International | Passport control, second runway, serious attacks, flight map | |
 | 4. Hub | Connections, trains, automated baggage, full campaign | |
 | 5. Polish | Decoration tools, better models and sound, city challenges | |
@@ -23,7 +23,7 @@ Each step should end with a version that is playable and worth keeping. If the p
 
 - The money has been checked mostly with an automatic player, which needs 6 to 9 days for the stage. The aim is that a person who saves for it paves the first runway after about two hours of play. Prices were raised and paving made cheaper after the first long playtest, and nobody has played with the new ones yet.
 - The longest quiet stretch between daytime requests is still up to about three game hours, a minute and a half at 10×.
-- Planes always land and take off in the same direction. There is no wind.
+- Planes always land and take off in the same direction, whatever the wind. Weather has been checked with an automatic player and nobody has played with it yet.
 - The sounds are made by code and balanced by measuring. The second version, with quieter nature, hasn't been judged by ear yet.
 - Runways can't cross, and nor can roads and taxiways.
 - Closing only part of a runway, and using a taxiway as a temporary one, wait for the next stage.

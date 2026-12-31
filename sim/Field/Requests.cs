@@ -16,6 +16,8 @@ public sealed partial class Slot
     /// <summary>When the runway really was taken, and which one, once it has happened.</summary>
     public double From, To; public int Strip;
     [JsonIgnore] public double Asked => Wanted ?? At;
+    /// <summary>The weather that moved it, or empty, and the time it had before.</summary>
+    public string HeldBy = ""; public double HeldFrom;
 }
 
 /// <summary>
@@ -136,7 +138,7 @@ public sealed partial class Aerodrome
     {
         if (Minute < FieldTuning.Dawn || Minute > FieldTuning.Dusk - 150) { LastAsked = Math.Max(LastAsked, Now - FieldTuning.QuietAtMost / 2); return; }
         if (Now < LastAsked + FieldTuning.QuietAtMost || Asking.Any()) return;
-        double first = Round(Now + Between(45, 80)); int stay = 40 + Dice(5) * 10; double latest = Math.Floor(Now / 1440) * 1440 + FieldTuning.Dusk - 25; if (first + stay > latest) return;
+        double first = Round(Now + Between(45, 80)); int stay = 40 + Dice(5) * 10; if (WeatherAt(first) is { Kind: not SkyKind.Rain } sky) first = Round(sky.To + 5); if (WeatherAt(first + stay) is { Kind: not SkyKind.Rain } late) stay = (int)(late.To + 5 - first); double latest = Math.Floor(Now / 1440) * 1440 + FieldTuning.Dusk - 25; if (first + stay > latest) return;
         var home = Locals.Where(p => !p.Jet && Crafts.Exists(c => c.Pilot == p.Id && c.State == CraftState.Parked) && !Trips.Exists(t => t.Pilot == p.Id && t.State != TripState.Over && t.Moves[0].At < first + stay + 60)).OrderByDescending(p => p.Keen).ToList();
         bool visit = Ground.Things.Exists(s => s.Kind == ThingKind.TieDown && !Going(s) && s.Pilot == 0 && Ground.Lacks(s) is null && !Trips.Exists(o => o.State == TripState.Booked && o.Spot == s.Id && o.Moves[0].At - 10 < first + stay && first < o.Moves[^1].At + 20));
         if (home.Count > 0 && (!visit || Dice() < 0.5)) Ask(home[Dice(home.Count)], first, stay); else if (visit) Ask(null, first, stay); else LastAsked = Now - FieldTuning.QuietAtMost + 15;
@@ -167,16 +169,19 @@ public sealed partial class Aerodrome
     /// <summary>Works out how long each move will keep the runway, with the taxiways as they are now.</summary>
     void Measure(Trip t) { foreach (var m in t.Moves) if (!m.Done) (m.Lead, m.Takes) = RunwayMinutes(t.Type, m.Landing, Ground.Find(t.Spot) ?? Ground.Things.Find(s => Suits(s, t.Type))); }
 
-    static bool Overlap(Slot a, double at, Slot b) => at - a.Lead < b.At + b.Takes && b.At - b.Lead < at + a.Takes;
+    static bool Overlap(Slot a, double at, Slot b, double wet = 0) => at - a.Lead < b.At + b.Takes + wet && b.At - b.Lead < at + a.Takes + wet;
+    /// <summary>What rain adds between these two, if both are landings.</summary>
+    double Wet(Slot a, double at, Slot b) => a.Landing && b.Landing ? Math.Max(WetGap(a, at), WetGap(b, b.At)) : 0;
 
     /// <summary>Booked flights that need the runway at the same time as this move would, not counting its own trip.</summary>
-    public List<(Trip t, Slot m)> Meets(Trip t, Slot m, double at) => m.Guess ? [] : [.. Trips.Where(o => o != t && o.State == TripState.Booked).SelectMany(o => o.Moves.Where(x => !x.Done && !x.Guess && Overlap(m, at, x)).Select(x => (o, x)))];
+    public List<(Trip t, Slot m)> Meets(Trip t, Slot m, double at) => m.Guess ? [] : [.. Trips.Where(o => o != t && o.State == TripState.Booked).SelectMany(o => o.Moves.Where(x => !x.Done && !x.Guess && Overlap(m, at, x, Wet(m, at, x))).Select(x => (o, x)))];
 
     /// <summary>What stands in the way of this move at this time: another flight, the dark, or a closed runway.</summary>
     string? Clash(Trip t, Slot m, double at)
     {
         double day = at % 1440;
         if (day < Dawn || day > Dusk) return $"{(m.Landing ? "Landing" : "Taking off")} at {Planner.Clock(day)} would be in the dark.";
+        if (!m.Guess && Stops(t.Type, m.Landing, at) is { } sky) return TooMuch(t.Type, sky);
         var open = Ground.Strips.Where(s => s.CantUse(t.Type) is null).ToList();
         if (open.Count == 0) return Ground.Strips.Count == 0 ? "There is no runway." : Ground.Strips.Select(s => s.CantUse(t.Type)).First();
         open.RemoveAll(s => s.DarkAt(day)); if (open.Count == 0) return $"The runway it needs has no lights, and {Planner.Clock(day)} is in the dark.";
@@ -185,7 +190,7 @@ public sealed partial class Aerodrome
         var others = Meets(t, m, at);
         if (others.Count < free) return null;
         var (w, x) = others[0];
-        return $"{w.Name} {(x.Landing ? "lands" : "takes off")} at {Planner.Clock(x.At % 1440)}, too close to {Planner.Clock(day)}.";
+        return $"{w.Name} {(x.Landing ? "lands" : "takes off")} at {Planner.Clock(x.At % 1440)}, too close to {Planner.Clock(day)}{(Overlap(m, at, x) ? "" : " in the rain")}.";
     }
 
     /// <summary>A free tie-down for a visitor between two times, or null.</summary>
@@ -259,7 +264,11 @@ public sealed partial class Aerodrome
     // ---- Asking someone to come at another time ----
 
     /// <summary>How far these times are from what the pilot had in mind, as a share of what they think nothing of.</summary>
-    static double Shift(Trip t, double first, double second) => Math.Max(t.Moves[0].Done ? 0 : Math.Abs(first - t.Moves[0].Asked), Math.Abs(second - t.Moves[^1].Asked)) / t.Slack;
+    double Shift(Trip t, double first, double second) 
+    {
+        var (later, earlier) = Excuse(t); double Far(double by) => by > 0 ? Math.Max(0, by - later) : Math.Max(0, -by - earlier);
+        return Math.Max(t.Moves[0].Done ? 0 : Far(first - t.Moves[0].Asked), Far(second - t.Moves[^1].Asked)) / t.Slack;
+    }
 
     /// <summary>How likely they are to say yes, from 0 to 1. A few minutes is always fine, and further is less and less likely. What they answered before counts.</summary>
     public double Chance(Trip t, double first, double second)
@@ -282,6 +291,7 @@ public sealed partial class Aerodrome
         {
             if (m.Done || m.Guess) continue;
             if (at % 1440 < Dawn || at % 1440 > Dusk) return $"{(m.Landing ? "Landing" : "Taking off")} at {Planner.Clock(at % 1440)} would be in the dark.";
+            if (at != m.At && Stops(t.Type, m.Landing, at) is { } sky) return TooMuch(t.Type, sky);
             if (!Ground.Strips.Exists(s => s.CantUse(t.Type) is null && !s.ClosedAt(at))) return Clash(t, m, at);
         }
         if (t.Visitor && !firstFlown && FreeSpot(t, first, second + Unsure(t)) is null) return $"No {ParkingFor(t.Type)} is free for the whole visit.";
@@ -306,7 +316,7 @@ public sealed partial class Aerodrome
             if (t.Noes < FieldTuning.MostNoes) return (false, $"{t.Name} can't do {what}. You can suggest one more time.");
             End(t); Today.Declined++; return (false, $"{t.Name} can't do {what} either, and will try elsewhere.");
         }
-        t.AgreedTo = Math.Max(t.AgreedTo, f); bool soon = booked && ShortNotice(t);
+        t.AgreedTo = Math.Max(t.AgreedTo, f); bool soon = booked && ShortNotice(t) && Excuse(t) is (0, 0);
         foreach (var (m, at) in new[] { (t.Moves[0], first), (t.Moves[^1], second) }) if (!m.Done && m.At != at) { m.Wanted ??= m.At; Agreed(t, m, at); m.At = at; }
         if (!booked) return Approve(t) is { } no ? (false, no) : (true, $"{t.Name} says yes to {what}.");
         if (soon) Please(t, FieldTuning.BrokenPromise / 2);
@@ -353,6 +363,7 @@ public sealed partial class Aerodrome
         foreach (var t in Trips.Where(t => t.State == TripState.Booked).ToList())
         {
             if (t.Next is not { Started: false, Guess: false } m) continue;
+            if (Now >= m.At - FieldTuning.HoldNotice && Stops(t.Type, m.Landing, Math.Max(m.At, m.Landing ? 0 : Now)) is { } sky) { WaitOut(t, m, sky); continue; }
             bool dark = Minute > Dusk + 10 || m.At < Math.Floor(Now / 1440) * 1440;
             if (m.Landing)
             {

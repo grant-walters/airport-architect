@@ -25,6 +25,8 @@ public sealed class Craft
     /// <summary>Where on its path it must be slow: the end of the landing roll, or where the takeoff run begins.</summary>
     public int Mark, Hold = -1, Runway; public Vector2 RollTo;
     public bool WantsFuel, Fueled; public float FuelLeft;
+    /// <summary>On its way back to its parking place with everyone aboard, because of the weather.</summary>
+    public bool TurnedBack;
     public double WaitFrom, PumpWait = -1;
     /// <summary>What it is waiting for, in plain words, or empty.</summary>
     public string Why = "";
@@ -270,6 +272,7 @@ public sealed partial class Aerodrome
             if (s.ClosedAt(Now)) { c.Why = "the runway is closed"; continue; }
             if (TooDark(s)) { c.Why = "that runway has no lights"; continue; }
             if (!StripFree(s)) { c.Why = "the runway is busy"; continue; }
+            if (WeatherAt(Now)?.Kind == SkyKind.Rain && Now < s.LandedAt + FieldTuning.WetGap) { c.Why = "the runway is wet, so landings are kept further apart"; continue; }
             // Someone at the edge of the runway who was due well before this one goes first.
             if (Crafts.Find(o => o.State == CraftState.Holding && o.Runway == s.Id && o.WaitFrom + 2 < c.WaitFrom) is { } early) { c.Why = $"{NameOf(early)} takes off first"; continue; }
             // Straight to the pump if it is free, which saves a trip later.
@@ -355,6 +358,7 @@ public sealed partial class Aerodrome
             var m = t!.Next!;
             if (t.WantsFuel && !c.Fueled && c.State == CraftState.Parked)
             {
+                if (Lightning) { c.Why = "nobody may fuel while lightning is close"; c.PumpWait = -1; return; }
                 if (UsesPump(c.Type) ? ToPump(c) : FuelTrucks.Exists(f => f.Craft == c.Id && f.State == FuelState.Filling)) { if (!UsesPump(c.Type)) c.Why = "the fuel truck is still filling it up"; return; }
                 if (!UsesPump(c.Type)) c.Why = FuelTrucks.Count == 0 ? "there is no fuel truck" : "it hasn't been fueled yet";
                 if (c.PumpWait < 0) c.PumpWait = Now;
@@ -402,6 +406,8 @@ public sealed partial class Aerodrome
             if (s.ClosedAt(Now)) { c.Why = "the runway is closed"; continue; }
             if (TooDark(s)) { c.Why = "it's too dark to take off"; continue; }
             if (TakeoffRoute(s, c.Type, at) is not { } r) { c.Why = "no taxiway leads to where the runway begins"; continue; }
+            // Weather that comes before it could be off the ground: better wait here than at the runway.
+            if (Stops(c.Type, false, Now + Arrivals(r, 0, 5)[^1] / Tuning.SecondsPerGameMinute + FieldTuning.WeatherMargin) is { } sky) { WaitOut(t, m, sky); return; }
             int on = r.FindIndex(IsSection); bool crosses = r.Skip(on).Any(n => !IsSection(n));
             if (crosses && r.Where(IsSection).Select(StripOf).Distinct().Any(x => !StripFree(x)) || on == 0 && !StripFree(s)) { c.Why = "the runway is busy"; continue; }
             int hold = crosses ? r.FindLastIndex(n => !IsSection(n)) : on - 1;
@@ -427,6 +433,11 @@ public sealed partial class Aerodrome
     void LineUp(Craft c)
     {
         var s = Ground.Strips.Find(s => s.Id == c.Runway);
+        if (Stops(c.Type, false, Now) is { } sky)
+        {   // with planes close behind it can't turn round. After a while it goes, rather than keep everyone else waiting for hours
+            if (TurnBack(c, sky)) return;
+            if (Now < sky.From + FieldTuning.TurnBackWithin) { c.Why = $"the {sky.Word} is too much for it, and others are in its way back"; return; }
+        }
         if (s is null || s.ClosedAt(Now)) { c.Why = "the runway is closed"; return; }
         if (TooDark(s)) { c.Why = "it got too dark to take off, so it waits here for the morning"; return; }
         if (c.Strip != s.Id && !StripFree(s)) { c.Why = "the runway is busy"; return; }
@@ -450,7 +461,7 @@ public sealed partial class Aerodrome
         switch (c.State)
         {
             case CraftState.Pumping:
-                if (c.FuelLeft > 0 && (c.FuelLeft -= Tuning.Tick / Tuning.SecondsPerGameMinute) <= 0) { c.Fueled = true; c.WantsFuel = false; Earn(MoneyKind.Fuel, c.Type.FuelProfit); if (Trips.Find(t => t.Id == c.Trip) is { } t) t.WantsFuel = false; Paid?.Invoke(c.Pos, c.Type.FuelProfit); }
+                if (c.FuelLeft > 0 && !Lightning && (c.FuelLeft -= Tuning.Tick / Tuning.SecondsPerGameMinute) <= 0) { c.Fueled = true; c.WantsFuel = false; Earn(MoneyKind.Fuel, c.Type.FuelProfit); if (Trips.Find(t => t.Id == c.Trip) is { } t) t.WantsFuel = false; Paid?.Invoke(c.Pos, c.Type.FuelProfit); }
                 break;
             case CraftState.Holding: c.Speed = 0; if (Ticks % 5 == 0) LineUp(c); break;
             case CraftState.Landing: StepLanding(c); break;
@@ -530,7 +541,7 @@ public sealed partial class Aerodrome
         }
         c.Speed = c.Speed < top ? MathF.Min(top, c.Speed + 1.8f * Tuning.Tick) : MathF.Max(top, c.Speed - 5 * Tuning.Tick);
         Advance(c);
-        if (c.Strip != 0 && Ground.Strips.Find(s => s.Id == c.Strip) is { } strip && !OnStrip(strip, c) && !c.Route.Skip(c.Along).Any(IsSection)) { c.Strip = 0; if (Trips.Find(t => t.Id == c.Trip)?.Moves.FindLast(m => m.Done) is { Landing: true, To: 0 } down) down.To = Now; }
+        if (c.Strip != 0 && Ground.Strips.Find(s => s.Id == c.Strip) is { } strip && !OnStrip(strip, c) && !c.Route.Skip(c.Along).Any(IsSection)) { c.Strip = 0; if (Trips.Find(t => t.Id == c.Trip)?.Moves.FindLast(m => m.Done) is { Landing: true, To: 0 } down) down.To = strip.LandedAt = Now; }
         if (c.Leg < c.Path.Length - 1) return;
         c.Speed = 0;
         if (c.Dest == 0) { c.State = CraftState.Holding; return; }
@@ -549,7 +560,8 @@ public sealed partial class Aerodrome
         var t = Trips.Find(t => t.Id == c.Trip);
         if (at.Kind == ThingKind.Pump) { c.State = CraftState.Pumping; c.FuelLeft = c.Type.FuelMinutes; return; }
         c.State = CraftState.Parked;
-        if (t is null) return;
+        bool back = c.TurnedBack; c.TurnedBack = false; if (t is null) return;
+        if (back) { SendHome(t, c); return; }
         if (t.Moves[0].Done && t.Moves[^1].Done || t.Visitor && t.Moves[0].Done && !t.Met) { SendHome(t, c); t.Met = true; }
         if (t.State == TripState.Booked && t.Next is null) { t.State = TripState.Over; c.Trip = 0; c.Fueled = false; t.MovingIn = false; }
     }

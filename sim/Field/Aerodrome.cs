@@ -78,7 +78,7 @@ public sealed partial class Aerodrome
 
     public static Aerodrome New(string name, string code, int seed = 1, string title = "field")
     {
-        var a = new Aerodrome { Name = name.Trim(), Code = code.Trim().ToUpperInvariant(), Title = title, Luck = (ulong)seed * 0x9E3779B97F4A7C15 + 77 };
+        var a = new Aerodrome { Name = name.Trim(), Code = code.Trim().ToUpperInvariant(), Title = title, Luck = (ulong)seed * 0x9E3779B97F4A7C15 + 77, SkyLuck = (ulong)seed * 0xA0761D6478BD642F + 5 };
         a.Ground = Grounds.Start(() => a.NextId++);
         a.Books.Add(new DayBook { Day = 1, Goodwill = a.Goodwill });
         a.Trucks.Add(new Truck { Id = a.NextId++, Pos = a.TruckHome(0) });
@@ -179,7 +179,7 @@ public sealed partial class Aerodrome
     {
         int day = Day; Ticks++;
         if (Day != day) Midnight();
-        if (Ticks % 10 == 0) { StepRequests(); StepJets(); StepBookings(); }
+        if (Ticks % 10 == 0) { TellForecast(); StepRequests(); StepJets(); StepBookings(); }
         StepCrafts(); StepPeople(); StepGuests(); StepFuel(); StepComfort(); StepWorks();
     }
 
@@ -214,7 +214,7 @@ public sealed partial class Aerodrome
         double from = Minute < FieldTuning.Dawn ? Math.Floor(Now / 1440) * 1440 + FieldTuning.Dawn + 45 : Minute < 16 * 60 ? Now + 60 : Math.Floor(Now / 1440 + 1) * 1440 + FieldTuning.Dawn + 45;
         var t = new Trip { Id = NextId++, Pilot = p.Id, Name = p.Name, Plane = p.Plane, Paint = p.Paint, People = 1, Spot = home.Id, State = TripState.Booked, Asked = Now, MovingIn = true };
         t.Moves.Add(new Slot { Landing = true, At = Round(from) }); Measure(t);
-        for (int d = 0; d <= FieldTuning.OfferWithin && Clashes(t).Count > 0; d += FieldTuning.SlotStep) t.Moves[0].At += FieldTuning.SlotStep;
+        for (int d = 0; d <= 2 * FieldTuning.OfferWithin && Clashes(t).Count > 0; d += FieldTuning.SlotStep) t.Moves[0].At += FieldTuning.SlotStep;
         Trips.Add(t);
         Tell($"{p.Name} moves in {When(t.Moves[0].At)}, paying ${p.Rent:N0} a day.", 1, home.Center);
         return null;
@@ -279,6 +279,7 @@ public sealed partial class Aerodrome
         if (f.Version > SaveVersion) throw new InvalidDataException("This airport was saved by a newer version of the game.");
         foreach (var t in f.Field.Trips.Where(t => t.State != TripState.Over)) f.Field.Measure(t);      // older saves know less about each flight
         if (f.Version < 2) foreach (var p in f.Field.Pilots.Where(p => !p.Jet)) p.Rent = MathF.Round(p.Rent * (p.WantsHangar ? 2 : 1.4f));       // rents were lower before build 9
+        if (f.Field.SkyLuck == 0) { f.Field.SkyLuck = f.Field.Luck | 1; f.Field.SkyFrom = f.Field.Day + FieldTuning.FirstWeatherDay - 1; }      // saved before there was weather
         f.Field.Mend(); return f.Field;
     }
 

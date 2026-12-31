@@ -1,7 +1,7 @@
 [
-  { "id": "guzzy-127", "speed": 30, "paved": false, "landingFee": 90, "fuelProfit": 90, "fuelMinutes": 6, "local": 0.72, "visitor": 0.72 },
-  { "id": "guzzy-tacoma", "speed": 36, "paved": false, "landingFee": 165, "fuelProfit": 195, "fuelMinutes": 9, "local": 0.28, "visitor": 0.28 },
-  { "id": "bybelcraft-jack-air", "speed": 52, "paved": true, "landingFee": 380, "fuelProfit": 320, "fuelMinutes": 11, "local": 0, "visitor": 0, "size": 1, "expects": 1, "calls": 0.5, "night": 140, "rent": 240, "tank": 2 },
-  { "id": "guzzy-violation", "speed": 56, "paved": true, "landingFee": 600, "fuelProfit": 480, "fuelMinutes": 14, "local": 0, "visitor": 0, "size": 1, "expects": 2, "calls": 0.33, "night": 220, "rent": 380, "tank": 3, "jet": true },
-  { "id": "walterstream-w560", "speed": 64, "paved": true, "landingFee": 1500, "fuelProfit": 1300, "fuelMinutes": 24, "local": 0, "visitor": 0, "size": 2, "expects": 4, "calls": 0.3, "night": 600, "rent": 950, "tank": 8, "jet": true }
+  { "id": "guzzy-127", "speed": 30, "paved": false, "landingFee": 90, "fuelProfit": 90, "fuelMinutes": 6, "local": 0.72, "visitor": 0.72, "wind": 16 },
+  { "id": "guzzy-tacoma", "speed": 36, "paved": false, "landingFee": 165, "fuelProfit": 195, "fuelMinutes": 9, "local": 0.28, "visitor": 0.28, "wind": 21 },
+  { "id": "bybelcraft-jack-air", "speed": 52, "paved": true, "landingFee": 380, "fuelProfit": 320, "fuelMinutes": 11, "local": 0, "visitor": 0, "size": 1, "expects": 1, "calls": 0.5, "night": 140, "rent": 240, "tank": 2, "wind": 26 },
+  { "id": "guzzy-violation", "speed": 56, "paved": true, "landingFee": 600, "fuelProfit": 480, "fuelMinutes": 14, "local": 0, "visitor": 0, "size": 1, "expects": 2, "calls": 0.33, "night": 220, "rent": 380, "tank": 3, "jet": true, "wind": 24 },
+  { "id": "walterstream-w560", "speed": 64, "paved": true, "landingFee": 1500, "fuelProfit": 1300, "fuelMinutes": 24, "local": 0, "visitor": 0, "size": 2, "expects": 4, "calls": 0.3, "night": 600, "rent": 950, "tank": 8, "jet": true, "wind": 32 }
 ]

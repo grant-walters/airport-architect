@@ -59,7 +59,7 @@ public sealed partial class Aerodrome
                 case FuelState.Filling:
                     var plane = Crafts.Find(x => x.Id == t.Craft); var trip = plane is null ? null : FuelFor(plane);
                     if (plane is null || trip is null) { t.Craft = 0; t.State = FuelState.Idle; break; }
-                    if ((t.Left -= Tuning.Tick / Tuning.SecondsPerGameMinute) > 0) break;
+                    if (Lightning || (t.Left -= Tuning.Tick / Tuning.SecondsPerGameMinute) > 0) break;
                     plane.Fueled = true; plane.WantsFuel = trip.WantsFuel = false; plane.PumpWait = -1; t.Tank -= plane.Type.Tank; t.Craft = 0; t.State = FuelState.Idle; Earn(MoneyKind.Fuel, plane.Type.FuelProfit); Paid?.Invoke(plane.Pos, plane.Type.FuelProfit);
                     break;
                 case FuelState.Returning: if (Roll(t)) { t.State = FuelState.Idle; if (Ground.Find(t.Depot) is { } d) t.Heading = Angle(d.Front); } else if (Ticks % 50 == 0 && NextToFuel(t) is { } urgent && t.Tank >= urgent.Type.Tank) t.State = FuelState.Idle; break;
@@ -106,6 +106,6 @@ public sealed partial class Aerodrome
     public string Describe(FuelTruck t)
     {
         string tank = $" {t.Tank / ExecutiveTuning.Tank * 100:F0}% full."; string who = Crafts.Find(c => c.Id == t.Craft) is { } c ? Trips.Find(x => x.Id == c.Trip)?.Name ?? Pilots.Find(p => p.Id == c.Pilot)?.Name ?? "a jet" : "a jet";
-        return t.State switch { FuelState.Driving => $"On the way to {who}.", FuelState.Filling => $"Filling up {who}. {MathF.Ceiling(t.Left):F0} minutes left.", FuelState.Returning => "Heading home.", FuelState.Refilling => t.Leg < t.Path.Length ? "Going home to fill its own tank." : $"Filling its own tank. {MathF.Ceiling(t.Left):F0} minutes left.", _ => "Ready." } + tank;
+        return t.State switch { FuelState.Driving => $"On the way to {who}.", FuelState.Filling => Lightning ? $"Waiting beside {who} until the lightning has passed." : $"Filling up {who}. {MathF.Ceiling(t.Left):F0} minutes left.", FuelState.Returning => "Heading home.", FuelState.Refilling => t.Leg < t.Path.Length ? "Going home to fill its own tank." : $"Filling its own tank. {MathF.Ceiling(t.Left):F0} minutes left.", _ => "Ready." } + tank;
     }
 }
