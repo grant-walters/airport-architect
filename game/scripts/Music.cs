@@ -33,7 +33,7 @@ public partial class Music : Node
         if (playing.Length == 0)
         {
             if (wanted.Length == 0 || (quiet -= dt) > 0 || Volumes.Get(Channel.Music) <= 0) return;
-            string file = $"res://music/{wanted}.ogg"; if (!ResourceLoader.Exists(file)) { GD.PrintErr($"No music for {wanted}"); wanted = ""; return; }
+            string file = $"res://music/{wanted}.ogg"; if (!ResourceLoader.Exists(file)) { GD.PrintErr($"No music for {wanted}"); quiet = float.PositiveInfinity; return; }
             var track = ResourceLoader.Load<AudioStreamOggVorbis>(file); track.Loop = true; length = track.GetLength(); player.Stream = track; playing = wanted; level = 0; at = 0; round = 0; player.VolumeDb = -80; player.Play();
             return;
         }
