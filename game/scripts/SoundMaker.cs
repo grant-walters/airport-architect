@@ -38,8 +38,8 @@ public static class SoundMaker
             Noise.PropIdle => Loop(Engine(r, 900, 4, 2, rough: 0.3f, thump: 95, air: 0.9f, buzz: 0.25f), 2600),
             Noise.PropRun => Loop(Engine(r, 2400, 4, 2, rough: 0.12f, thump: 150, air: 0.55f, buzz: 0.8f), 3600),
             Noise.Turbine => Loop(Turbine(r), 7000), Noise.JetIdle => Loop(Jet(r, 0.16f, 0.35f), 8000), Noise.JetRun => Loop(Jet(r, 0.05f, 1.6f), 5500),
-            Noise.Pickup => Loop(Wheels(r, 1350, 6), 3200), Noise.Car => Loop(Wheels(r, 1650, 4), 3000),
-            Noise.Pump => Loop(PumpHum(r), 1800), Noise.Gravel => Loop(Stones(r), 3000),
+            Noise.Pickup => Loop(Wheels(r, 44, 0.16f), 1100), Noise.Car => Loop(Wheels(r, 58, 0.09f), 1200),
+            Noise.Pump => Loop(PumpHum(r), 1800), Noise.Gravel => Loop(Stones(r), 2000),
             Noise.Grass => Air(r, 420, 90, 0.10f), Noise.Leaves => Air(r, 2100, 700, 0.16f), Noise.Cricket => Cricket(r),
             Noise.Rain => Loop(Shower(r, 0, 0, 0.9f), 7000), Noise.Drops => Loop(Shower(r, 130, 1700, 0.05f), 6500), Noise.Roof => Loop(Shower(r, 260, 820, 0.12f), 5200), Noise.Gale => Gale(r),
             Noise.Crack => Shot(Crack(r)), Noise.Slam => Shot(Slam(r)), Noise.Roll1 => Shot(Roll(r, 6.5f, 7)), Noise.Roll2 => Shot(Roll(r, 8, 9)), Noise.Roll3 => Shot(Roll(r, 5, 5)),
@@ -140,18 +140,18 @@ public static class SoundMaker
         return b;
     }
 
-    /// <summary>A car or pickup on gravel: a soft engine and tyres. The small stones are in <see cref="Stones"/>.</summary>
-    static float[] Wheels(Random r, float rpm, int cylinders)
+    /// <summary>A car or pickup going by: mostly the soft rush of its tyres, over an engine that hums and doesn't knock. All its tones fit the loop.</summary>
+    static float[] Wheels(Random r, float hz, float engine)
     {
-        const int seconds = 4; var b = Room(seconds); double gap = 120.0 / rpm / cylinders; int bangs = (int)Math.Round(seconds / gap);
-        for (int i = 0; i < bangs; i++) Bang(b, i * (seconds / (double)bangs), 0.55f * (1 + Rand(r) * 0.12f), 105, 60, 0.5f, r);
-        Mix(b, Filter(Hiss(r, b.Length), Pass.Band, 260, 0.6f, true), 1.3f); return b;
+        const int seconds = 6; var b = Room(seconds); var h = Hiss(r, b.Length); Mix(b, Filter(Filter(h, Pass.Band, 330, 0.5f, true), Pass.Low, 900, 0.6f, true), 1.5f); Mix(b, Filter(h, Pass.Band, 130, 0.7f, true), 1.2f);
+        for (int i = 0; i < b.Length; i++) { double t = i / (double)Rate; float sway = 1 + 0.12f * Sin(t / 3) + 0.08f * Sin(t * 5 / 6 + 0.4); b[i] = b[i] * sway + engine * (1 + 0.15f * Sin(t * 4 / 3)) * (Sin(hz * t) + 0.55f * Sin(hz * 2 * t + 0.1 * Math.Sin(t * Math.Tau / 2)) + 0.18f * Sin(hz * 3 * t)); }
+        return b;
     }
-    /// <summary>Stones crackling under tyres. From afar this is just static, so it has its own sound that only carries a little way.</summary>
+    /// <summary>Small stones under tyres: many soft little crunches. From afar this would just be static, so it is its own sound and only carries a little way.</summary>
     static float[] Stones(Random r)
     {
-        const int seconds = 4; var b = Room(seconds); var click = new float[b.Length]; for (int i = 0; i < seconds * 420; i++) click[r.Next(click.Length)] += Rand(r) * (r.NextSingle() < 0.08f ? 2.6f : 1);
-        Mix(b, Filter(click, Pass.Band, 1500, 0.9f, true), 7); return b;
+        const int seconds = 6; var b = Room(seconds); var click = new float[b.Length]; for (int i = 0; i < seconds * 1500; i++) click[r.Next(click.Length)] += Rand(r) * (0.4f + 0.6f * r.NextSingle());
+        Mix(b, Filter(Filter(click, Pass.Band, 780, 0.6f, true), Pass.Low, 1600, 0.6f, true), 7); return b;
     }
 
     static float[] PumpHum(Random r)

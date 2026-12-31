@@ -337,7 +337,7 @@ public partial class FieldView : Node3D
             if (c.Moves && c.Height <= 0 && c.Speed > 9) Dust(at, h, c.Speed);
         }
         // Trucks and cars, which stop for people and planes on the move
-        driving.Clear(); foreach (var t in drivers.Values) driving.Add(t.Driver);
+        UnderWay.Clear(); driving.Clear(); foreach (var t in drivers.Values) driving.Add(t.Driver);
         crossers.Clear(); foreach (var p in a.Parties) if (p.State is not (PartyState.Driving or PartyState.Aboard or PartyState.Lounge)) crossers.Add(new(p.Pos, 0.9f, 8));
         foreach (var c in a.Crafts) if (c.State == CraftState.Taxiing) { var f = new V2(MathF.Cos(c.Heading), MathF.Sin(c.Heading)); for (float d = -4; d < 9; d += 3) crossers.Add(new(c.Pos + f * d, 2.5f, 25)); }
         giveWay.Decide(dt, driving, crossers);
@@ -356,7 +356,11 @@ public partial class FieldView : Node3D
         if (smooth.Count > 200 + a.Crafts.Count * 2) smooth.Clear();
     }
 
-    sealed class FieldTrip { public required Driver Driver; public V2[] Path = []; public float Length, Was, Left; public long Tick = -1; }
+    sealed class FieldTrip { public required Driver Driver; public V2[] Path = []; public float Length, Was, Left; public long Tick = -1; public int Id = ++named; static int named; public V2? At; public float Pace; }
+    /// <summary>A truck or car that is under way in the picture, how fast it goes, and whether it only waits with its engine running.</summary>
+    public readonly record struct Rolling(int Id, bool Car, bool Tanker, V2 At, float Speed);
+    /// <summary>All of them in this picture. The sound follows these, because the simulation only knows straight lines and even speeds.</summary>
+    public readonly List<Rolling> UnderWay = [];
     readonly Dictionary<object, FieldTrip> drivers = []; readonly List<Driver> driving = []; readonly List<Crosser> crossers = []; readonly RightOfWay giveWay = new();
     /// <summary>Trucks and cars steer round corners and back out of their places. The simulation only knows straight lines.</summary>
     (Vector3 at, Vector2 face) Drive(object who, VehicleShape shape, V2 pos, float heading, V2[] path, int leg, float alpha, float dt)
@@ -386,7 +390,9 @@ public partial class FieldView : Node3D
         }
         if (t.Tick != tick) { t.Was = t.Left; t.Left = left; t.Tick = tick; }
         t.Driver.Advance(dt, t.Length <= 0 ? 1 : 1 - (t.Was + (t.Left - t.Was) * alpha) / t.Length);
-        var m = t.Driver.Middle; return (At(m, 0.02f), To(t.Driver.Now.Face));
+        var m = t.Driver.Middle; if (dt > 0) { t.Pace += (MathF.Min(V2.Distance(m, t.At ?? m) / dt, 20) - t.Pace) * (1 - MathF.Exp(-dt / 0.25f)); t.At = m; }      // how far it really moved. The driver itself keeps its last speed after it stops
+        if (t.Pace > 0.15f || t.Driver.Left > 0.5f) UnderWay.Add(new(t.Id, shape == VehicleShape.Car, shape == VehicleShape.FuelTruck, m, t.Pace));
+        return (At(m, 0.02f), To(t.Driver.Now.Face));
     }
 
     void Beams(Vector3 at, Vector2 face, float front) { if (Night > 0.05f) pools.Fan(new Vector2(at.X, at.Z) + face.Normalized() * front, face.Normalized(), 17, 11, new("fff0d2"), 5); }
