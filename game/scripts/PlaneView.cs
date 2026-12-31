@@ -80,8 +80,10 @@ public partial class PlaneView : Node3D
     readonly Plane? plane;
     Node3D? wheels;
     SpotLight3D? beam;
-    float spin;
+    float spin; bool? spinning;
     bool lit = true;
+    // For planes put in place with Place: nothing is sent again while they stand still
+    Vector3 placedAt; Quaternion placedTurn; bool placed; (bool, bool)? lampsFor; float[] lampData = [];
     public readonly PlaneFacts Facts;
     public readonly Node3D Body;
     public bool Running, Moving, Strobes;
@@ -135,6 +137,13 @@ public partial class PlaneView : Node3D
     /// <summary>How far the tip of the nose is ahead of the simulated point.</summary>
     public static float NoseAhead(Plane p) { var f = PlaneFacts.Of(p.Flight.Plan.Type.Shape); return f.Length / 2 - StandShift(p, f); }
 
+    /// <summary>Moves it, if it isn't there already.</summary>
+    public void Place(Vector3 at, Quaternion turn)
+    {
+        if (placed && at == placedAt && turn == placedTurn) return;
+        placed = true; placedAt = at; placedTurn = turn; Position = at; Quaternion = turn; lampsFor = null;
+    }
+
     public void Animate(float dt, float night)
     {
         if (plane is { } p)
@@ -147,7 +156,8 @@ public partial class PlaneView : Node3D
             if (wheels is not null) wheels.Visible = p.Height < 60;
         }
         if (Running) spin = (spin + dt * 34) % Mathf.Tau;
-        foreach (var (b, d) in props) { if (d != b) { b.Visible = !Running; d.Visible = Running; } if (Running) b.Rotation = new(0, 0, spin); }
+        if (Running || spinning != Running) foreach (var (b, d) in props) { if (d != b) { b.Visible = !Running; d.Visible = Running; } if (Running) b.Rotation = new(0, 0, spin); }
+        spinning = Running;
         bool beaming = night > 0.25f && Running;
         if (beaming && beam is null)
             Body.AddChild(beam = new SpotLight3D { Position = new(0, 2.4f, -Facts.Length / 2 + 1), RotationDegrees = new(-9, 0, 0), SpotRange = 80, SpotAngle = 24, SpotAttenuation = 0.5f, LightEnergy = 16, LightColor = new("fff4e0"), ShadowEnabled = false, LightCullMask = ~ShadowLayer });
@@ -157,13 +167,15 @@ public partial class PlaneView : Node3D
     /// <summary>Adds this plane's lamps to the shared batch. Red is on the left wing and green on the right, as on real planes.</summary>
     public void AddLamps(LightPoints lamps)
     {
-        var at = Body.GlobalTransform; float size = Mathf.Clamp(Facts.Span / 36, 0.45f, 1);
+        if (placed && lampsFor == (Running, Strobes)) { lamps.Add(lampData); return; }
+        int from = lamps.Length; var at = Body.GlobalTransform; float size = Mathf.Clamp(Facts.Span / 36, 0.45f, 1);
         void Lamp(Vector3 p, Color c, float s, float glow, float rate = 0, float on = 1, float shift = 0) => lamps.Add(at * p, c, s * size, glow, rate, on, shift);
         var w = Facts.Lights["wing"]; float k = (GetInstanceId() % 97) / 97f;
         if (Running || lit) { Lamp(new(-w.X, w.Y, w.Z), new("ff2a1c"), 0.7f, 1.3f); Lamp(w, new("28ff5a"), 0.7f, 1.2f); Lamp(Facts.Lights["tail"], new("fff6e4"), 0.6f, 0.9f); }
         if (Running || plane?.Flight.Phase == FlightPhase.Pushback) { Lamp(Facts.Lights["top"], new("ff2416"), 1.5f, 3, 0.8f, 0.14f, k); Lamp(Facts.Lights["bottom"], new("ff2416"), 1.4f, 3, 0.8f, 0.14f, k); }
         if (Strobes) { Lamp(new(-w.X, w.Y, w.Z + 0.5f), Colors.White, 2.2f, 5, 1, 0.06f, k); Lamp(w with { Z = w.Z + 0.5f }, Colors.White, 2.2f, 5, 1, 0.06f, k); }
         if (Running) Lamp(new(0, 1.7f, -Facts.Length / 2 + 0.9f), new("fff3dc"), 1.5f, 2.5f);
+        if (placed) { lampData = lamps.Since(from); lampsFor = (Running, Strobes); }
     }
 }
 
@@ -183,6 +195,10 @@ public partial class LightPoints : MultiMeshInstance3D
         return l;
     }
     public void Begin() { data.Clear(); count = 0; }
+    /// <summary>Lamps can be kept as they were sent, and added again as they are.</summary>
+    public int Length => data.Count;
+    public float[] Since(int from) => [.. data[from..]];
+    public void Add(float[] kept) { data.AddRange(kept); count += kept.Length / 20; }
     /// <param name="size">Radius of the glow in metres.</param>
     public void Add(Vector3 at, Color c, float size, float brightness = 1, float rate = 0, float on = 1, float shift = 0)
     {
