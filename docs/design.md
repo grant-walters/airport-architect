@@ -80,7 +80,7 @@ The first campaign stage: people who fly for fun, by themselves or with friends.
 | Quiet spells | In daylight, somebody asks for something after 75 minutes without a request, if it can be met |
 | Runway | One plane at a time. Without a taxiway a plane rolls back along the runway and blocks it. A taxiway further along frees it sooner |
 | Money | Landing fees, fuel and nights of visitor parking pay at once. Rent, wages and upkeep settle at midnight. There is no takeoff fee |
-| Leases | Ten days, renewed by itself if the pilot is happy. A waiting list forms as goodwill grows. Every leased spot is one fewer for visitors |
+| Leases | Hangars bring in $130 to $200 a day and tie-downs $28 to $45, a quarter more for bigger planes. A visitor pays $55 a night. Leases run ten days, renewed by itself if the pilot is happy. A waiting list forms as goodwill grows. Every leased spot is one fewer for visitors |
 | Goodwill | One number for the whole airfield. Flights without long waits raise it. Waits, broken promises and ignored requests lower it |
 | Building | Paid when ordered, half back when removed. Moving is free but takes time. Trucks drive to the job, two builders each, with a limit per job. For work in the shed the truck parks outside and the crew walks in |
 | Runway work | Lengthen or pave the whole runway. Pave at night and keep flying, or close it and finish sooner. The game lists every booked flight a closure would hit, before it closes |

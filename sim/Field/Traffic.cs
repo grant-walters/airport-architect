@@ -72,18 +72,12 @@ public sealed partial class Aerodrome
     /// <summary>The cheapest way from any start to any goal, both ends included, or null.</summary>
     List<int>? FindRoute(IEnumerable<int> from, Func<int, bool> goal)
     {
-        var cost = new Dictionary<int, float>(); var back = new Dictionary<int, int>(); var todo = new PriorityQueue<int, (float, int)>();
-        foreach (int s in from) { cost[s] = 0; back[s] = -1; todo.Enqueue(s, (0, s)); }
-        var done = new HashSet<int>();
-        while (todo.TryDequeue(out int n, out _))
+        var look = Search.Begin(FirstSection + Ground.Strips.Count * SectionsEach);
+        foreach (int s in from) look.Reach(s, 0, -1);
+        while (look.Next(out int n))
         {
-            if (!done.Add(n)) continue;
-            if (goal(n)) { var list = new List<int>(); for (int k = n; k >= 0; k = back[k]) list.Add(k); list.Reverse(); return list; }
-            foreach (var (to, c) in Ways(n))
-            {
-                float now = cost[n] + c; if (cost.TryGetValue(to, out float had) && had <= now) continue;
-                cost[to] = now; back[to] = n; todo.Enqueue(to, (now, to));
-            }
+            if (goal(n)) return look.WayTo(n);
+            foreach (var (to, c) in Ways(n)) look.Reach(to, look.Cost(n) + c, n);
         }
         return null;
     }
@@ -107,6 +101,11 @@ public sealed partial class Aerodrome
     /// <summary>Game minutes a landing or takeoff keeps the runway, before and after its time, from the shape of the taxiways.</summary>
     (double lead, double takes) RunwayMinutes(FieldPlane p, bool landing, Thing? spot)
     {
+        if (timed is not null && spot is not null) { if (!timed.TryGetValue((p.Id, landing, spot.Id), out var known)) timed[(p.Id, landing, spot.Id)] = known = WorkOutMinutes(p, landing, spot); return known; }
+        return WorkOutMinutes(p, landing, spot);
+    }
+    (double lead, double takes) WorkOutMinutes(FieldPlane p, bool landing, Thing? spot)
+    {
         var s = Ground.Strips.Find(s => s.CantUse(p) is null); if (s is null || spot is null) return (landing ? ApproachMinutes(p) : 0, 6);
         static double Half(double seconds) => Math.Round(seconds / Tuning.SecondsPerGameMinute * 2, MidpointRounding.AwayFromZero) / 2;
         float taxi = s.AllPaved ? FieldTuning.PavedTaxi : FieldTuning.DirtTaxi;
@@ -120,6 +119,8 @@ public sealed partial class Aerodrome
         double begin = 5 + before * Grounds.Cell / taxi - 3 * Tuning.SecondsPerGameMinute;       // it sets off three minutes early
         return (Half(Math.Max(0, -begin)), Half(Math.Max(0, begin) + 3 + (run > 1 ? 6 : 0) + run * Grounds.Cell / taxi + p.Speed / (s.AllPaved ? FieldTuning.PavedPull : FieldTuning.DirtPull) + 3));
     }
+    /// <summary>Answers of <see cref="RunwayMinutes"/> while many trips are timed at once and nothing on the ground changes.</summary>
+    Dictionary<(string, bool, int), (double lead, double takes)>? timed;
 
     // ---- Keeping planes apart ----
 
@@ -397,6 +398,7 @@ public sealed partial class Aerodrome
         foreach (var s in usable)
         {
             if (s.ClosedAt(Now)) { c.Why = "the runway is closed"; continue; }
+            if (TooDark(s)) { c.Why = "it's too dark to take off"; continue; }
             if (TakeoffRoute(s, c.Type, at) is not { } r) { c.Why = "no taxiway leads to where the runway begins"; continue; }
             int on = r.FindIndex(IsSection); bool crosses = r.Skip(on).Any(n => !IsSection(n));
             if (crosses && r.Where(IsSection).Select(StripOf).Distinct().Any(x => !StripFree(x)) || on == 0 && !StripFree(s)) { c.Why = "the runway is busy"; continue; }
@@ -415,10 +417,16 @@ public sealed partial class Aerodrome
         }
     }
 
+    /// <summary>Ten minutes either way are forgiven, as for landings.</summary>
+    bool TooDark(Strip s) => Minute > FieldTuning.Dusk + 10 || Minute < FieldTuning.Dawn - 10;
+    /// <summary>Caught by the dark at the edge of the runway. Nothing happens there until morning.</summary>
+    bool WaitsForMorning(Craft c) => c.State == CraftState.Holding && Ground.Strips.Find(s => s.Id == c.Runway) is { } s && TooDark(s);
+
     void LineUp(Craft c)
     {
         var s = Ground.Strips.Find(s => s.Id == c.Runway);
         if (s is null || s.ClosedAt(Now)) { c.Why = "the runway is closed"; return; }
+        if (TooDark(s)) { c.Why = "it got too dark to take off, so it waits here for the morning"; return; }
         if (c.Strip != s.Id && !StripFree(s)) { c.Why = "the runway is busy"; return; }
         c.Strip = s.Id; if (Trips.Find(t => t.Id == c.Trip)?.Next is { } now) { now.From = Now; now.Strip = s.Id; } c.Why = ""; c.Lets.Clear(); var along = s.Along; var pts = new List<Vector2> { c.Pos };
         var on = c.Route.Skip(c.Hold + 1).ToList(); var begin = PointOf(on[^1]);
@@ -515,7 +523,8 @@ public sealed partial class Aerodrome
         foreach (var o in Trucks)
         {
             var d = o.Pos - c.Pos; float dist = d.Length();
-            if (o.State == BuilderState.Driving && dist < 20 && Vector2.Dot(d, ahead) > 0.75f * dist) top = MathF.Min(top, MathF.Max(0, (dist - 12) * 0.6f));
+            if (o.State != BuilderState.Driving || o.Waits && !o.Aside || dist >= 20 || Vector2.Dot(d, ahead) <= 0.75f * dist) continue;     // one that waits has moved aside as far as it can
+            float may = MathF.Max(0, (dist - 12) * 0.6f); if (may < top) top = may; if (may < 1) c.Why = "a builders' truck is in the way";
         }
         c.Speed = c.Speed < top ? MathF.Min(top, c.Speed + 1.8f * Tuning.Tick) : MathF.Max(top, c.Speed - 5 * Tuning.Tick);
         Advance(c);

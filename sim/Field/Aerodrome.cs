@@ -129,7 +129,7 @@ public sealed partial class Aerodrome
         {
             Id = NextId++, Name = NewName(), Plane = plane, Paint = Dice(300), WantsHangar = hangar,
             Keen = keen > 0 ? keen : hangar ? Between(0.7f, 1.5f) : Between(0.35f, 0.9f),
-            Rent = MathF.Round((hangar ? Between(65, 100) : Between(20, 32)) * (big ? 1.25f : 1)),
+            Rent = MathF.Round((hangar ? Between(130, 200) : Between(28, 45)) * (big ? 1.25f : 1)),
             FuelShare = hangar ? Between(0.6f, 0.95f) : Between(0.35f, 0.75f), Friends = Dice(big ? 6 : 3) + (hangar ? 1 : 0), Flex = 10 + Dice(10) * 6, Until = Day + 3 + Dice(5),
         };
         Pilots.Add(p);
@@ -185,16 +185,17 @@ public sealed partial class Aerodrome
 
     /// <summary>Nothing is moving, nobody is waiting for an answer and nobody is booked soon, so the clock may run very fast.</summary>
     [JsonIgnore] public bool Quiet => !Trips.Exists(t => t.State == TripState.Asking) && Parties.Count == 0
-        && !Crafts.Exists(c => c.State is not (CraftState.Parked or CraftState.Away)) && !(NextBooked() < Now + 50);
-    double NextBooked() => Trips.Where(t => t.State is TripState.Booked).SelectMany(t => t.Moves).Where(m => !m.Done).Select(m => m.At).DefaultIfEmpty(double.MaxValue).Min();
+        && !Crafts.Exists(c => c.State is not (CraftState.Parked or CraftState.Away) && !WaitsForMorning(c)) && !(NextBooked() < Now + 50);
+    double NextBooked() => Trips.Where(t => t.State is TripState.Booked).SelectMany(t => t.Moves).Where(m => !m.Done && !m.Started).Select(m => m.At).DefaultIfEmpty(double.MaxValue).Min();
 
     // ---- Leases ----
 
-    [JsonIgnore] public IEnumerable<Thing> FreeHomes => Ground.Things.Where(t => t.Parks && t.Pilot == 0);
+    [JsonIgnore] public IEnumerable<Thing> FreeHomes => Ground.Things.Where(t => t.Parks && t.Pilot == 0 && !Going(t));
 
     /// <summary>Null if this pilot can have this place, or why not.</summary>
     public string? CantLease(Pilot p, Thing home)
     {
+        if (Going(home)) return "Builders are about to take it away.";
         if (home.Pilot != 0) return "Someone else leases it.";
         if (p.WantsHangar && home.Kind != ThingKind.Hangar) return $"{p.Name} wants a hangar.";
         if (Ground.Lacks(home) is { } why) return why;
@@ -266,7 +267,7 @@ public sealed partial class Aerodrome
     static readonly JsonSerializerOptions Json = new() { IncludeFields = true };
     sealed record Header(string Name, string Code, string Title, int Day, string Mode);
     sealed record File(int Version, Header Career, Aerodrome Field);
-    public const int SaveVersion = 1;
+    public const int SaveVersion = 2;
     public string Save() => JsonSerializer.Serialize(new File(SaveVersion, new(Name, Code, Title, Day, "Airfield"), this), Json);
     public static bool IsField(string json) { using var d = JsonDocument.Parse(json); return d.RootElement.TryGetProperty("Field", out _); }
     public static Aerodrome Load(string json)
@@ -274,7 +275,8 @@ public sealed partial class Aerodrome
         var f = JsonSerializer.Deserialize<File>(json, Json) ?? throw new InvalidDataException("The save is empty.");
         if (f.Version > SaveVersion) throw new InvalidDataException("This airport was saved by a newer version of the game.");
         foreach (var t in f.Field.Trips.Where(t => t.State != TripState.Over)) f.Field.Measure(t);      // older saves know less about each flight
-        return f.Field;
+        if (f.Version < 2) foreach (var p in f.Field.Pilots) p.Rent = MathF.Round(p.Rent * (p.WantsHangar ? 2 : 1.4f));       // rents were lower before build 9
+        f.Field.Mend(); return f.Field;
     }
 
     static float Angle(Vector2 v) => MathF.Atan2(v.Y, v.X);

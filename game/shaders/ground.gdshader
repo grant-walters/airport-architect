@@ -8,6 +8,10 @@ uniform bool country = false;      // farmland around the airfield, and a road t
 uniform vec4 land = vec4(0.0);    // the airfield's own land: left, top, right, bottom
 uniform float road = 0.0;
 uniform vec4 area = vec4(0.0, 0.0, 1.0, 1.0);
+global uniform float wet;
+global uniform float rain;
+global uniform vec2 wind;
+global uniform vec2 blown;
 varying vec2 at;
 float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -40,6 +44,11 @@ void fragment() {
 			c = mix(c, crop, smoothstep(0.0, max(px, 0.8), d));
 		}
 	}
+	// Wind runs over the grass in waves
+	float blow = length(wind), soak = 1.0, hold = 0.0;
+	if (blow > 1.0) { vec2 dir = wind / blow, q = at - blown * 1.3, g = vec2(dot(q, dir), dot(q, vec2(-dir.y, dir.x)));
+		float wave = n(g * vec2(0.075, 0.021)) * 0.6 + n(g * vec2(0.19, 0.055) + 5.0) * 0.4;
+		c *= 1.0 + (smoothstep(0.38, 0.78, wave) - 0.32) * clamp((blow - 2.0) / 11.0, 0.0, 1.0) * 0.55; }
 	float rough = 1.0;
 	vec2 uv = (at - area.xy) / area.zw;
 	vec4 d = texture(edges, uv);
@@ -55,6 +64,7 @@ void fragment() {
 		dirt = mix(dirt, vec3(0.17, 0.19, 0.070) * (0.8 + small * 0.4), smoothstep(0.57, 0.72, n(at * 0.42 + 5.0) * 0.6 + small * 0.4) * smoothstep(7.0, 1.0, s.x) * 0.75);   // weeds creeping in
 		c = mix(c, vec3(0.19, 0.17, 0.075) * (0.85 + small * 0.3), smoothstep(-3.0, 0.5, max(s.x, s.y) + rag) * 0.75);     // thin grass at the side
 		c = mix(c, stones, smoothstep(-soft, soft, s.y + rag * 0.45)); c = mix(c, dirt, smoothstep(-soft, soft, s.x + rag * 0.7));
+		soak = mix(soak, 0.0, smoothstep(-soft, soft, max(s.x + rag * 0.7, s.y + rag * 0.45))); hold = max(hold, (1.0 - soak) * 0.8);
 	}
 	if (uv.x > 0.0 && uv.y > 0.0 && uv.x < 1.0 && uv.y < 1.0 && max(max(d.x + 7.0, d.y), max(d.z, d.w)) > -4.0) {
 		vec4 on = clamp(d / max(px, 0.02) + 0.5, 0.0, 1.0);
@@ -84,7 +94,7 @@ void fragment() {
 		vec3 strip = vec3(0.050, 0.052, 0.056) * asphalt * (1.0 - seam * 0.3);
 		float white = clamp((0.45 - abs(d.x - 1.2)) / max(px, 0.02) + 0.5, 0.0, 1.0) * clamp(0.9 / px, 0.0, 1.0);
 		c = mix(c, mix(strip, vec3(0.70, 0.70, 0.67), white * 0.92), on.x);
-		rough = mix(1.0, 0.86, max(max(on.x, on.y), max(on.z, on.w)));
+		float hard = max(max(shoulder, on.y), max(on.z, on.w)); rough = mix(1.0, 0.86, hard); soak = min(soak, 1.0 - hard); hold = max(hold, hard);
 	}
 	if (country && (uv.x <= 0.0 || uv.x >= 1.0)) {
 		float k = abs(at.y - road), a = max(px, 0.03);
@@ -94,4 +104,17 @@ void fragment() {
 	}
 	ALBEDO = c;
 	ROUGHNESS = rough; SPECULAR = mix(0.35, 0.1, step(0.99, rough));
+	if (wet > 0.0) {
+		// Grass only gets darker. Paving shines, and puddles stand where it dips.
+		float dip = n(at * 0.085 + 40.0) * 0.55 + n(at * 0.33 + 2.0) * 0.30 + n(at * 1.3) * 0.15, pool = smoothstep(0.55, 0.66, dip) * hold * wet;
+		ALBEDO *= mix(1.0, mix(0.82, 0.68, 1.0 - soak), wet) * (1.0 - pool * 0.22);
+		ROUGHNESS = mix(rough, mix(mix(0.90, 0.36, hold), 0.045, pool), wet); SPECULAR = mix(SPECULAR, 0.5, hold * wet);
+		float close = clamp(1.0 - px * 9.0, 0.0, 1.0) * rain * hold;
+		if (close > 0.0) {      // rings where drops land
+			vec2 push = vec2(0.0);
+			for (int i = 0; i < 3; i++) { vec2 g = at * 2.2 + float(i) * 13.7, id = floor(g), f = fract(g) - 0.5; float t = fract(TIME * 1.1 + h(id + float(i))), when = floor(TIME * 1.1 + h(id + float(i)));
+				vec2 off = (vec2(h(id + when), h(id - when)) - 0.5) * 0.5, d2 = f - off; float r = length(d2), ring = sin((r - t * 0.45) * 60.0) * smoothstep(0.07, 0.0, abs(r - t * 0.45)) * (1.0 - t); push += d2 / max(r, 0.01) * ring; }
+			NORMAL = normalize(NORMAL + (VIEW_MATRIX * vec4(push.x, 0.0, push.y, 0.0)).xyz * close * mix(0.12, 0.35, pool));
+		}
+	}
 }

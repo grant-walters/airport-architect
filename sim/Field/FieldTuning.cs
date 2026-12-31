@@ -34,6 +34,8 @@ public static class FieldTuning
     /// </summary>
     public const double MoveSure = 0.4, MoveNever = 2.4;
     public const int MostNoes = 2, MoveNotice = 20, ShortestStay = 30;
+    /// <summary>Minutes people who are ready to go will wait when their flight is moved. For longer they go home first. A guess.</summary>
+    public const float WaitAboard = 100;
     public const float LateAfter = 15, GiveUpAfter = 50;
     public const int MaxSeveralDays = 3;
     /// <summary>In daylight somebody turns up after this many minutes without a request, so there is always something to answer soon.</summary>
@@ -49,18 +51,20 @@ public static class FieldTuning
     public const float ApplicantsPerDay = 1.1f;     // at a goodwill of 50
 
     // Money
-    public const float VisitorNight = 30;
+    public const float VisitorNight = 55;
     public const float BuilderWage = 45, ClerkWage = 90;    // per day
     public const float SellShare = 0.5f;            // what you get back for something already built
-    public const int TruckCost = 3500, BuildersPerTruck = 2, MaxTrucks = 6;
+    public const int TruckCost = 2500, BuildersPerTruck = 2, MaxTrucks = 6;
 
     // Surfaces. Prices and builder hours are for one tile, 9 by 9 metres.
-    public const int DirtTaxiCost = 45, PavedTaxiCost = 150, RoadCost = 30, DirtRunwayCost = 35, PavedRunwayCost = 85;
-    public const float DirtTaxiHours = 0.28f, PavedTaxiHours = 0.75f, RoadHours = 0.25f, DirtRunwayHours = 0.35f, PavedRunwayHours = 0.9f;
+    public const int DirtTaxiCost = 45, PavedTaxiCost = 150, RoadCost = 30, DirtRunwayCost = 35, PavedRunwayCost = 75;
+    public const float DirtTaxiHours = 0.15f, PavedTaxiHours = 0.75f, RoadHours = 0.25f, DirtRunwayHours = 0.35f, PavedRunwayHours = 0.4f;
     public const float ClearHours = 0.15f;
 
     // Getting about, in metres a second
     public const float CarSpeed = 11f, TruckRoadSpeed = 11f, TruckGrassSpeed = 5f, Walk = 1.9f;
+    /// <summary>Meters: from how far a truck waiting at a runway moves aside for a plane, and how far off the plane's way it goes. Guesses.</summary>
+    public const float TruckSeesPlane = 40f, TruckRoom = 10f;
     public const int CarSpaces = 8;
     public const int ShowUpEarliest = 45, ShowUpLatest = 28;    // minutes before a takeoff
 

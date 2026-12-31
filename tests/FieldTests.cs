@@ -196,7 +196,7 @@ public class FieldTests
     {
         var days = new int[6];
         Parallel.For(0, 6, i => { var a = New(i + 1); var p = new FieldPlayer(a); while (a.Day < 20 && !(a.Ticks % 600 == 0 && a.NextStage().All(r => r.Done))) { a.Step(); p.Think(); } days[i] = a.Day; });
-        Assert.InRange(days.Average(), 9, 14); Assert.All(days, d => Assert.InRange(d, 8, 16));
+        Assert.InRange(days.Average(), 6, 9); Assert.All(days, d => Assert.InRange(d, 5, 10));
     }
 
     [Theory, InlineData(1), InlineData(2), InlineData(3), InlineData(4)]
@@ -309,8 +309,108 @@ public class FieldTests
     public void A_game_saved_in_build_7_carries_on()
     {
         using var zip = new System.IO.Compression.GZipStream(File.OpenRead(Path.Combine(AppContext.BaseDirectory, "data", "field-build-7.json.gz")), System.IO.Compression.CompressionMode.Decompress); string json = new StreamReader(zip).ReadToEnd();
-        var a = Aerodrome.Load(json); Assert.Equal(4, a.Day); Assert.Contains(a.Trips, t => t.State == TripState.Booked && t.Moves.Exists(m => m.Landing && m.Lead > 0)); int before = a.Handled; var t = a.Trips.First(t => t.State == TripState.Booked && !t.Moves.Exists(m => m.Started || m.Done) && t.Next!.At > a.Now + 60);
+        var a = Aerodrome.Load(json); Assert.Equal(4, a.Day); Assert.Contains(a.Pilots, p => p.WantsHangar && p.Rent >= 130); Assert.Contains(a.Trips, t => t.State == TripState.Booked && t.Moves.Exists(m => m.Landing && m.Lead > 0)); int before = a.Handled; var t = a.Trips.First(t => t.State == TripState.Booked && !t.Moves.Exists(m => m.Started || m.Done) && t.Next!.At > a.Now + 60);
         a.Propose(t, t.Moves[0].At + 5, t.Moves[^1].At + 5); Assert.Equal(TripState.Booked, t.State); var p = new FieldPlayer(a);
         while (a.Day < 6) { a.Step(); p.Think(); if (a.Ticks % 5 == 0) NoCrashes(a); } Assert.True(a.Handled > before + 15);
+    }
+
+    // ---- Flights that are called off late ----
+
+    /// <summary>A local's flight that is booked by hand, with the plane and pilot at home.</summary>
+    static Trip LocalFlight(Aerodrome a, Pilot p, double off)
+    {
+        var t = new Trip { Id = a.NextId++, Pilot = p.Id, Name = p.Name, Plane = p.Plane, Spot = p.Home, Deadline = 1e9 }; t.Moves.Add(new Slot { At = off }); t.Moves.Add(new Slot { Landing = true, At = off + 60 });
+        a.Trips.Add(t); Assert.Null(a.Approve(t)); return t;
+    }
+    static (Aerodrome a, Pilot p, Trip t) AlmostOff()
+    {
+        var a = New(); a.Coming.Clear(); var p = a.Locals.First(); var t = LocalFlight(a, p, 600);
+        Until(a, 580, null, () => { foreach (var x in a.Asking.ToList()) a.Decline(x); a.Coming.Clear(); }); Assert.Equal(t.Id, a.Crafts.Find(c => c.Pilot == p.Id)!.Trip); return (a, p, t);
+    }
+    static void FliesAgain(Aerodrome a, Pilot p)
+    {
+        var again = LocalFlight(a, a.Pilots.Find(x => x.Id == p.Id)!, Math.Ceiling(a.Now / 5) * 5 + 90); int before = a.Handled; Until(a, again.Moves[1].At + 40, null, () => { foreach (var x in a.Asking.ToList()) a.Decline(x); a.Coming.Clear(); });
+        Assert.Equal(before + 2, a.Handled); Until(a, a.Now + 60, null, () => { foreach (var x in a.Asking.ToList()) a.Decline(x); a.Coming.Clear(); }); Assert.Empty(a.Parties); Assert.Empty(a.Cars); Assert.True(a.Quiet);
+    }
+
+    [Theory, InlineData(0), InlineData(12), InlineData(16)]
+    public void A_pilot_whose_flight_was_cancelled_late_flies_again(int later)
+    {
+        var (a, p, t) = AlmostOff(); Until(a, a.Now + later); Assert.Null(a.Cancel(t)); Assert.DoesNotContain(a.Crafts, c => c.Trip == t.Id); FliesAgain(a, p);
+    }
+
+    [Fact]
+    public void A_pilot_who_gave_up_at_a_closed_runway_flies_again()
+    {
+        var (a, p, t) = AlmostOff(); a.Close(a.Ground.Strips[0], Closure.From); while (t.State == TripState.Booked) a.Step(); a.Close(a.Ground.Strips[0], Closure.Open); FliesAgain(a, p);
+    }
+
+    [Theory, InlineData(false), InlineData(true)]
+    public void An_older_save_with_a_stuck_pilot_is_put_right(bool gone)
+    {
+        var (a, p, t) = AlmostOff(); Until(a, 596); t.State = TripState.Over; if (gone) a.Trips.Remove(t); Assert.NotEmpty(a.Parties);      // what a late cancellation used to leave behind
+        a = Aerodrome.Load(a.Save()); FliesAgain(a, p);
+    }
+
+    // ---- Parking places that are about to go, or are kept longer ----
+
+    [Fact]
+    public void Nobody_can_count_on_a_tie_down_that_is_being_taken_away()
+    {
+        var a = New(); a.Trips.Clear(); var free = a.FreeHomes.Where(h => h.Kind == ThingKind.TieDown).ToList(); var p = a.Waiting.First(p => !p.WantsHangar); Assert.Null(a.CantLease(p, free[0]));
+        foreach (var h in free) Assert.Null(a.OrderRemove(h)); Assert.Contains("take it away", a.CantLease(p, free[0])); Assert.NotNull(a.Lease(p, free[0])); Assert.Empty(a.FreeHomes);
+        var v = Visit(a, 600, 660); Assert.NotNull(a.CantApprove(v)); a.Withdraw(a.Jobs.Last()); Assert.Null(a.CantApprove(v));
+    }
+
+    static Trip Visit(Aerodrome a, double land, double leave)
+    {
+        var t = new Trip { Id = a.NextId++, Name = $"V{a.NextId}", Deadline = 1e9, Limit = 9, Refused = 10, Flex = 200 }; t.Moves.Add(new Slot { Landing = true, At = land }); t.Moves.Add(new Slot { At = leave }); a.Trips.Add(t); return t;
+    }
+
+    [Fact]
+    public void A_visitor_cannot_outstay_the_next_booking_unless_there_is_another_spot()
+    {
+        var a = New(); a.Coming.Clear(); a.Trips.Clear(); var free = a.FreeHomes.Where(h => h.Kind == ThingKind.TieDown).ToList(); foreach (var h in free.Skip(1)) a.Ground.Things.Remove(h);
+        var first = Visit(a, 600, 660); var second = Visit(a, 720, 780); Assert.Null(a.Approve(first)); Assert.Null(a.Approve(second)); while (!first.Moves[0].Done || a.Now < 612) a.Step();
+        Assert.Contains(second.Name, a.CantPropose(first, 600, 780)); Assert.False(a.Propose(first, 600, 780).yes); Assert.Equal(660, first.Moves[1].At); Assert.Null(a.CantPropose(first, 600, 690));
+        a.Ground.Things.Add(free[1]); Assert.True(a.Propose(first, 600, 780).yes); Assert.Equal(780, first.Moves[1].At); Assert.Equal(free[1].Id, second.Spot); Assert.Equal(free[0].Id, first.Spot);
+    }
+
+    [Fact]
+    public void A_plane_caught_by_the_dark_at_the_runway_waits_for_morning()
+    {
+        var a = TightRun.Field(); a.Coming.Clear(); a.Trips.Clear(); var v = Visit(a, 1000, 1090); Assert.Null(a.Approve(v)); void Quietly() { foreach (var x in a.Asking.ToList()) a.Decline(x); a.Coming.Clear(); }
+        while (!a.Crafts.Exists(c => c.Trip == v.Id && c.State == CraftState.Holding)) { a.Step(); Quietly(); Assert.Equal(1, a.Day); if (a.Crafts.Exists(c => c.Trip == v.Id && c.State == CraftState.Taxiing) && v.Moves[1].Started) a.Close(a.Ground.Strips[0], Closure.From); }
+        Until(a, 1300, null, Quietly); a.Close(a.Ground.Strips[0], Closure.Open); Until(a, 1400, null, Quietly); Assert.False(v.Moves[1].Done); Assert.True(a.Quiet); Assert.Contains("morning", a.Crafts.Find(c => c.Trip == v.Id)!.Why);
+        Until(a, 1440 + FieldTuning.Dawn + 30, null, Quietly); Assert.True(v.Moves[1].Done); Assert.True(v.Moves[1].From % 1440 > FieldTuning.Dawn - 11);
+    }
+
+    [Theory, InlineData(30), InlineData(22), InlineData(21)]
+    public void People_go_home_when_their_flight_is_moved_to_tomorrow_and_come_back(int before)
+    {
+        var a = New(); a.Coming.Clear(); var p = a.Locals.First(); var t = LocalFlight(a, p, 1000); t.Limit = 1e9; t.Refused = 2e9; void Quietly() { foreach (var x in a.Asking.ToList()) a.Decline(x); a.Coming.Clear(); }
+        Until(a, 1000 - before, null, Quietly); Assert.NotEmpty(a.Parties); Assert.True(a.Propose(t, 1440 + 480, 1440 + 540).yes); Until(a, 1300, null, Quietly); Assert.Empty(a.Parties); Assert.Empty(a.Cars); Assert.True(a.Quiet);
+        Until(a, 1440 + 600, null, Quietly); Assert.True(t.Moves.All(m => m.Done)); Assert.InRange(t.Moves[0].From, 1440 + 475, 1440 + 495);
+    }
+
+    [Fact]
+    public void People_wait_aboard_when_their_flight_moves_a_little()
+    {
+        var (a, _, t) = AlmostOff(); t.Limit = 1e9; t.Refused = 2e9; int came = a.Parties.Count(x => x.Trip == t.Id); Assert.Equal(1, came); Assert.True(a.Propose(t, 620, 690).yes); Assert.DoesNotContain(a.Parties, x => x.Trip == t.Id && x.State == PartyState.Leaving);
+        while (!t.Moves[0].Done) a.Step(); Assert.InRange(t.Moves[0].From, 615, 635);
+    }
+
+    [Theory, InlineData(false), InlineData(true)]
+    public void A_truck_waiting_for_the_runway_lets_the_plane_off_it(bool shutIn)
+    {
+        var a = New(); foreach (int c in FirstTaxiway) a.Ground[c] = Cover.Taxiway; a.GroundVersion++; var t = FirstVisitor(a); Assert.Null(a.Approve(t)); a.Coming.Clear();
+        Craft? P() => a.Crafts.Find(c => c.Trip == t.Id && c.State == CraftState.Taxiing && c.Strip != 0 && !t.Moves[1].Started);
+        while (P() is null) { a.Step(); Assert.True(a.Now < t.Moves[0].At + 60); }
+        var plane = P()!; int off = plane.Route.First(n => n < Grounds.Cells && a.Ground.StripAt(n % Grounds.W, n / Grounds.W) is null); var at = Grounds.Mid(off); var strip = a.Ground.Strips[0];
+        if (shutIn) for (int dx = -1; dx <= 1; dx += 2) a.Ground.Things.Add(new Thing { Id = a.NextId++, Kind = ThingKind.Bench, X = off % Grounds.W + dx, Y = off / Grounds.W });
+        var truck = new Truck { Id = a.NextId++, State = BuilderState.Driving, Pos = at, Path = [at with { Y = strip.Start.Y }, at with { Y = strip.Start.Y - 40 }] }; a.Trucks.Add(truck);
+        double from = a.Now; bool waited = false; float least = 99; while (plane.State == CraftState.Taxiing) { a.Step(); waited |= truck.Waits; if (truck.Waits) least = MathF.Min(least, Vector2.Distance(truck.Pos, plane.Pos)); Assert.True(a.Now < from + 30, $"the plane is stuck, {plane.Why}"); }
+        Assert.True(waited); Assert.Equal(0, plane.Strip); if (!shutIn) Assert.True(least > 6, $"{least} m apart");
+        while (truck.State == BuilderState.Driving && truck.Leg < 2) { a.Step(); Assert.True(a.Now < from + 60, "the truck is stuck"); }
     }
 }

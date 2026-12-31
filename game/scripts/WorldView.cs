@@ -32,8 +32,8 @@ public partial class WorldView : Node3D
         field = BoxBatch.Make(this, shadows: false); fieldGlow = BoxBatch.Make(this, glow: true);
         solid = BoxBatch.Make(this); glow = BoxBatch.Make(this, glow: true); glass = BoxBatch.Make(this, glass: true, shader: "glass"); floors = BoxBatch.Make(this, shadows: false, shader: "floor");
         moving = BoxBatch.Make(this); movingGlow = BoxBatch.Make(this, glow: true); ghost = BoxBatch.Make(this, glow: true); puffs = BoxBatch.Make(this, shadows: false, shader: "puff", flat: true); flames = BoxBatch.Make(this, shadows: false, shader: "flame", flat: true);
-        parked = ThingBatch.Make(this); furniture = ThingBatch.Make(this); traffic = ThingBatch.Make(this);
-        paving = new Paving(); AddChild(paving);
+        outside = ThingBatch.Make(this); parked = ThingBatch.Make(this); furniture = ThingBatch.Make(this); traffic = ThingBatch.Make(this);
+        paving = new Paving(); AddChild(paving); lights = AirfieldLights.Make(this, paving); pools = LightPools.Make(this);
         BuildLight();
         overlayTexture = ImageTexture.CreateFromImage(overlayImage);
         overlay = new MeshInstance3D
@@ -49,7 +49,7 @@ public partial class WorldView : Node3D
     void BuildLight()
     {
         day = new Daylight(); AddChild(day);
-        lamps = LightPoints.Make(this);
+        lamps = LightPoints.Make(this); lamps.Mirror(this, paving); day.Weather.Roof = new(0, 0, W, H);
         apron = new ApronLights(); AddChild(apron);
         for (int x = 0; x < 8; x++)
             for (int z = 0; z < 4; z++)
@@ -219,15 +219,18 @@ public partial class WorldView : Node3D
 
     public void Draw(Simulation? sim, float alpha, float dt)
     {
-        moving.Begin(); movingGlow.Begin(); puffs.Begin(); flames.Begin(); traffic.Begin(); lamps.Begin();
+        moving.Begin(); movingGlow.Begin(); puffs.Begin(); flames.Begin(); traffic.Begin(); lamps.Begin(); pools.Begin();
         if (sim is not null) { DrawCars(sim); DrawVehicles(sim, alpha, dt); DrawBags(sim); DrawPlanes(sim, alpha, dt); DrawFire(sim, alpha, dt); }
         else { DrawParkedTrucks(); foreach (var n in planes.Values) n.QueueFree(); planes.Clear(); }
-        foreach (var (at, c, size) in fieldLamps) lamps.Add(at, c, size, 1.5f);
         if (Night > 0.05f) apron.AddLamps(lamps);
         foreach (var v in planes.Values) v.AddLamps(lamps);
-        moving.End(); movingGlow.End(); puffs.End(); flames.End(); traffic.End(); lamps.End();
+        moving.End(); movingGlow.End(); puffs.End(); flames.End(); traffic.End(); lamps.End(); pools.End();
     }
-    readonly List<(Vector3 at, Color c, float size)> fieldLamps = [];
+    AirfieldLights lights = null!; LightPools pools = null!; ThingBatch outside = null!;
+    /// <summary>Rain, fog and wind. Only a picture so far.</summary>
+    public Weather Weather => day.Weather;
+    /// <summary>Headlights on the ground in front of a vehicle.</summary>
+    void Beams(Vector2 at, Vector2 face, float front) { if (Night > 0.05f) { face = face.Normalized(); pools.Fan(at + face * front, face, 17, 11, new("fff0d2"), 5); } }
 
     void DrawCars(Simulation sim)
     {
@@ -235,7 +238,7 @@ public partial class WorldView : Node3D
         {
             float slot = Simulation.CurbSlotX(c.Slot), near = Mathf.Clamp(1 - MathF.Abs(c.X - slot) / 14, 0, 1);
             float z = Mathf.Lerp(67.6f, 62.5f, near * near * (3 - 2 * near));
-            traffic.Add(ThingBatch.Car(c.Style), new(c.X, 0.03f, z), new(1, c.Stage == 0 ? -near * (1 - near) * 1.2f : near * (1 - near) * 1.2f), CarColors[c.Style]);
+            traffic.Add(ThingBatch.Car(c.Style), new(c.X, 0.03f, z), new(1, c.Stage == 0 ? -near * (1 - near) * 1.2f : near * (1 - near) * 1.2f), CarColors[c.Style]); Beams(new(c.X, z), new(1, 0), 2.2f);
         }
     }
 
@@ -321,7 +324,7 @@ public partial class WorldView : Node3D
             {
                 var d = Drive(sim, v, alpha, dt); pos = d.Middle; face = d.Now.Face;
             }
-            traffic.Add(m, new(pos.X, 0.03f, pos.Y), new(face.X, face.Y));
+            traffic.Add(m, new(pos.X, 0.03f, pos.Y), new(face.X, face.Y)); Beams(new(pos.X, pos.Y), new(face.X, face.Y), 3.6f);
             for (int i = 0; i < Math.Min(8, (v.Bags + 5) / 6); i++)
             {   // a few cases on the trailer show how full it is
                 var side = new Vector2(-face.Y, face.X); var at = new Vector2(pos.X, pos.Y) - new Vector2(face.X, face.Y) * (0.4f + (i % 4 - 1.5f) * 0.6f) + side * (i / 4 * 0.7f - 0.35f);

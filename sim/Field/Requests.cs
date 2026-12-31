@@ -136,7 +136,7 @@ public sealed partial class Aerodrome
         if (Now < LastAsked + FieldTuning.QuietAtMost || Asking.Any()) return;
         double first = Round(Now + Between(45, 80)); int stay = 40 + Dice(5) * 10; double latest = Math.Floor(Now / 1440) * 1440 + FieldTuning.Dusk - 25; if (first + stay > latest) return;
         var home = Locals.Where(p => Crafts.Exists(c => c.Pilot == p.Id && c.State == CraftState.Parked) && !Trips.Exists(t => t.Pilot == p.Id && t.State != TripState.Over && t.Moves[0].At < first + stay + 60)).OrderByDescending(p => p.Keen).ToList();
-        bool visit = Ground.Things.Exists(s => s.Kind == ThingKind.TieDown && s.Pilot == 0 && Ground.Lacks(s) is null && !Trips.Exists(o => o.State == TripState.Booked && o.Spot == s.Id && o.Moves[0].At - 10 < first + stay && first < o.Moves[^1].At + 20));
+        bool visit = Ground.Things.Exists(s => s.Kind == ThingKind.TieDown && !Going(s) && s.Pilot == 0 && Ground.Lacks(s) is null && !Trips.Exists(o => o.State == TripState.Booked && o.Spot == s.Id && o.Moves[0].At - 10 < first + stay && first < o.Moves[^1].At + 20));
         if (home.Count > 0 && (!visit || Dice() < 0.5)) Ask(home[Dice(home.Count)], first, stay); else if (visit) Ask(null, first, stay); else LastAsked = Now - FieldTuning.QuietAtMost + 15;
     }
 
@@ -186,7 +186,7 @@ public sealed partial class Aerodrome
     }
 
     /// <summary>A free tie-down for a visitor between two times, or null.</summary>
-    Thing? FreeSpot(Trip t, double from, double to) => Ground.Things.Find(s => s.Kind == ThingKind.TieDown && s.Pilot == 0 && Ground.Lacks(s) is null
+    Thing? FreeSpot(Trip t, double from, double to, int not = 0) => Ground.Things.Find(s => s.Kind == ThingKind.TieDown && s.Pilot == 0 && s.Id != not && !Going(s) && Ground.Lacks(s) is null
         && !Trips.Exists(o => o != t && o.State == TripState.Booked && o.Spot == s.Id && o.Moves[0].At - 10 < to && from < (o.Moves.Count > 1 ? o.Moves[1].At : o.Moves[0].At) + 20)
         && !(from < Now + 60 && Crafts.Exists(c => c.At == s.Id && Trips.Find(o => o.Id == c.Trip) is not { State: TripState.Booked })));
 
@@ -236,7 +236,7 @@ public sealed partial class Aerodrome
         double a = t.Moves[0].At, b = t.Moves[^1].At; after = Math.Max(after, Now + 25);
         if (t.Moves.Count < 2 || t.Moves[0].Done)
         {   // on the way in to stay, or flying already: only one half can move
-            for (int d = 0; d <= 600; d += FieldTuning.SlotStep) if (b + d >= after && Clash(t, t.Moves[^1], b + d) is null) return t.Moves.Count < 2 ? new(b + d, b + d) : new(a, b + d);
+            for (int d = 0; d <= 600; d += FieldTuning.SlotStep) if (b + d >= after && Clash(t, t.Moves[^1], b + d) is null && (d == 0 || MakeRoom(t, b + d, false) is null)) return t.Moves.Count < 2 ? new(b + d, b + d) : new(a, b + d);
             return null;
         }
         for (int d = 0; d <= FieldTuning.OfferWithin; d += FieldTuning.SlotStep)
@@ -281,6 +281,7 @@ public sealed partial class Aerodrome
             if (!Ground.Strips.Exists(s => s.CantUse(t.Type) is null && !s.ClosedAt(at))) return Clash(t, m, at);
         }
         if (t.Visitor && !firstFlown && FreeSpot(t, first, second) is null) return "No tie-down is free for the whole visit.";
+        if (firstFlown && second > t.Moves[^1].At && MakeRoom(t, second, false) is { } next2) return Outstays(next2);
         if (t.Pilot != 0 && two && Trips.Exists(o => o != t && o.Pilot == t.Pilot && o.State == TripState.Booked && o.Moves[0].At < second + 20 && first < o.Moves[^1].At + 20)) return $"{t.Name} is flying another trip then.";
         return null;
     }
@@ -305,8 +306,9 @@ public sealed partial class Aerodrome
         foreach (var (m, at) in new[] { (t.Moves[0], first), (t.Moves[^1], second) }) if (!m.Done && m.At != at) { m.Wanted ??= m.At; m.At = at; }
         if (!booked) return Approve(t) is { } no ? (false, no) : (true, $"{t.Name} says yes to {what}.");
         if (soon) Please(t, FieldTuning.BrokenPromise / 2);
+        if (t.Moves[0].Done) MakeRoom(t, second, true);
         if (t.Visitor && !t.Moves[0].Done) t.Spot = FreeSpot(t, first, second)!.Id;
-        Measure(t); return (true, $"{t.Name} says yes to {what}{(soon ? ", but doesn't love the short notice" : "")}.");
+        ComeBackLater(t); Measure(t); return (true, $"{t.Name} says yes to {what}{(soon ? ", but doesn't love the short notice" : "")}.");
     }
 
     // ---- Changing what was promised ----
@@ -320,9 +322,9 @@ public sealed partial class Aerodrome
     /// <summary>Asks someone to come after a given moment instead, at the first time that fits. Never cancels anything: if they say no, their flight stays as it is.</summary>
     public string Postpone(Trip t, double after)
     {
-        if (NearestFree(t, after) is not { } o) return $"There is no free time soon enough after that for {t.Name}. Cancel the flight, or keep the runway open for it.";
+        if (NearestFree(t, after) is not { } o) return $"There is no free time soon enough after that for {t.Name}. {(t.Moves[0].Done ? "Keep" : "Cancel the flight, or keep")} the runway open for it.";
         if (!t.Moves[0].Done || t.Moves.Count < 2) return Propose(t, o.First, o.Second).words;
-        t.Moves[1].Wanted ??= t.Moves[1].At; t.Moves[1].At = o.Second; return $"{t.Name} is here already, and will {(t.Visitor ? "leave" : "come back")} {When(o.Second)} instead.";      // no choice
+        t.Moves[1].Wanted ??= t.Moves[1].At; t.Moves[1].At = o.Second; MakeRoom(t, o.Second, true); ComeBackLater(t); return $"{t.Name} is here already, and will {(t.Visitor ? "leave" : "come back")} {When(o.Second)} instead.";      // no choice
     }
 
     /// <summary>Takes back a promise. People remember, more so at short notice. Someone already in the air can't be cancelled.</summary>
@@ -338,7 +340,7 @@ public sealed partial class Aerodrome
     {
         t.State = TripState.Over; t.Off = off;
         if (t.MovingIn && !t.Moves[0].Done && Pilots.Find(p => p.Id == t.Pilot) is { } p) { t.MovingIn = false; Leave(p); }
-        foreach (var x in Parties) if (x.Trip == t.Id && x.State is PartyState.Driving or PartyState.ToPlane) GoHome(x);
+        LetGo(t);
     }
 
     /// <summary>Starts landings, and moves flights that dusk has caught to the next morning.</summary>
@@ -374,5 +376,6 @@ public sealed partial class Aerodrome
         while (Clash(t, m, at) is not null && at % 1440 < FieldTuning.Dusk) at += FieldTuning.SlotStep;
         m.At = at; m.Wanted = null; Earn(MoneyKind.VisitorParking, FieldTuning.VisitorNight);
         Tell($"{t.Name} is staying the night: {why}.", -1);
+        StaysOn(t, at);
     }
 }
