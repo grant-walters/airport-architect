@@ -46,12 +46,12 @@ public partial class FieldSound : Node3D
 
     public override void _Ready()
     {
-        here = this; making = SoundMaker.All;
+        here = this; Weather.Flashed += Thunder; making = SoundMaker.All;
         for (int i = 0; i < shots.Length; i++) shots[i] = Player(Channel.Planes);
         for (int i = 0; i < booms.Length; i++) booms[i] = Player(Channel.Weather);
         AddChild(sample = new());
     }
-    public override void _ExitTree() { if (here == this) here = null; }
+    public override void _ExitTree() { Weather.Flashed -= Thunder; if (here == this) here = null; }
 
     /// <summary>Left and right come from the engine. Loudness by distance is worked out here, because the camera is often very far up.</summary>
     AudioStreamPlayer3D Player(Channel channel) { var p = new AudioStreamPlayer3D { Bus = Volumes.Bus(channel), AttenuationModel = AudioStreamPlayer3D.AttenuationModelEnum.Disabled, AttenuationFilterCutoffHz = 20500, PanningStrength = 1.7f, VolumeDb = -80 }; AddChild(p); return p; }
@@ -137,20 +137,20 @@ public partial class FieldSound : Node3D
         foreach (var c in a.Crafts)
         {   // starting, stopping and touching down
             bool known = planeWas.TryGetValue(c.Id, out var was); planeWas[c.Id] = c.State; if (!known || was == c.State || speed > 10) continue; var at = At(c.Pos);
-            if ((was is CraftState.Parked or CraftState.Pumping) && c.Moves) Once(Channel.Planes, Noise.Starter, at, 0.5f, 45);
-            else if (was == CraftState.Taxiing && c.State is (CraftState.Parked or CraftState.Pumping)) Once(Channel.Planes, Noise.Stop, at, 0.5f, 45, c.Plane == "guzzy-127" ? 1 : 0.85f);
+            if ((was is CraftState.Parked or CraftState.Pumping) && c.Moves) { if (!c.Type.Jet) Once(Channel.Planes, Noise.Starter, at, 0.5f, 45); }
+            else if (was == CraftState.Taxiing && c.State is (CraftState.Parked or CraftState.Pumping)) { if (!c.Type.Jet) Once(Channel.Planes, Noise.Stop, at, 0.5f, 45, c.Plane == "guzzy-127" ? 1 : 0.85f); }
         }
         if (planeWas.Count > a.Crafts.Count) foreach (int id in planeWas.Keys.Where(id => !a.Crafts.Exists(c => c.Id == id)).ToList()) planeWas.Remove(id);
         var loudest = a.Crafts.Where(c => c.Moves).Select(c => (c, power: Power(c))).OrderByDescending(x => (0.25f + x.power) * Near(At(x.c.Pos, x.c.Height), 70)).Take(MostPlanes);
         foreach (var (c, power) in loudest)
         {
-            bool jet = c.Plane != "guzzy-127"; var s = jet ? Find(Channel.Planes, 'p', c.Id, Noise.PropIdle, Noise.Turbine) : Find(Channel.Planes, 'p', c.Id, Noise.PropIdle, Noise.PropRun); var at = At(c.Pos, c.Height + 1);
+            bool turbine = c.Plane != "guzzy-127", jet = c.Type.Jet; var s = jet ? Find(Channel.Planes, 'p', c.Id, Noise.JetIdle, Noise.JetRun) : turbine ? Find(Channel.Planes, 'p', c.Id, Noise.PropIdle, Noise.Turbine) : Find(Channel.Planes, 'p', c.Id, Noise.PropIdle, Noise.PropRun); var at = At(c.Pos, c.Height + 1);
             if (s.Ran && c.State == CraftState.Landing && c.Height <= 0 && s.At.Y > 1) { var (x, y) = Grounds.CellOf(c.Pos); if (speed <= 10) Once(Channel.Planes, a.Ground.StripAt(x, y) is { AllPaved: true } ? Noise.Squeak : Noise.Thump, at, 0.45f, 45); }
             // Coming closer sounds a little higher, going away a little lower.
             var to = ear - at; float toward = (MathF.Cos(c.Heading) * to.X + MathF.Sin(c.Heading) * to.Z) / MathF.Max(1, to.Length()) * c.Speed, bend = Mathf.Clamp(340 / (340 - toward), 0.88f, 1.14f);
             float k = Level * Hush(speed) * Near(at, 70), run = Ease(0.13f, 0.5f, power), own = 1 + (c.Id * 37 % 11 - 5) * 0.008f; s.At = at; s.Ran = true;
-            s.Voices[0].Want = k * 1.1f * (1 - run) * (jet ? 0.5f : 1); s.Voices[0].WantPitch = own * bend * (0.9f + power * 1.7f);
-            s.Voices[1].Want = k * (jet ? MathF.Max(0.22f, run) : run) * (1 + 1.4f * power); s.Voices[1].WantPitch = own * bend * (jet ? 0.8f + 0.25f * power : 0.74f + 0.3f * power);
+            s.Voices[0].Want = k * 1.1f * (1 - run) * (turbine && !jet ? 0.5f : 1); s.Voices[0].WantPitch = own * bend * (jet ? 0.92f + power * 0.5f : 0.9f + power * 1.7f);
+            s.Voices[1].Want = k * (turbine && !jet ? MathF.Max(0.22f, run) : run) * (1 + 1.4f * power); s.Voices[1].WantPitch = own * bend * (turbine ? 0.8f + 0.25f * power : 0.74f + 0.3f * power);
         }
     }
 
@@ -158,10 +158,12 @@ public partial class FieldSound : Node3D
 
     void Vehicles(Aerodrome a)
     {
-        var moving = a.Trucks.Where(t => t.State == BuilderState.Driving).Select(t => (kind: 't', t.Id, t.Pos, pace: 0.6f, loud: 0.9f)).Concat(a.Cars.Where(c => c.State != CarState.Parked && c.Leg < c.Path.Length).Select(c => (kind: 'c', Id: c.Trip * 2 + (c.State == CarState.Going ? 1 : 0), c.Pos, pace: 0.8f, loud: 0.7f)));
+        var moving = a.Trucks.Where(t => t.State == BuilderState.Driving).Select(t => (kind: 't', t.Id, t.Pos, pace: 0.6f, loud: 0.9f)).Concat(a.Cars.Where(c => c.State != CarState.Parked && c.Leg < c.Path.Length).Select(c => (kind: 'c', Id: c.Trip * 2 + (c.State == CarState.Going ? 1 : 0), c.Pos, pace: 0.8f, loud: 0.7f)))
+            .Concat(a.FuelTrucks.Where(f => f.State is FuelState.Driving or FuelState.Returning).Select(f => (kind: 'u', f.Id, f.Pos, pace: 0.35f, loud: 1.1f)));
         foreach (var (kind, id, pos, pace, loud) in moving.OrderByDescending(m => m.loud * Near(At(m.Pos), 38)).Take(MostVehicles))
-        { var s = Find(Channel.Vehicles, kind, id, kind == 't' ? Noise.Pickup : Noise.Car); s.At = At(pos); s.Voices[0].Want = Level * loud * Near(s.At, 38) * Hush(speed); s.Voices[0].WantPitch = 0.7f + 0.4f * pace + (id * 29 % 7 - 3) * 0.02f; }
+        { var s = Find(Channel.Vehicles, kind, id, kind == 'c' ? Noise.Car : Noise.Pickup); s.At = At(pos); s.Voices[0].Want = Level * loud * Near(s.At, 38) * Hush(speed); s.Voices[0].WantPitch = 0.7f + 0.4f * pace + (id * 29 % 7 - 3) * 0.02f; }
         foreach (var c in a.Crafts.Where(c => c.State == CraftState.Pumping && c.FuelLeft > 0).OrderByDescending(c => Near(At(c.Pos), 22)).Take(MostPumps)) { var s = Find(Channel.Vehicles, 'f', c.Id, Noise.Pump); s.At = At(c.Pos); s.Voices[0].Want = Level * 0.32f * Near(s.At, 22) * Hush(speed); }
+        foreach (var f in a.FuelTrucks) if (f.State == FuelState.Filling && Near(At(f.Pos), 22) > 0.05f) { var s = Find(Channel.Vehicles, 'q', f.Id, Noise.Pump); s.At = At(f.Pos); s.Voices[0].Want = Level * 0.32f * Near(s.At, 22) * Hush(speed); }
         foreach (var c in a.Cars) { bool known = carWas.TryGetValue(c.Trip, out var was); carWas[c.Trip] = c.State; if (known && was != c.State && was != CarState.Going && speed <= 10) Once(Channel.Vehicles, Noise.Door, At(c.Pos), 0.4f, 25); }      // someone gets out, or in
         if (carWas.Count > a.Cars.Count) foreach (int id in carWas.Keys.Where(id => !a.Cars.Exists(c => c.Trip == id)).ToList()) carWas.Remove(id);
     }
@@ -239,7 +241,7 @@ public partial class FieldSound : Node3D
         {   // neighbouring trees rustle as one
             counted = trees.Count; woods.Clear(); foreach (var g in trees.GroupBy(t => ((int)MathF.Floor(t.X / Wood), (int)MathF.Floor(t.Y / Wood)))) woods.Add((new(g.Average(t => t.X), 5, g.Average(t => t.Y)), MathF.Min(1, MathF.Sqrt(g.Count() / 12f))));
         }
-        if ((sincePick += dt) > 0.25f) { sincePick = 0; nearWoods = [.. woods.OrderByDescending(w => w.leaves * Near(w.at, 16)).Take(4)]; nearGrass = GrassNear(a, Meadow, 3); nearBeds = GrassNear(a, Bed, 4); nearPatches = GroundNear(); nearRoofs = [.. a.Ground.Things.Where(t => t.Kind is ThingKind.Hangar or ThingKind.Shed).OrderBy(t => ear.DistanceSquaredTo(At(t.Center, 5))).Take(3)]; }
+        if ((sincePick += dt) > 0.25f) { sincePick = 0; nearWoods = [.. woods.OrderByDescending(w => w.leaves * Near(w.at, 16)).Take(4)]; nearGrass = GrassNear(a, Meadow, 3); nearBeds = GrassNear(a, Bed, 4); nearPatches = GroundNear(); nearRoofs = [.. a.Ground.Things.Where(t => t.Kind is ThingKind.Hangar or ThingKind.Shed or ThingKind.JetHangar or ThingKind.Terminal).OrderBy(t => ear.DistanceSquaredTo(At(t.Center, 5))).Take(3)]; }
         float air = blow.Length(), stir = Mathf.Clamp(0.15f + 0.85f * air / 3, 0.15f, 2.2f), dry = 1 - 0.9f * Ease(0.05f, 0.5f, sky.Rain); breeze += dt * Mathf.Clamp(air / 5, 0.5f, 2.2f); float calm = speed == 0 ? 0.7f : 1, dark = Dark(a.Minute);
         foreach (var (at, leaves) in nearWoods) { float g = Gust(at); Nature('l', Key((int)(at.X / Wood), (int)(at.Z / Wood)), Noise.Leaves, at, 0.075f * stir * leaves * (0.2f + 0.8f * g * g) * Near(at, 16) * calm, 0.92f + 0.12f * g); }
         foreach (var (key, at) in nearGrass) { float g = Gust(at); Nature('w', key, Noise.Grass, at, 0.06f * MathF.Min(1.5f, stir) * (0.25f + 0.75f * g) * Near(at, 18) * calm, 0.85f + 0.25f * g); }
@@ -280,7 +282,7 @@ public partial class FieldSound : Node3D
     void Boom(Vector3 at, float strength, float far)
     {
         if (sinceBoom < 1.2f) return; sinceBoom = 0;      // in a fast game, flashes come close together
-        float loud = 0.75f * (0.4f + 0.6f * strength) * MathF.Pow(700 / (700 + far), 1.15f) * (speed > 1 ? 0.5f + 0.5f * Hush(speed) : 1), crack = 1 - Ease(500, 1900, far), pitch = Mathf.Lerp(1.12f, 0.78f, Ease(400, 6000, far)) * (0.94f + luck.NextSingle() * 0.12f);
+        float loud = 0.75f * (0.4f + 0.6f * strength) * MathF.Pow(700 / (700 + far), 0.9f) * (speed > 1 ? 0.5f + 0.5f * Hush(speed) : 1), crack = 1 - Ease(500, 1900, far), pitch = Mathf.Lerp(1.12f, 0.78f, Ease(400, 6000, far)) * (0.94f + luck.NextSingle() * 0.12f);
         void Play(Noise n, float k, float p) { if (k < 0.002f) return; var b = booms[nextBoom++ % booms.Length]; b.Stream = clips[n]; b.Position = at; b.VolumeDb = Db(k); b.PitchScale = p; b.Play(); }
         Play(luck.Next(3) switch { 0 => Noise.Roll1, 1 => Noise.Roll2, _ => Noise.Roll3 }, loud, pitch); Play(Noise.Crack, loud * crack * 0.9f, pitch);
     }

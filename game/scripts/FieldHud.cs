@@ -6,7 +6,7 @@ using Godot;
 
 namespace AirportGame;
 
-public enum FieldWindow { None, Welcome, Help, Menu, Schedule, Pilots, Builders, Office, Money, Runway, Next }
+public enum FieldWindow { None, Welcome, Help, Menu, Schedule, Pilots, Builders, Office, Money, Runway, Next, Guests }
 
 /// <summary>All panels of the recreational airfield. Panels are built once and only their texts change, so a button never moves under the mouse.</summary>
 public partial class FieldHud : CanvasLayer
@@ -34,7 +34,7 @@ public partial class FieldHud : CanvasLayer
         foreach (var s in GameScreen.Speeds) { var b = Ui.Button($"{s.speed}×", () => g.SetSpeed(s.speed), true); b.TooltipText = $"Key {speeds.Count + 1}" + (s.quietOnly ? ". For quiet hours. It slows down by itself when something happens" : ""); b.Slim(); bar.AddChild(b); speeds.Add((b, s)); }
         bar.AddChild(new VSeparator()); money = Ui.Text("", 20, Ui.Good); bar.AddChild(money); good = Ui.Text("", 16, Ui.White); good.TooltipText = "How pilots rate your airfield. It brings visitors and people who want to lease."; good.MouseFilter = Control.MouseFilterEnum.Pass; bar.AddChild(good);
         bar.AddChild(new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill });
-        foreach (var w in new[] { FieldWindow.Schedule, FieldWindow.Pilots, FieldWindow.Builders, FieldWindow.Office, FieldWindow.Money, FieldWindow.Help, FieldWindow.Menu }) { var b = WithIcon(Ui.Button(w.ToString(), () => { if (open == w) Close(); else Open(w); }, true), w.ToString().ToLowerInvariant()); b.Slim(); bar.AddChild(b); doors[w] = b; }
+        foreach (var w in new[] { FieldWindow.Schedule, FieldWindow.Pilots, FieldWindow.Guests, FieldWindow.Builders, FieldWindow.Office, FieldWindow.Money, FieldWindow.Help, FieldWindow.Menu }) { var b = WithIcon(Ui.Button(w.ToString(), () => { if (open == w) Close(); else Open(w); }, true), w.ToString().ToLowerInvariant()); b.Slim(); b.Name = w.ToString(); if (w is FieldWindow.Help or FieldWindow.Menu) { b.Text = ""; b.TooltipText = w.ToString(); } bar.AddChild(b); doors[w] = b; }
 
         // Build menu: a shelf of cards that slides up over a dock of buttons
         bottom = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore }; bottom.AddThemeConstantOverride("separation", 8); root.AddChild(bottom); bottom.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.CenterBottom); bottom.OffsetTop = bottom.OffsetBottom = -12; bottom.GrowHorizontal = Control.GrowDirection.Both; bottom.GrowVertical = Control.GrowDirection.Begin;      // it grows upward by itself; setting its size by hand would leave it hanging in the air
@@ -68,8 +68,8 @@ public partial class FieldHud : CanvasLayer
         if (scroll.CustomMinimumSize != new Vector2(w, h)) { scroll.CustomMinimumSize = new(w, h); box.ResetSize(); }
     }
 
-    static readonly string[] Categories = ["Taxiways and roads", "Buildings", "Runways"];
-    public void NextCategory() => OpenCategory(Categories[(Array.IndexOf(Categories, category) + 1) % Categories.Length]);
+    static readonly string[] Categories = ["Taxiways and roads", "Buildings", "Private jets", "Runways"];
+    public void NextCategory() { var all = Categories.Where(c => c != "Private jets" || A.Stage >= 2).ToArray(); OpenCategory(all[(Array.IndexOf(all, category) + 1) % all.Length]); }
     static T WithIcon<T>(T b, string icon) where T : Button { b.Icon = Pictures.Icon(icon); b.ExpandIcon = false; b.AddThemeConstantOverride("icon_max_width", 19); b.AddThemeConstantOverride("h_separation", 7); return b; }
     static void Tall(SoftButton b) { b.CustomMinimumSize = new(0, 38); b.Rest = new(1, 1, 1, 0); }
 
@@ -80,7 +80,7 @@ public partial class FieldHud : CanvasLayer
         if (name.Length == 0) return;
         Ui.Clear(items); tips.Clear(); Callable.From(() => { shelf.ResetSize(); }).CallDeferred();
         about = Ui.Text("", 15, Ui.Soft, true); about.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter; about.CustomMinimumSize = new(290, 0);
-        string first = name switch { "Buildings" => "Point at a card to see what it does, then click it and click on the field. Drag to place a whole row.", "Runways" => "To pave or close a runway you have, click it on the field.", _ => "Pick one, then drag it out on the field. It can bend once, and R flips the bend." }; about.Text = first;
+        string first = name switch { "Buildings" or "Private jets" => "Point at a card to see what it does, then click it and click on the field. Drag to place a whole row.", "Runways" => "To pave or close a runway you have, click it on the field.", _ => "Pick one, then drag it out on the field. It can bend once, and R flips the bend." }; about.Text = first;
         HBoxContainer into = items;
         void Pick(string label, string price, string tip, FieldTool t, ThingKind k = default)
         {
@@ -98,7 +98,7 @@ public partial class FieldHud : CanvasLayer
             case "Taxiways and roads":
                 Pick("Dirt taxiway", $"${FieldTuning.DirtTaxiCost} a tile", "Leads planes from the runway to where they park. Without one, planes roll back along the runway and block it.", FieldTool.DirtTaxiway);
                 Pick("Paved taxiway", $"${FieldTuning.PavedTaxiCost} a tile", "Planes taxi faster on it. Drag over a dirt taxiway to pave it.", FieldTool.Taxiway); Pick("Road", $"${FieldTuning.RoadCost} a tile", "Gravel for cars and trucks. Car parks need one.", FieldTool.Road); break;
-            case "Buildings": foreach (var d in ThingDef.All.Where(d => d.Cost > 0)) Pick(d.Name, $"${d.Cost:N0}", $"{d.Help} One truck needs {Time(d.Hours / 2)}, and up to {d.Crew} builders fit on the job.", FieldTool.Thing, d.Kind); break;
+            case "Buildings": case "Private jets": foreach (var d in ThingDef.All.Where(d => d.Cost > 0 && (d.Stage > 1) == (name == "Private jets"))) Pick(d.Name, $"${d.Cost:N0}", $"{d.Help} One truck needs {Time(d.Hours / 2)}, and up to {d.Crew} builders fit on the job.", FieldTool.Thing, d.Kind); break;
             case "Runways":
                 Group("New"); Pick("Dirt runway", $"${FieldTuning.DirtRunwayCost * 2} for 9 m", "A second runway lets two planes land or take off at once. Drag it out in a straight line.", FieldTool.Runway); Group("One you have"); Pick("Extend runway", $"${FieldTuning.DirtRunwayCost * 2} for 9 m", "Adds dirt to one end of a runway you have. Drag away from that end. Bigger planes need more length.", FieldTool.Lengthen); break;
         }
@@ -115,7 +115,7 @@ public partial class FieldHud : CanvasLayer
         if (g is null) return;
         clock.Text = $"{Aerodrome.DayName(A.Day)}, day {A.Day}   {Planner.Clock(Math.Floor(A.Minute))}"; shownMoney += (A.Money - shownMoney) * (1 - MathF.Exp(-(float)delta * 9)); if (MathF.Abs(A.Money - shownMoney) < 1) shownMoney = A.Money; money.Text = Ui.Money(MathF.Round(shownMoney)); money.LabelSettings.FontColor = A.Money < 0 ? Ui.Bad : Ui.Good; good.Text = $"Goodwill {A.Goodwill:F0}";
         pause.SetPressedNoSignal(g.Paused); foreach (var (b, s) in speeds) { b.Disabled = !g.CanUse(s); b.SetPressedNoSignal(!g.Paused && g.Speed == s.speed); }
-        foreach (var (b, n) in categories) b.SetPressedNoSignal(category == n); foreach (var (b, t, k) in tools) b.SetPressedNoSignal(g.Tool == t && (t != FieldTool.Thing || g.Kind == k));
+        foreach (var (b, n) in categories) { b.SetPressedNoSignal(category == n); if (n == "Private jets") b.Visible = A.Stage >= 2; } doors[FieldWindow.Guests].Visible = A.Stage >= 2; foreach (var (b, t, k) in tools) b.SetPressedNoSignal(g.Tool == t && (t != FieldTool.Thing || g.Kind == k));
         // News turns up as a message for a moment, and stays on the left.
         if (A.News.Count > 0 && A.News[^1] != news) { news = A.News[^1]; g.Say(news.Text, news.Good < 0); }
         bool talk = Godot.Time.GetTicksMsec() / 1000.0 < g.MessageUntil && open == FieldWindow.None && g.Message.Length > 0; if (talk && said != g.Message) { message.Text = said = g.Message; messageBox.ResetSize(); }
@@ -163,15 +163,17 @@ public partial class FieldHud : CanvasLayer
             if (a.At is null && a.Craft == 0) left.AddChild(Live(leftLive, Text, 15, a.Bad ? Ui.White : Ui.Soft, true, 300));
             else { var b = (Button)Ui.LinkText(a.Text, a.Bad ? Ui.White : Ui.Soft, () => { if (A.Alerts().ElementAtOrDefault(n) is { } now) Fly(now.At, now.Craft); }, 300); leftLive.Add(() => { if (Text() is { Length: > 0 } t && b.Text != t) b.Text = t; }); left.AddChild(b); }
         }
-        left.AddChild(new HSeparator()); left.AddChild(Fold("To become an executive airport", ref hideNext, () => hideNext = !hideNext));
+        left.AddChild(new HSeparator()); left.AddChild(Fold(A.Stage >= 2 ? "To become a regional airport" : "To become an executive airport", ref hideNext, () => hideNext = !hideNext));
         if (!hideNext) for (int i = 0; i < next.Count; i++) { int n = i; left.AddChild(Live(leftLive, () => { var r = A.NextStage()[n]; return r.Done ? $"✓ {r.Text}" : $"{r.Text}: {char.ToLower(r.Detail[0])}{r.Detail[1..]}"; }, 14, next[i].Done ? Ui.Good : Ui.Soft, true, 300)); }
         if (lately.Count == 0) return;
         left.AddChild(new HSeparator()); { var fold = Fold("Notifications", ref hideNews, () => hideNews = !hideNews); fold.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill; var clear = Ui.Button("Clear all", () => { foreach (var n in A.News) dismissed.Add(n); Refresh(); }); clear.Slim(); clear.AddThemeFontSizeOverride("font_size", 13); clear.AddThemeColorOverride("font_color", Ui.Soft); left.AddChild(Row(fold, clear)); }
-        if (!hideNews) foreach (var n in lately) left.AddChild(Row(Ui.LinkText($"{Planner.Clock(n.At % 1440)}  {n.Text}", n.Good < 0 ? Ui.Bad : n.Good > 0 ? Ui.White : Ui.Soft, n.Where is null ? null : () => Fly(n.Where), 270), Cross(() => { dismissed.Add(n); Refresh(); }, "Dismiss")));
+        if (!hideNews) foreach (var n in lately) left.AddChild(Row(Ui.LinkText($"{OnDay(n.At)}{Planner.Clock(n.At % 1440)}  {n.Text}", n.Good < 0 ? Ui.Bad : n.Good > 0 ? Ui.White : Ui.Soft, n.Where is null ? null : () => Fly(n.Where), 270), Cross(() => { dismissed.Add(n); Refresh(); }, "Dismiss")));
     }
 
     /// <summary>A small x.</summary>
     static SoftButton Cross(Action go, string tip) { var b = Ui.Button("", go); b.Icon = Pictures.Icon("cross"); b.AddThemeConstantOverride("icon_max_width", 13); b.Tiny(); b.Slim(5); b.CustomMinimumSize = new(24, 24); b.SizeFlagsVertical = Control.SizeFlags.ShrinkBegin; b.TooltipText = tip; b.Name = tip; return b; }
+    /// <summary>Which day something happened, if it wasn't today.</summary>
+    string OnDay(double at) => A.Day - (int)(at / 1440) - 1 is var ago && ago <= 0 ? "" : ago == 1 ? "Yesterday " : $"Day {A.Day - ago}, ";
     bool hideNext, hideNews;
     /// <summary>A heading that hides or shows what is under it.</summary>
     Button Fold(string title, ref bool hidden, Action flip)
@@ -184,9 +186,9 @@ public partial class FieldHud : CanvasLayer
     static string PlaneName(string id) => AircraftType.Get(id).Name;
     void FillRight()
     {
-        var asking = A.Asking.OrderBy(t => t.Deadline).ToList(); string key = $"{g.Chosen} {ChosenKey()} " + string.Join(',', asking.Select(t => t.Id));
+        var asking = A.Asking.OrderBy(t => t.Deadline).ToList(); string key = $"{g.Chosen} {ChosenKey()} " + string.Join(',', asking.Select(t => t.Id)) + "!" + string.Join(',', A.Impatient.Select(t => $"{t.Id} {t.Next!.At}"));
         if (key == rightKey) return;
-        rightKey = key; cards.Clear(); Ui.Clear(right); rightLive.Clear(); FillChosen();
+        rightKey = key; cards.Clear(); Ui.Clear(right); rightLive.Clear(); FillChosen(); FillImpatient();
         right.AddChild(Row(Ui.Text(asking.Count == 0 ? "No requests waiting" : asking.Count == 1 ? "1 request" : $"{asking.Count} requests", 18, asking.Count == 0 ? Ui.Soft : Ui.Gold)));
         if (asking.Count == 0) { right.AddChild(Wide("Pilots ask here when they want to land or fly. You can plan and build meanwhile.", 14, Ui.Soft, 350)); return; }
         foreach (var t in asking) right.AddChild(Request(t));
@@ -197,24 +199,24 @@ public partial class FieldHud : CanvasLayer
     {
         var v = Column(326); v.AddThemeConstantOverride("separation", 4);
         var name = Ui.Text(t.Name, 16); name.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill; v.AddChild(Row(name, Live(rightLive, () => $"{Math.Max(0, t.Deadline - A.Now):F0} min to answer", 13, Ui.Soft))); double given = t.Deadline - t.Asked; v.AddChild(new Fuse(() => (float)((t.Deadline - A.Now) / given)));
-        v.AddChild(Wide($"{(t.Visitor ? "Visitor" : "Based here")}, {PlaneName(t.Plane)}, {(t.People == 1 ? "alone" : t.People == 2 ? "with a friend" : $"with {t.People - 1} friends")}", 14, Ui.Soft, 326));
-        string when = t.Visitor ? $"Lands {Moment(t.Moves[0].At, A.Now)}, leaves {Moment(t.Moves[1].At, t.Moves[0].At)}{(t.Nights > 0 ? $", {t.Nights} {(t.Nights == 1 ? "night" : "nights")}" : "")}" : $"Takes off {Moment(t.Moves[0].At, A.Now)}, back {Moment(t.Moves[1].At, t.Moves[0].At)}";
+        v.AddChild(Wide($"{(t.Visitor ? "Visitor" : "Based here")}, {PlaneName(t.Plane)}, {(t.Jet ? t.People == 1 ? "1 guest" : $"{t.People} guests" : t.People == 1 ? "alone" : t.People == 2 ? "with a friend" : $"with {t.People - 1} friends")}", 14, Ui.Soft, 326));
+        string when = t.Visitor ? $"Lands {Moment(t.Moves[0].At, A.Now)}, leaves {(t.Moves[1].Guess ? "about " : "")}{Moment(t.Moves[1].At, t.Moves[0].At)}{(t.Nights > 0 ? $", {t.Nights} {(t.Nights == 1 ? "night" : "nights")}" : "")}" : $"Takes off {Moment(t.Moves[0].At, A.Now)}, back {Moment(t.Moves[1].At, t.Moves[0].At)}";
         v.AddChild(Wide(when + (t.Days > 1 ? $", {t.Days} days in a row" : ""), 16, Ui.White, 326));
-        v.AddChild(Wide($"Pays {Ui.Money(A.Worth(t))}: landing {Ui.Money(t.Type.LandingFee)}{(t.WantsFuel ? $", fuel {Ui.Money(t.Type.FuelProfit)}" : "")}{(t.Visitor && t.Nights > 0 ? $", parking {Ui.Money(t.Nights * FieldTuning.VisitorNight)}" : "")}", 14, Ui.Good, 326));
+        v.AddChild(Wide($"Pays {Ui.Money(A.Worth(t))}: landing {Ui.Money(t.Type.LandingFee)}{(t.WantsFuel ? $", fuel {Ui.Money(t.Type.FuelProfit)}" : "")}{(t.Visitor && t.Nights > 0 ? $", parking {Ui.Money(t.Nights * Aerodrome.NightFee(t))}" : "")}", 14, Ui.Good, 326));
         var clash = Wide("", 14, Ui.Bad, 326); v.AddChild(clash);
         var yes = Ui.Main(Ui.Button("Approve", () => { if (g.Did(A.Approve(t))) g.Say($"{t.Name} is booked."); })); var other = Ui.Button("Pick a time", () => PickTimeFor(t)); other.TooltipText = "Shows it on the timeline, where you can drag it, or move someone else out of the way"; var no = Ui.Button("Decline", () => { A.Decline(t); Refresh(); }); no.TooltipText = "Costs nothing, as long as you answer in time";
         var acts = new HFlowContainer(); foreach (var b in new[] { yes, other, no }) acts.AddChild(b); v.AddChild(acts);
         void Update()
         {
             if (t.State != TripState.Asking) return;
-            var c = A.Clashes(t); clash.Text = c.Count > 0 ? c[0] : ""; clash.Visible = c.Count > 0; var cant = A.CantApprove(t); yes.Disabled = cant is not null; yes.Text = c.Count > 0 && cant is null ? "Approve anyway" : "Approve"; yes.TooltipText = c.Count > 0 && cant is null ? "Somebody will have to wait, and waits over 15 minutes cost goodwill" : "";
+            var c = A.Clashes(t); var cant = A.CantApprove(t); clash.Text = cant ?? c.FirstOrDefault() ?? ""; clash.Visible = clash.Text.Length > 0; yes.Disabled = cant is not null; yes.Text = c.Count > 0 && cant is null ? "Approve anyway" : "Approve"; yes.TooltipText = c.Count == 0 || cant is not null ? "" : t.Moves.Exists(m => A.InTheSky(t, m, m.At) is not null) ? "They will wait for the weather to pass and get a new time by themselves. That costs a little goodwill, and moving them now doesn't" : "Somebody will have to wait, and waits over 15 minutes cost goodwill";
             if (t.Noes > 0) { clash.Visible = true; clash.Text = $"{clash.Text} Said no once. One more no and they go elsewhere.".Trim(); }
         }
         Update(); rightLive.Add(Update);
         var card = Card(v); cards.Add((card, t)); return card;
     }
 
-    string ChosenKey() => A.Crafts.Find(c => c.Id == g.Chosen) is { } c ? "" : A.Ground.Find(g.Chosen) is { } t ? $"{t.Pilot} {A.Jobs.Exists(j => j.Thing?.Id == t.Id)}" : A.Jobs.FindIndex(j => j.Id == g.Chosen) is >= 0 and var at ? $"job {at} of {A.Jobs.Count}" : "";
+    string ChosenKey() => A.Crafts.Find(c => c.Id == g.Chosen) is { } c ? "" : A.Ground.Find(g.Chosen) is { } t ? $"{t.Pilot} {A.FuelTrucks.Count} {A.Locals.Count()} {A.Jobs.Exists(j => j.Thing?.Id == t.Id)}" : A.Jobs.FindIndex(j => j.Id == g.Chosen) is >= 0 and var at ? $"job {at} of {A.Jobs.Count}" : "";
     void FillChosen()
     {
         if (g.Chosen == 0) return;
@@ -226,14 +228,16 @@ public partial class FieldHud : CanvasLayer
             if (p is not null) v.AddChild(Wide(p.Habits, 14, Ui.Soft, 326));
         }
         else if (A.Trucks.Find(t => t.Id == g.Chosen) is { } truck) { v.AddChild(Ui.Text("Builder truck", 18, Ui.Head)); v.AddChild(Live(rightLive, () => A.Describe(truck), 15, Ui.White, true, 326)); v.AddChild(Wide($"{FieldTuning.BuildersPerTruck} builders. ${FieldTuning.BuildersPerTruck * FieldTuning.BuilderWage:N0} a day.", 14, Ui.Soft, 326)); }
+        else if (A.FuelTrucks.Find(t => t.Id == g.Chosen) is { } fuel) { v.AddChild(Ui.Text("Fuel truck", 18, Ui.Head)); v.AddChild(Live(rightLive, () => A.Describe(fuel), 15, Ui.White, true, 326)); }
         else if (A.Ground.Find(g.Chosen) is { } t)
         {
             v.AddChild(Ui.Text(t.Parks ? A.PlaceName(t) : t.Def.Name, 18, Ui.Head)); if (A.Ground.Lacks(t) is { } lacks) v.AddChild(Wide(lacks, 15, Ui.Bad, 326));
-            if (A.Pilots.Find(p => p.Id == t.Pilot) is { } p) { v.AddChild(Wide($"Leased to {p.Name} for {Ui.Money(p.Rent)} a day, until the end of day {p.Until}.", 15, Ui.White, 326)); v.AddChild(Live(rightLive, () => Mood(p), 14, Ui.Soft, true, 326)); }
+            if (FillJetThing(v, t)) { }
+            else if (A.Pilots.Find(p => p.Id == t.Pilot) is { } p) { v.AddChild(Wide($"Leased to {p.Name} for {Ui.Money(p.Rent)} a day, until the end of day {p.Until}.", 15, Ui.White, 326)); v.AddChild(Live(rightLive, () => Mood(p), 14, Ui.Soft, true, 326)); }
             else if (t.Parks) { v.AddChild(Wide(t.Kind == ThingKind.TieDown ? "Free. Visitors can use it, or lease it to a local." : "Empty. Lease it to someone on the waiting list.", 15, Ui.White, 326)); v.AddChild(Ui.Button("See who is waiting", () => Open(FieldWindow.Pilots))); }
             else v.AddChild(Wide(t.Def.Help, 14, Ui.Soft, 326));
             if (t.Kind == ThingKind.Shed) v.AddChild(Ui.Button("Office", () => Open(FieldWindow.Office)));
-            else if (A.CantRemove(t) is null) v.AddChild(Ui.Button($"Take it away, for {Ui.Money(t.Def.Cost * FieldTuning.SellShare)} back", () => g.Did(A.OrderRemove(t))));
+            else if (t.Def.Stage == 1 && A.CantRemove(t) is null) v.AddChild(Ui.Button($"Take it away, for {Ui.Money(t.Def.Cost * FieldTuning.SellShare)} back", () => g.Did(A.OrderRemove(t))));
         }
         else if (A.Jobs.Find(j => j.Id == g.Chosen) is { } j) JobPanel(v, j);
         else return;
@@ -255,15 +259,15 @@ public partial class FieldHud : CanvasLayer
         {
             FieldWindow.Pilots => string.Join(',', A.Pilots.Select(p => $"{p.Id}:{p.Home}:{p.Until}")) + string.Join(',', A.FreeHomes.Select(h => h.Id)) + A.Trips.Count(t => t.State == TripState.Booked) + confirm,
             FieldWindow.Builders => string.Join(',', A.Jobs.Select(j => j.Id)) + "/" + A.Trucks.Count, FieldWindow.Office => $"{A.Shed.Desk}{A.Clerk}{A.Jobs.Exists(j => j.Kind == JobKind.Desk)}",
-            FieldWindow.Money => $"{A.Day}", FieldWindow.Schedule => $"{tomorrow}{fullDay}",
-            FieldWindow.Runway => A.Ground.Strips.Find(s => s.Id == runway) is { } s ? $"{s.Closed}{s.ClosedAt(A.Now)}{s.Length}{s.Paved.Sum(p => p)}{A.Jobs.Exists(j => j.Strip == s.Id)}{confirm}{A.Money > A.PavePrice(s).cost}" + string.Join(',', Hit(s).Select(t => $"{t.Id}{t.Next?.At}")) : "", _ => "",
+            FieldWindow.Money => $"{A.Day}", FieldWindow.Guests => GuestsKey(), FieldWindow.Schedule => $"{tomorrow}{fullDay}",
+            FieldWindow.Runway => A.Ground.Strips.Find(s => s.Id == runway) is { } s ? $"{s.Beam}{A.Money > FieldTuning.BeamCost}{s.Closed}{s.Lit}{A.Money > Aerodrome.LightsPrice(s)}{s.ClosedAt(A.Now)}{s.Length}{s.Paved.Sum(p => p)}{A.Jobs.Exists(j => j.Strip == s.Id)}{confirm}{A.Money > A.PavePrice(s).cost}" + string.Join(',', Hit(s).Select(t => $"{t.Id}{t.Next?.At}")) : "", _ => "",
         };
         if (key == windowKey) return;
         windowKey = key; Ui.Clear(window); windowLive.Clear(); chart = null; detail = flights = null; window.CustomMinimumSize = new(open == FieldWindow.Schedule ? Wide2 : Wd, 0);
         switch (open)
         {
-            case FieldWindow.Welcome: Welcome(); break; case FieldWindow.Help: Help(); break; case FieldWindow.Menu: Menu(); break; case FieldWindow.Schedule: Schedule(); break; case FieldWindow.Pilots: Pilots(); break;
-            case FieldWindow.Builders: Builders(); break; case FieldWindow.Office: Office(); break; case FieldWindow.Money: Money(); break; case FieldWindow.Runway: Runway(); break; case FieldWindow.Next: Next(); break;
+            case FieldWindow.Welcome: if (A.Stage >= 2) JetWelcome(); else Welcome(); break; case FieldWindow.Help: Help(); break; case FieldWindow.Menu: Menu(); break; case FieldWindow.Schedule: Schedule(); break; case FieldWindow.Pilots: Pilots(); break;
+            case FieldWindow.Builders: Builders(); break; case FieldWindow.Office: Office(); break; case FieldWindow.Money: Money(); break; case FieldWindow.Runway: Runway(); break; case FieldWindow.Next: Next(); break; case FieldWindow.Guests: Guests(); break;
         }
         windowBox.ResetSize(); Callable.From(() =>
         {   // the runway window keeps to the bottom, so the runway stays in view
@@ -295,14 +299,14 @@ public partial class FieldHud : CanvasLayer
     void Help()
     {
         Head("Help");
-        foreach (var (a, b) in new[] { ("Camera", "WASD or right drag to move, wheel to zoom, middle drag or Q and E to turn"), ("Clock", "Space pauses. 1 to 4 set the speed. 5 and 6 are for quiet hours, and slow down by themselves"), ("Building", "B opens the build menu. Drag taxiways, roads and runways, or drag a building for a whole row. Buildings snap to taxiways by themselves, and R turns them. M moves, X removes, and a right click puts the tool away"), ("Colors", "Green fits. Yellow fits, but nobody could use it yet. Red doesn't fit. Blue is ordered and waiting for builders"), ("The runway", "Click it to pave or close it. Its color bars are in Schedule"), ("Landing direction", "Planes land and take off from left to right, so the left end is where takeoffs begin"), ("Schedule", "Drag a bar to try another time, with Shift for both halves of a trip. Then ask the pilot. The further you move someone, the likelier a no, and a no changes nothing"), ("Goodwill", "Flights without long waits raise it. Unanswered requests, waits over 15 minutes, broken promises and turning landings away lower it"), ("Dark", "There are no runway lights, so everyone must be down by dusk") }) window.AddChild(Row(Wide(a, 15, Ui.Gold, 130), Wide(b, 15, Ui.White, Wd - 140)));
+        foreach (var (a, b) in new[] { ("Camera", "WASD or right drag to move, wheel to zoom, middle drag or Q and E to turn"), ("Clock", "Space pauses. 1 to 4 set the speed. 5 and 6 are for quiet hours, and slow down by themselves"), ("Building", "B opens the build menu. Drag taxiways, roads and runways, or drag a building for a whole row. Buildings snap to taxiways by themselves, and R turns them. M moves, X removes, and a right click puts the tool away"), ("Colors", "Green fits. Yellow fits, but nobody could use it yet. Red doesn't fit. Blue is ordered and waiting for builders"), ("The runway", "Click it to pave or close it. Its color bars are in Schedule"), ("Landing direction", "Planes land and take off from left to right, so the left end is where takeoffs begin"), ("Schedule", "Drag a bar to try another time, with Shift for both halves of a trip. Then ask the pilot. The further you move someone, the likelier a no, and a no changes nothing"), ("Weather", "The schedule shows today's and tomorrow's. Strong wind keeps small planes on the ground, fog stops landings until the runway has a landing beam, and in rain landings need more time between them. Nobody minds being moved out of it. If you don't, they wait and pick a new time"), ("Goodwill", "Flights without long waits raise it. Unanswered requests, waits over 15 minutes, broken promises and turning landings away lower it"), ("Dark", "Without runway lights everyone must be down by dusk. With them, planes fly from half past five in the morning until ten in the evening") }) window.AddChild(Row(Wide(a, 15, Ui.Gold, 130), Wide(b, 15, Ui.White, Wd - 140)));
         Line("This game was created by AI.", Ui.Soft, 13);
     }
 
     void Menu()
     {
         Head(A.FullName); var slow = new CheckBox { Text = "Slow down to 1× whenever someone asks for something", ButtonPressed = g.SlowForRequests, FocusMode = Control.FocusModeEnum.None }; slow.Toggled += on => g.SlowForRequests = on; window.AddChild(slow); window.AddChild(Volumes.Sliders());
-        window.AddChild(Row(Ui.Text("Title after the name", 15, Ui.Soft), TitlePicker.Make(A.Title, t => Career.Unlocked(t, 1), id => { A.Title = id; A.GroundVersion++; windowKey = ""; Refresh(); })));
+        window.AddChild(Row(Ui.Text("Title after the name", 15, Ui.Soft), TitlePicker.Make(A.Title, t => Career.Unlocked(t, 1, A.JetLanded), id => { A.Title = id; A.GroundVersion++; windowKey = ""; Refresh(); })));
         window.AddChild(Ui.Button("Save", () => { g.Save(); Close(); g.Say("Saved."); })); window.AddChild(Ui.Button("Save and go to the title screen", () => { g.Save(); g.Main.ShowMenu(); }));
     }
 
@@ -316,9 +320,9 @@ public partial class FieldHud : CanvasLayer
         foreach (var p in waiting)
         {
             var v = Column(660); v.AddThemeConstantOverride("separation", 3); var home = A.FreeHomes.Where(h => A.CantLease(p, h) is null).OrderBy(h => p.WantsHangar == (h.Kind == ThingKind.Hangar) ? 0 : 1).FirstOrDefault();
-            v.AddChild(Row(Wide(p.Name, 16, Ui.White, 180), Wide($"{PlaneName(p.Plane)}. Wants a {(p.WantsHangar ? "hangar" : "tie-down")}, pays {Ui.Money(p.Rent)} a day", 15, Ui.Good, 460)));
+            v.AddChild(Row(Wide(p.Name, 16, Ui.White, 180), Wide($"{PlaneName(p.Plane)}. Wants {(p.Jet ? p.Type.Size == 2 ? "two spaces in a jet hangar" : "space in a jet hangar" : p.WantsHangar ? "a hangar" : "a tie-down")}, pays {Ui.Money(p.Rent)} a day", 15, Ui.Good, 460)));
             var habits = Wide($"{p.Habits} Will wait until the end of day {p.Until}.", 14, Ui.Soft, 470);
-            var give = Ui.Button(home is null ? p.WantsHangar ? "No free hangar" : "Nothing free" : $"Lease {(home.Kind == ThingKind.Hangar ? "the hangar" : "a tie-down")}", () => { g.Did(A.Lease(p, home!)); }); give.Disabled = home is null; v.AddChild(Row(habits, give)); list.AddChild(Card(v));
+            var give = Ui.Button(home is null ? p.Jet ? "No free space" : p.WantsHangar ? "No free hangar" : "Nothing free" : $"Lease {(home.Kind == ThingKind.JetHangar ? "hangar space" : home.Kind == ThingKind.Hangar ? "the hangar" : "a tie-down")}", () => { g.Did(A.Lease(p, home!)); }); give.Disabled = home is null; v.AddChild(Row(habits, give)); list.AddChild(Card(v));
         }
         list.AddChild(Ui.Text($"Based here ({A.Locals.Count()})", 18, Ui.Head));
         foreach (var p in A.Locals)
@@ -370,7 +374,7 @@ public partial class FieldHud : CanvasLayer
         if (!A.Clerk) { Line($"The desk is ready. Someone to sit at it costs {Ui.Money(FieldTuning.ClerkWage)} a day."); window.AddChild(Ui.Button("Hire someone", () => g.Did(A.Hire(true)))); return; }
         Line("Someone is at the desk, and answers what you allow. Anything that clashes still comes to you.");
         void Tick(string text, bool on, Action<bool> set) { var c = new CheckBox { Text = text, ButtonPressed = on, FocusMode = Control.FocusModeEnum.None }; c.Toggled += v => set(v); window.AddChild(c); }
-        Tick("Approve locals whenever the runway is free", A.AutoLocals, v => A.AutoLocals = v); Tick("Approve visitors whenever the runway and a tie-down are free", A.AutoVisitors, v => A.AutoVisitors = v); window.AddChild(Ui.Button("Let them go", () => g.Did(A.Hire(false))));
+        Tick("Approve locals whenever the runway is free", A.AutoLocals, v => A.AutoLocals = v); Tick("Approve visitors whenever the runway and a tie-down are free", A.AutoVisitors, v => A.AutoVisitors = v); if (A.Stage >= 2) Tick("Approve jets whenever the runway and a jet stand are free", A.AutoJets, v => A.AutoJets = v); window.AddChild(Ui.Button("Let them go", () => g.Did(A.Hire(false))));
     }
 
     // Money
@@ -382,7 +386,7 @@ public partial class FieldHud : CanvasLayer
         var books = A.Books.TakeLast(5).ToList(); void Cell(string s, Color c, bool right = true) { var l = Ui.Text(s, 15, c); l.CustomMinimumSize = new(right ? 84 : 150, 0); if (right) l.HorizontalAlignment = HorizontalAlignment.Right; grid.AddChild(l); }
         void Line2(string name, Func<DayBook, string> text, Func<DayBook, Color> c, bool live = true) { Cell(name, Ui.Soft, false); for (int i = 0; i < 5; i++) { var b = i < books.Count ? books[i] : null; var l = Ui.Text(b is null ? "" : text(b), 15, b is null ? Ui.Soft : c(b)); l.CustomMinimumSize = new(84, 0); l.HorizontalAlignment = HorizontalAlignment.Right; grid.AddChild(l); if (b is not null && live) windowLive.Add(() => l.Text = text(b)); } }
         Line2("", b => b.Day == A.Day ? "Today" : $"Day {b.Day}", _ => Ui.Gold);
-        foreach (var (k, name) in new[] { (MoneyKind.Landing, "Landing fees"), (MoneyKind.Fuel, "Fuel"), (MoneyKind.VisitorParking, "Visitor parking"), (MoneyKind.Rent, "Rent"), (MoneyKind.Wages, "Wages"), (MoneyKind.Upkeep, "Upkeep") }) Line2(name, b => b.Sums[(int)k] == 0 ? "-" : Ui.Money(b.Sums[(int)k]), b => b.Sums[(int)k] < 0 ? Ui.Bad : Ui.White);
+        foreach (var (k, name) in new[] { (MoneyKind.Landing, "Landing fees"), (MoneyKind.Fuel, "Fuel"), (MoneyKind.VisitorParking, A.Stage >= 2 ? "Nights and lounge" : "Visitor parking"), (MoneyKind.Rent, "Rent"), (MoneyKind.Wages, "Wages"), (MoneyKind.Upkeep, "Upkeep") }) Line2(name, b => b.Sums[(int)k] == 0 ? "-" : Ui.Money(b.Sums[(int)k]), b => b.Sums[(int)k] < 0 ? Ui.Bad : Ui.White);
         Line2("From running it", b => Ui.Money(b.Running), b => b.Running < 0 ? Ui.Bad : Ui.Good); Line2("Building", b => Ui.Money(b.Sums[(int)MoneyKind.Building] + b.Sums[(int)MoneyKind.Returned]), _ => Ui.Soft);
         Line2("Landings, takeoffs", b => $"{b.Landings}, {b.Takeoffs}", _ => Ui.White); Line2("Requests", b => $"{b.Requests}", _ => Ui.White); Line2("Turned down, ignored", b => $"{b.Declined}, {b.Ignored}", _ => Ui.White); Line2("Goodwill", b => $"{(b.Day == A.Day ? A.Goodwill : b.Goodwill):F0}", _ => Ui.White);
         window.AddChild(new HSeparator()); window.AddChild(Live(windowLive, () => $"Tonight: {Ui.Money(A.RentPerDay)} rent, less {Ui.Money(A.WagesPerDay)} wages and {Ui.Money(A.UpkeepPerDay)} upkeep, makes {Ui.Money(A.RentPerDay - A.WagesPerDay - A.UpkeepPerDay)}.", 16, Ui.White, true, Wd));
@@ -401,7 +405,7 @@ public partial class FieldHud : CanvasLayer
         if (confirm is not null)
         {   // first show who it hits
             var hit = Hit(s); double from = confirm == "at" ? closeAt : A.Now, done = confirm == "pave" ? A.DoneAt(A.PavePrice(s).hours, 8, Closure.From, A.Now) : from + 1440; var (cost, _) = A.PavePrice(s);
-            if (confirm == "night") Line($"Builders work from {Planner.Clock(FieldTuning.NightWorkFrom)} to {Planner.Clock(FieldTuning.NightWorkTo)}, when nobody flies. It costs {Ui.Money(cost)} and should be done {A.When(A.DoneAt(A.PavePrice(s).hours, 8, Closure.Nights, 0))}.");
+            if (confirm == "night") Line($"Builders work from {Planner.Clock(s.WorkFrom)} to {Planner.Clock(s.WorkTo)}, when nobody flies. It costs {Ui.Money(cost)} and should be done {A.When(A.DoneAt(A.PavePrice(s).hours, 8, Closure.Nights, 0))}.");
             else if (confirm == "pave") Line($"The runway stays closed until it is paved, about {A.When(done)}. It costs {Ui.Money(cost)}.");
             else Line($"The runway closes {(confirm == "now" ? "as soon as the last plane is off it" : A.When(closeAt))}, and stays closed until you open it.");
             if (confirm != "night") Line(hit.Count == 0 ? "No booked flight is affected." : $"{hit.Count} booked {(hit.Count == 1 ? "flight is" : "flights are")} affected{(confirm == "pave" ? "" : " in the first day")}:", hit.Count == 0 ? Ui.Good : Ui.Bad);
@@ -421,6 +425,17 @@ public partial class FieldHud : CanvasLayer
             var (cost, hours) = A.PavePrice(s); Line($"Paving {(paved > 0 ? "the rest" : "it")} costs {Ui.Money(cost)} and takes {hours:F0} builder hours. A paved runway is faster to leave, and private jets will need one.");
             var night = Ui.Button("Pave it at night", () => Sure("night")); night.TooltipText = "Slower, but the runway stays open all day"; var now = Ui.Button("Close it and pave now", () => Sure("pave")); night.Disabled = now.Disabled = cost > A.Money; window.AddChild(Row(night, now));
         }
+        if (s.Beam) Line("It has a landing beam, so planes can land in fog.", Ui.Good);
+        else if (job is null)
+        {
+            var beam = Ui.Button($"Build a landing beam, {Ui.Money(FieldTuning.BeamCost)}", () => { if (g.Did(A.OrderBeam(s))) g.Say("The builders have it on their list."); }); beam.TooltipText = "A mast beside the runway that guides planes down by radio. The runway stays open while it's built"; beam.Disabled = FieldTuning.BeamCost > A.Money;
+            window.AddChild(Row(Wide("Nobody can land in fog here without a landing beam.", 15, Ui.White, Wd - 260), beam));
+        }
+        if (A.Stage >= 2 && job is null && s.AllPaved)
+        {
+            if (s.Lit) Line($"It has lights, so planes fly from {Planner.Clock(ExecutiveTuning.LitDawn)} to {Planner.Clock(ExecutiveTuning.LitDusk)}.", Ui.Good);
+            else { Line($"Without lights nobody can land after {Planner.Clock(FieldTuning.Dusk)}. Lights let planes fly from {Planner.Clock(ExecutiveTuning.LitDawn)} to {Planner.Clock(ExecutiveTuning.LitDusk)}, and the runway stays open while builders put them in."); var lights = Ui.Button($"Put in lights, {Ui.Money(Aerodrome.LightsPrice(s))}", () => { if (g.Did(A.OrderLights(s))) g.Say("The builders have it on their list."); }); lights.Name = "Lights"; lights.Disabled = Aerodrome.LightsPrice(s) > A.Money; window.AddChild(lights); }
+        }
         window.AddChild(new HSeparator());
         if (s.Closed == Closure.Open)
         {
@@ -432,9 +447,14 @@ public partial class FieldHud : CanvasLayer
 
     void Next()
     {
+        if (A.Stage >= 2)
+        {
+            Head("Ready for airlines"); Line($"{A.FullName} is everything a private airport can be: jets of every size, happy guests, and lights on the runway."); Line("The next stage, with the first small airlines, isn't connected to this one yet. You can keep playing here for as long as you like.");
+            window.AddChild(Ui.Button("Keep playing", () => { Close(); g.Paused = false; })); return;
+        }
         Head("Your airfield has grown up"); Line($"{A.FullName} has done everything a small airfield can: happy pilots, full hangars, and a paved runway long enough for the Bybelcraft Jack Air.");
-        Line("The next stage, with private planes, runway lights and a lounge, isn't in this version yet. You can keep playing here for as long as you like, and this airport is meant to carry on into it.");
-        window.AddChild(Ui.Button("Keep playing", () => { Close(); g.Paused = false; }));
+        Line("Private jets would like to come next. They pay far more and expect far more: a terminal with some comfort, larger stands, fuel brought to them, and lights in the evening. Everything you have built stays, and so do your pilots.");
+        window.AddChild(Row(Ui.Main(Ui.Button("Welcome the first jets", () => { A.BeginExecutive(); Open(FieldWindow.Welcome); })), Ui.Button("Not yet", () => { Close(); g.Paused = false; })));
     }
 }
 

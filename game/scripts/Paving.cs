@@ -20,7 +20,8 @@ public partial class Paving : Node3D
     public float Inner = 15, Outer = 10;
     Task<(byte[] edges, byte[]? soil)>? working; bool again;
     readonly ShaderMaterial ground = new() { Shader = GD.Load<Shader>("res://shaders/ground.gdshader") };
-    readonly MeshInstance3D paint = new() { CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+    public ShaderMaterial Ground => ground;
+    readonly MeshInstance3D paint = new() { Layers = Graphics.Unmirrored, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
     readonly List<Vector3> at = []; readonly List<Color> colors = []; readonly List<int> order = [];
     readonly float[][] depth = [[], [], [], [], [], []];
 

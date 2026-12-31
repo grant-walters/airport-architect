@@ -90,14 +90,14 @@ public partial class WorldView
         if (l.FireStation is { } pad) { paving.Fill(Surface.Apron, pad.X - 11, pad.Y - 12, pad.X + 11, pad.Y + 8); paving.Fill(Surface.Road, pad.X - 7.5f, -80, pad.X + 7.5f, pad.Y - 12); }
         paving.End();
         // Trees
+        grove.Begin();
         for (int i = 0; i < 260; i++)
         {
             float x = -330 + (float)rng.NextDouble() * 860, z = 79 + (float)rng.NextDouble() * 190;
             if (x > -8 && x < W + 8 && z < 130) continue;
-            float h = 4 + (float)rng.NextDouble() * 5; var leaf = new Color("2f4a26").Lerp(new Color("5a6b2f"), (float)rng.NextDouble());
-            field.Add(new(x, h * 0.2f, z), new(0.5f, h * 0.4f, 0.5f), new("4a3a2a"));
-            field.Add(new(x, h * 0.55f, z), new(h * 0.55f, h * 0.45f, h * 0.55f), leaf); field.Add(new(x, h * 0.8f, z), new(h * 0.36f, h * 0.4f, h * 0.36f), leaf.Lightened(0.06f));
+            float r = (float)rng.NextDouble(); grove.Add(r < 0.5f ? "tree1" : r < 0.75f ? "tree2" : "tree3", x, z, r * 60, 0.8f + (float)rng.NextDouble() * 0.6f, Colors.White.Darkened(r * 0.2f), 0.9f + (float)rng.NextDouble() * 0.3f);
         }
+        grove.End();
         // Airfield lights. A taxiway joins the runway on its south side, so no lamp stands there.
         lights.Begin();
         lights.Runway(new(rw, ry), new(1, 0), re - rw, 23.5f, 30, true, 8, (a, side) => side > 0 && (MathF.Abs(rw + a - Airfield.WestLink) < 26 || MathF.Abs(rw + a - link) < 26));
@@ -109,6 +109,8 @@ public partial class WorldView
         for (float x = -126; x < 250; x += 28) lights.Street(new(x, 72.4f), new(0, -1));      // over the curb road
         for (int row = 1; row <= l.CarParks; row += 2) for (float x = 20; x < W; x += 40) lights.Street(new(x, 73 + row * 11.5f), new(0, 1));
         lights.Beacon(new(-84, 6)); outside.Begin(); outside.Add("sock", new(rw + 95, 0, ry + 42), new(0, -1)); outside.End();
+        foreach (var m in Driving.Masts(l.Stands)) lights.Hang(new(m.X, 16.6f, m.Y - 0.4f), 16.6f, 15, new("ffe6bd"), new(0, -13));
+        for (float x = 6; x < W; x += 12) { lights.Spill(new(x, -3.2f), 9, new("ffc27a"), 2.6f); lights.Spill(new(x, 59.5f), 8, new("ffc27a"), 2.2f); }      // rooms behind the glass
         lights.End();
         this.apron.Place(Driving.Masts(l.Stands).Select(m => new Vector2(m.X, m.Y)));
         // Tower

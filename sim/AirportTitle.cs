@@ -26,6 +26,16 @@ public sealed record AirportTitle(string Id, string Text, TitleUnlock Unlock, st
 
     public static bool IsTyped(string name) => Bare(name) != string.Join(' ', name.Split(' ', StringSplitOptions.RemoveEmptyEntries));
 
+    /// <summary>Which title's music to play: the chosen one, or the one typed as part of the name, or the usual one for this stage.</summary>
+    public static string Tune(string name, string id, int stage)
+    {
+        if (all.Exists(t => t.Id == id)) return id;
+        var words = name.ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        foreach (string word in words.Reverse().TakeWhile(w => Endings.Contains(w.TrimEnd('.'))))
+            if (word.TrimEnd('.') is var w) { if (w == "intl") return "international"; if (w is "airfield" or "airstrip") return "field"; if (all.Exists(t => t.Id == w)) return w; }
+        return Starting(stage);
+    }
+
     /// <summary>The name as shown. With no title chosen, or one this version doesn't know, it stays as typed.</summary>
     public static string Full(string name, string id) =>
         name.Trim().Length > 0 && all.Find(t => t.Id == id) is { } title ? $"{Bare(name)} {title.Text}" : name.Trim();

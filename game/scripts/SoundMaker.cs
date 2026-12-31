@@ -4,7 +4,7 @@ using System.Threading.Tasks;
 
 namespace AirportGame;
 
-public enum Noise { PropIdle, PropRun, Turbine, Pickup, Car, Pump, Grass, Leaves, Cricket, Rain, Drops, Roof, Gale, Starter, Stop, Squeak, Thump, Door, Hammer1, Hammer2, Hammer3, Metal, Saw, Shovel1, Shovel2, Tamp, Robin, Whistle, Trill, Lark, Dove, Chirp, Owl, Crack, Roll1, Roll2, Roll3 }
+public enum Noise { PropIdle, PropRun, Turbine, JetIdle, JetRun, Pickup, Car, Pump, Grass, Leaves, Cricket, Rain, Drops, Roof, Gale, Starter, Stop, Squeak, Thump, Door, Hammer1, Hammer2, Hammer3, Metal, Saw, Shovel1, Shovel2, Tamp, Robin, Whistle, Trill, Lark, Dove, Chirp, Owl, Crack, Roll1, Roll2, Roll3 }
 
 /// <summary>
 /// Works out every airfield sound from sine waves and random noise, so the game holds no recordings and no sound files.
@@ -37,7 +37,7 @@ public static class SoundMaker
         {
             Noise.PropIdle => Loop(Engine(r, 900, 4, 2, rough: 0.3f, thump: 95, air: 0.9f, buzz: 0.25f), 2600),
             Noise.PropRun => Loop(Engine(r, 2400, 4, 2, rough: 0.12f, thump: 150, air: 0.55f, buzz: 0.8f), 3600),
-            Noise.Turbine => Loop(Turbine(r), 7000),
+            Noise.Turbine => Loop(Turbine(r), 7000), Noise.JetIdle => Loop(Jet(r, 0.16f, 0.35f), 8000), Noise.JetRun => Loop(Jet(r, 0.05f, 1.6f), 5500),
             Noise.Pickup => Loop(Wheels(r, 1350, 6, 0.8f), 3200), Noise.Car => Loop(Wheels(r, 1650, 4, 1.3f), 3000),
             Noise.Pump => Loop(PumpHum(r), 1800),
             Noise.Grass => Air(r, 420, 90, 0.10f), Noise.Leaves => Air(r, 2100, 700, 0.16f), Noise.Cricket => Cricket(r),
@@ -123,6 +123,18 @@ public static class SoundMaker
         {
             double t = i / (double)Rate, p = t * 90; float v = 0, slow = 1 + 0.07f * Sin(t / seconds * 5); for (int h = 1; h <= 9; h++) v += Sin(p * h + h * h * 0.21) * MathF.Pow(h, -1.15f);
             float sway = 0.35f * Sin(t / seconds * 2); b[i] = v * 0.7f * slow + rush[i] * 1.5f * (0.8f + 0.2f * Sin(p)) + 0.045f * Sin(2750 * t + sway) + 0.022f * Sin(4125 * t + sway * 1.5);
+        }
+        return b;
+    }
+
+    /// <summary>A jet: a fan's whine over rushing air, and a deep roar at full power.</summary>
+    static float[] Jet(Random r, float whine, float roar)
+    {
+        const int seconds = 6; var b = Room(seconds); var rush = Filter(Filter(Hiss(r, b.Length), Pass.Band, 1100, 0.4f, true), Pass.Low, 4500, 0.7f, true); var deep = Filter(Filter(Hiss(r, b.Length), Pass.Low, 260, 0.6f, true), Pass.High, 60, 0.7f, true);
+        for (int i = 0; i < b.Length; i++)
+        {   // the roar is uneven, which is what makes it sound powerful
+            double t = i / (double)Rate, k = t / seconds; float rough = 1 + 0.12f * Sin(k * 31) + 0.1f * Sin(k * 47 + 0.2) + 0.08f * Sin(k * 73 + 0.6), sway = 0.6f * Sin(k * 2);
+            b[i] = rush[i] * rough + deep[i] * roar * 2.2f * rough + whine * (0.5f * Sin(1850 * t + sway) + 0.3f * Sin(2775 * t + sway * 1.5) + 0.12f * Sin(925 * t + sway * 0.5));
         }
         return b;
     }
