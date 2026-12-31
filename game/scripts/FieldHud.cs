@@ -209,7 +209,7 @@ public partial class FieldHud : CanvasLayer
         void Update()
         {
             if (t.State != TripState.Asking) return;
-            var c = A.Clashes(t); var cant = A.CantApprove(t); clash.Text = cant ?? c.FirstOrDefault() ?? ""; clash.Visible = clash.Text.Length > 0; yes.Disabled = cant is not null; yes.Text = c.Count > 0 && cant is null ? "Approve anyway" : "Approve"; yes.TooltipText = c.Count > 0 && cant is null ? "Somebody will have to wait, and waits over 15 minutes cost goodwill" : "";
+            var c = A.Clashes(t); var cant = A.CantApprove(t); clash.Text = cant ?? c.FirstOrDefault() ?? ""; clash.Visible = clash.Text.Length > 0; yes.Disabled = cant is not null; yes.Text = c.Count > 0 && cant is null ? "Approve anyway" : "Approve"; yes.TooltipText = c.Count == 0 || cant is not null ? "" : t.Moves.Exists(m => A.InTheSky(t, m, m.At) is not null) ? "They will wait for the weather to pass and get a new time by themselves. That costs a little goodwill, and moving them now doesn't" : "Somebody will have to wait, and waits over 15 minutes cost goodwill";
             if (t.Noes > 0) { clash.Visible = true; clash.Text = $"{clash.Text} Said no once. One more no and they go elsewhere.".Trim(); }
         }
         Update(); rightLive.Add(Update);
@@ -260,7 +260,7 @@ public partial class FieldHud : CanvasLayer
             FieldWindow.Pilots => string.Join(',', A.Pilots.Select(p => $"{p.Id}:{p.Home}:{p.Until}")) + string.Join(',', A.FreeHomes.Select(h => h.Id)) + A.Trips.Count(t => t.State == TripState.Booked) + confirm,
             FieldWindow.Builders => string.Join(',', A.Jobs.Select(j => j.Id)) + "/" + A.Trucks.Count, FieldWindow.Office => $"{A.Shed.Desk}{A.Clerk}{A.Jobs.Exists(j => j.Kind == JobKind.Desk)}",
             FieldWindow.Money => $"{A.Day}", FieldWindow.Guests => GuestsKey(), FieldWindow.Schedule => $"{tomorrow}{fullDay}",
-            FieldWindow.Runway => A.Ground.Strips.Find(s => s.Id == runway) is { } s ? $"{s.Closed}{s.Lit}{A.Money > Aerodrome.LightsPrice(s)}{s.ClosedAt(A.Now)}{s.Length}{s.Paved.Sum(p => p)}{A.Jobs.Exists(j => j.Strip == s.Id)}{confirm}{A.Money > A.PavePrice(s).cost}" + string.Join(',', Hit(s).Select(t => $"{t.Id}{t.Next?.At}")) : "", _ => "",
+            FieldWindow.Runway => A.Ground.Strips.Find(s => s.Id == runway) is { } s ? $"{s.Beam}{A.Money > FieldTuning.BeamCost}{s.Closed}{s.Lit}{A.Money > Aerodrome.LightsPrice(s)}{s.ClosedAt(A.Now)}{s.Length}{s.Paved.Sum(p => p)}{A.Jobs.Exists(j => j.Strip == s.Id)}{confirm}{A.Money > A.PavePrice(s).cost}" + string.Join(',', Hit(s).Select(t => $"{t.Id}{t.Next?.At}")) : "", _ => "",
         };
         if (key == windowKey) return;
         windowKey = key; Ui.Clear(window); windowLive.Clear(); chart = null; detail = flights = null; window.CustomMinimumSize = new(open == FieldWindow.Schedule ? Wide2 : Wd, 0);
@@ -299,7 +299,7 @@ public partial class FieldHud : CanvasLayer
     void Help()
     {
         Head("Help");
-        foreach (var (a, b) in new[] { ("Camera", "WASD or right drag to move, wheel to zoom, middle drag or Q and E to turn"), ("Clock", "Space pauses. 1 to 4 set the speed. 5 and 6 are for quiet hours, and slow down by themselves"), ("Building", "B opens the build menu. Drag taxiways, roads and runways, or drag a building for a whole row. Buildings snap to taxiways by themselves, and R turns them. M moves, X removes, and a right click puts the tool away"), ("Colors", "Green fits. Yellow fits, but nobody could use it yet. Red doesn't fit. Blue is ordered and waiting for builders"), ("The runway", "Click it to pave or close it. Its color bars are in Schedule"), ("Landing direction", "Planes land and take off from left to right, so the left end is where takeoffs begin"), ("Schedule", "Drag a bar to try another time, with Shift for both halves of a trip. Then ask the pilot. The further you move someone, the likelier a no, and a no changes nothing"), ("Goodwill", "Flights without long waits raise it. Unanswered requests, waits over 15 minutes, broken promises and turning landings away lower it"), ("Dark", "Without runway lights everyone must be down by dusk. With them, planes fly from half past five in the morning until ten in the evening") }) window.AddChild(Row(Wide(a, 15, Ui.Gold, 130), Wide(b, 15, Ui.White, Wd - 140)));
+        foreach (var (a, b) in new[] { ("Camera", "WASD or right drag to move, wheel to zoom, middle drag or Q and E to turn"), ("Clock", "Space pauses. 1 to 4 set the speed. 5 and 6 are for quiet hours, and slow down by themselves"), ("Building", "B opens the build menu. Drag taxiways, roads and runways, or drag a building for a whole row. Buildings snap to taxiways by themselves, and R turns them. M moves, X removes, and a right click puts the tool away"), ("Colors", "Green fits. Yellow fits, but nobody could use it yet. Red doesn't fit. Blue is ordered and waiting for builders"), ("The runway", "Click it to pave or close it. Its color bars are in Schedule"), ("Landing direction", "Planes land and take off from left to right, so the left end is where takeoffs begin"), ("Schedule", "Drag a bar to try another time, with Shift for both halves of a trip. Then ask the pilot. The further you move someone, the likelier a no, and a no changes nothing"), ("Weather", "The schedule shows today's and tomorrow's. Strong wind keeps small planes on the ground, fog stops landings until the runway has a landing beam, and in rain landings need more time between them. Nobody minds being moved out of it. If you don't, they wait and pick a new time"), ("Goodwill", "Flights without long waits raise it. Unanswered requests, waits over 15 minutes, broken promises and turning landings away lower it"), ("Dark", "Without runway lights everyone must be down by dusk. With them, planes fly from half past five in the morning until ten in the evening") }) window.AddChild(Row(Wide(a, 15, Ui.Gold, 130), Wide(b, 15, Ui.White, Wd - 140)));
         Line("This game was created by AI.", Ui.Soft, 13);
     }
 
@@ -424,6 +424,12 @@ public partial class FieldHud : CanvasLayer
         {
             var (cost, hours) = A.PavePrice(s); Line($"Paving {(paved > 0 ? "the rest" : "it")} costs {Ui.Money(cost)} and takes {hours:F0} builder hours. A paved runway is faster to leave, and private jets will need one.");
             var night = Ui.Button("Pave it at night", () => Sure("night")); night.TooltipText = "Slower, but the runway stays open all day"; var now = Ui.Button("Close it and pave now", () => Sure("pave")); night.Disabled = now.Disabled = cost > A.Money; window.AddChild(Row(night, now));
+        }
+        if (s.Beam) Line("It has a landing beam, so planes can land in fog.", Ui.Good);
+        else if (job is null)
+        {
+            var beam = Ui.Button($"Build a landing beam, {Ui.Money(FieldTuning.BeamCost)}", () => { if (g.Did(A.OrderBeam(s))) g.Say("The builders have it on their list."); }); beam.TooltipText = "A mast beside the runway that guides planes down by radio. The runway stays open while it's built"; beam.Disabled = FieldTuning.BeamCost > A.Money;
+            window.AddChild(Row(Wide("Nobody can land in fog here without a landing beam.", 15, Ui.White, Wd - 260), beam));
         }
         if (A.Stage >= 2 && job is null && s.AllPaved)
         {

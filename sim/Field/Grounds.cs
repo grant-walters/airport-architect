@@ -22,13 +22,14 @@ public sealed record ThingDef(ThingKind Kind, string Name, int W, int H, int Cos
 
 /// <summary>How a plane behaves and pays at a small airfield. The list lives in data/field-planes.json.</summary>
 /// <param name="Speed">Speed at which it lands and lifts off, in metres a second.</param>
+/// <param name="Wind">The strongest wind it lands and takes off in, in knots.</param>
 /// <param name="Local">Share of local pilots who own one.</param>
 /// <param name="Size">0 for small planes, 1 and 2 for private planes that need a jet stand or a large one.</param>
 /// <param name="Expects">The comfort its guests expect, from 0 to 4.</param>
 /// <param name="Calls">Its share of private flights, once it comes.</param>
 /// <param name="Tank">How much of a fuel truck's tank it takes.</param>
 public sealed record FieldPlane(string Id, float Speed, bool Paved, float LandingFee, float FuelProfit, float FuelMinutes, float Local, float Visitor,
-    int Size = 0, int Expects = 0, float Calls = 0, float Night = 0, float Rent = 0, float Tank = 0, bool Jet = false)
+    int Size = 0, int Expects = 0, float Calls = 0, float Night = 0, float Rent = 0, float Tank = 0, bool Jet = false, float Wind = 99)
 {
     static readonly List<FieldPlane> all = DataFile.Read<FieldPlane>("field-planes.json");
     public static IReadOnlyList<FieldPlane> All => all;
@@ -86,6 +87,10 @@ public sealed partial class Strip
     /// <summary>One for each section: 1 when it is paved.</summary>
     public byte[] Paved = [];
     public Closure Closed; public double ClosedFrom;
+    /// <summary>It has a landing beam, so planes can land in fog.</summary>
+    public bool Beam;
+    /// <summary>When the last plane that landed got off it.</summary>
+    public double LandedAt;
 
     [JsonIgnore] public int W => Upright ? Wide : Length;
     [JsonIgnore] public int H => Upright ? Length : Wide;

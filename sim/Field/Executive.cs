@@ -177,6 +177,7 @@ public sealed partial class Aerodrome
             t.Dark = day > Dusk; m.At = Math.Floor(want / 1440 + (day > Dusk ? 1 : 0)) * 1440 + Dawn + 45; while (Clash(t, m, m.At) is not null && m.At % 1440 < Dusk) m.At += FieldTuning.SlotStep;
             t.Wanted = m.At; Earn(MoneyKind.VisitorParking, NightFee(t)); Tell($"{t.Name} wanted to leave at {Planner.Clock(day)}, but it's too dark here. They stay the night{(t.Dark ? " and aren't happy about it" : "")}.", -1, at); StaysOn(t, m.At); return;
         }
+        if (Stops(t.Type, false, want) is { } sky) { m.At = want; WaitOut(t, m, sky); return; }      // nobody's fault, so they don't hold it against you
         m.At = FirstFree(t, m, want, 240) ?? want; StaysOn(t, m.At);
         if (m.At <= want) return;      // nothing to decide, and the schedule shows it
         t.DecideBy = Math.Min(Now + ExecutiveTuning.DecideWithin, want - 15);

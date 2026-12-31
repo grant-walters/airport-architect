@@ -66,6 +66,7 @@ The first campaign stage is its own simulation, in `sim/Field/`. It runs without
 | `Grounds.cs` | The land in 9 metre tiles: surfaces, buildings and runways |
 | `Aerodrome.cs` | The whole state, the clock, midnight, leases, money, saving |
 | `Requests.cs` | Who asks for what, what clashes, and asking a pilot to come at another time |
+| `Sky.cs` | The forecast, what weather stops, and flights that wait it out |
 | `Traffic.cs` | Planes in the air and on the ground. Where two routes meet, the planes agree who goes first before the second one sets off, see below |
 | `People.cs` | Pilots, friends and their cars |
 | `Works.cs` | Orders, builder trucks and runway closures |
@@ -102,6 +103,23 @@ Before setting off, a plane follows who waits for whom: promises, planes queued 
 #### Moving a flight
 
 `Propose` asks a pilot for two exact times. Each pilot has a limit, drawn once when they ask for the flight, so asking the same thing twice gets the same answer. `Chance` gives the odds as far as the player can know them from earlier answers. A few minutes always works, and further gets less likely in a straight line. A no changes nothing. After two noes a booked pilot won't discuss it again, and someone who only asked goes elsewhere.
+
+#### Weather and flights
+
+`Sky.cs` works out each day's weather from the day number and one saved number, `SkyLuck`. It takes nothing from the airfield's other random numbers, so changing the weather doesn't change who asks for what. A day has one spell at most, and the first two days are always clear. The forecast covers today and tomorrow and is always right. All the numbers are together in `FieldTuning.cs`.
+
+| Weather | What it does |
+| --- | --- |
+| Strong wind | A plane can't land or take off in more wind than `wind` in `data/field-planes.json`, in knots. For the two smallest planes the limit is the crosswind that real planes of the same size were shown to handle, plus one. The others are guesses, and wind here never gets strong enough for the largest jet |
+| Fog | Nobody can land unless a runway has a landing beam (`Strip.Beam`). Takeoffs go ahead, which is kinder than life |
+| Rain | Landings need five more minutes between them |
+| Thunderstorm | No landings, takeoffs, fueling or building outside. Work inside the terminal goes on. Off unless `Aerodrome.Thunderstorms` is set, which is meant as a sandbox option. There is no switch in the menus yet |
+
+`Clash` names the weather like any other reason a time doesn't fit. A booked flight still due in it an hour before gets the first time afterwards that fits (`WaitOut`), with a message, a note in the schedule and a small loss of goodwill. It is never cancelled. When the player asks a pilot to move out of bad weather, only the minutes beyond it count against their patience. A plane that would reach the runway too late stays parked. One caught at the runway turns back, or takes off after all if planes behind it leave it no way back for ten minutes. A plane already circling when the weather arrives still lands.
+
+A visitor that has to stay longer keeps its parking place, and whoever is booked on it next gets another one (`MakeRoom`), or comes later if there is none. A visiting jet whose guests call during bad weather gets the first time after it, and they don't blame the airport.
+
+`ClearSkies` switches weather off. `SimRunner -- pace 24` measures how long the stage takes over 24 starts, `-clear` without weather and `-storms` with thunderstorms. In the game, `--storms on` allows them.
 
 ## The game
 
@@ -202,7 +220,7 @@ Parked planes line up by their front door, so stairs and passengers meet the doo
 
 ## Night and weather
 
-Both are pictures only. No flight, price or rule knows about them yet.
+Lights are a picture only. What weather does to flights is under [Weather and flights](#weather-and-flights), and the small airfield's sky follows its forecast. The airline stages are always clear.
 
 - **Lights.** The airline stages always have theirs. The small airfield has none until something sets `FieldView.HasLights`, which is meant for the moment night flying is unlocked. Dirt runways get edge and end lamps. Runways that are paved all the way also get approach lamps and the four slope lights that turn from white to red when seen from too low.
 - **Colors** follow real American airfields: blue along taxiways, white along runways with amber near the end you are heading for, green at the start and red at the end. A lamp can show another color to each side. The distances between lamps and how bright they are were chosen by eye.
