@@ -80,7 +80,7 @@ public partial class FieldHud : CanvasLayer
         if (name.Length == 0) return;
         Ui.Clear(items); tips.Clear(); Callable.From(() => { shelf.ResetSize(); }).CallDeferred();
         about = Ui.Text("", 15, Ui.Soft, true); about.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter; about.CustomMinimumSize = new(290, 0);
-        string first = name switch { "Buildings" or "Private jets" => "Click to place one, drag to place a row.", "Runways" => "Click a runway to pave, light or close it.", _ => "Drag to draw. R flips the bend." }; about.Text = first;
+        string first = name switch { "Buildings" or "Private jets" => "Click to place one, drag to place a row.", "Runways" => "Click a runway to pave, light or close it.", _ => "Drag to draw. Drag back to undo." }; about.Text = first;
         HBoxContainer into = items;
         void Pick(string label, string price, string tip, FieldTool t, ThingKind k = default)
         {
@@ -306,7 +306,7 @@ public partial class FieldHud : CanvasLayer
         foreach (var (a, b) in new[]
         {
             ("Camera", "Move: WASD or right drag. Zoom: wheel. Turn: Q, E or middle drag"), ("Speed", "Pause: Space. Speed: 1 to 6. The fastest two only work while nothing is happening"),
-            ("Building", "Menu: B. Rotate: R. Move: M. Remove: X. Undo: Ctrl+Z. Put a tool away: right click. Drag to build a row"), ("Colors", "Green: fits. Yellow: no taxiway or road access yet. Red: doesn't fit. Blue: waiting for builders"),
+            ("Building", "Menu: B. Rotate: R. Move: M. Remove: X. Undo: Ctrl+Z. Put a tool away: right click. Drag to build a row. Shift + drag draws a straight road or taxiway"), ("Colors", "Green: fits. Yellow: no taxiway or road access yet. Red: doesn't fit. Blue: waiting for builders"),
             ("Runway", "Click it to pave, light or close it. Planes land and take off from left to right"), ("Schedule", "Drag a flight or request to another time, then ask the pilot. Shift + drag moves both times. The further you move it, the lower the chance"),
             ("Requests", "Gold text shows what matters most to the pilot. Change the other times first"), ("Weather", "Wind grounds small planes. Fog stops landings without a landing beam. Rain spaces landings out. Moving flights out of bad weather is free"),
             ("Goodwill", "Rises with flights on time. Drops with ignored requests, waits over 15 minutes and cancelled flights"), ("Night", "No flights after dusk without runway lights"),

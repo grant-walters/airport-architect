@@ -92,6 +92,10 @@ The second stage runs on the same `Aerodrome`, from `BeginExecutive` onward (`St
 
 What each plane expects is `expects` in `data/field-planes.json`. A visiting jet gives only a rough leaving time (`Slot.Guess`). When the guests are done, the pilot calls with the real one. If the runway is taken then, the player decides who waits.
 
+The same stand can be booked again from that rough time on. `Tight` in `Requests.cs` then says how likely it is that the stand is still taken (`StillThere` in `Executive.cs`), and the next jet circles if it is. The front desk never takes that risk by itself.
+
+Without a terminal, guests can only use the shed. Then only the plane that expects least comes, and seldom (`ShedShare`).
+
 #### Who goes first on a taxiway
 
 A plane plans its whole route before it moves (`InTheWay` in `Traffic.cs`). For each plane already on the move it looks up the stretches of taxiway both will use and when each will get there. If the new plane is through before the other arrives, it goes, and the other promises to stop short in case it is early. If not, the new plane promises to stop short, or stays parked when it couldn't stop or would wait long. The promises are kept in `Craft.Lets` and forgotten once the other plane, tail included, is past.

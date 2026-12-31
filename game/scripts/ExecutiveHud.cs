@@ -70,8 +70,8 @@ public partial class FieldHud
         foreach (var plane in Aerodrome.Jets)
         {
             var w = A.Wish(plane); var v = Column(660); v.AddThemeConstantOverride("separation", 2);
-            v.AddChild(Row(Wide(PlaneName(plane.Id), 16, Ui.White, 230), Wide(w.Comes ? w.Curious ? "Few visits" : "Visits" : "Won't visit", 15, w.Comes ? w.Curious ? Ui.Gold : Ui.Good : Ui.Bad, 130), Wide($"Landing {Ui.Money(plane.LandingFee)}, fuel {Ui.Money(plane.FuelProfit)}, night {Ui.Money(plane.Night)}", 14, Ui.Soft, 280)));
-            v.AddChild(Wide(w.Comes ? w.Curious ? $"Wants comfort {plane.Expects}, 1 more than you have" : $"Wants comfort {plane.Expects}" : string.Join(" ", w.Lacks), 14, w.Comes ? Ui.Soft : Ui.White, 650)); list.AddChild(Card(v));
+            v.AddChild(Row(Wide(PlaneName(plane.Id), 16, Ui.White, 230), Wide(w.Comes ? w.Shed ? "Now and then" : w.Curious ? "Few visits" : "Visits" : "Won't visit", 15, w.Comes ? w.Curious || w.Shed ? Ui.Gold : Ui.Good : Ui.Bad, 130), Wide($"Landing {Ui.Money(plane.LandingFee)}, fuel {Ui.Money(plane.FuelProfit)}, night {Ui.Money(plane.Night)}", 14, Ui.Soft, 280)));
+            v.AddChild(Wide(w.Comes ? w.Shed ? "Build a terminal for more visits" : w.Curious ? $"Wants comfort {plane.Expects}, 1 more than you have" : $"Wants comfort {plane.Expects}" : string.Join(" ", w.Lacks), 14, w.Comes ? Ui.Soft : Ui.White, 650)); list.AddChild(Card(v));
         }
 
         list.AddChild(Ui.Text("Rooms", 18, Ui.Head));

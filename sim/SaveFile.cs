@@ -19,13 +19,16 @@ public static class SaveFile
 
     static readonly JsonSerializerOptions Options = new() { IgnoreReadOnlyProperties = true, Converters = { new JsonStringEnumConverter() } };
 
+    /// <summary>Saves from before a plane was renamed keep working.</summary>
+    internal static string Renamed(string json) => json.Replace("\"walterstream-w560\"", "\"waltstream-w560\"").Replace("Walterstream W560", "Waltstream W560");
+
     // ---- Practice mornings: a layout and a plan ----
 
     public static string Write(Layout l, IEnumerable<FlightPlan> plan) => JsonSerializer.Serialize(new Practice(Version, Pack(l), [.. plan]), Options);
 
     public static (Layout, List<FlightPlan>) Load(string json)
     {
-        var d = JsonSerializer.Deserialize<Practice>(json, Options) ?? throw new InvalidDataException("Empty save");
+        var d = JsonSerializer.Deserialize<Practice>(Renamed(json), Options) ?? throw new InvalidDataException("Empty save");
         CheckVersion(d.Version);
         return (Unpack(d.Building), d.Plan);
     }
@@ -47,7 +50,7 @@ public static class SaveFile
     /// </summary>
     public static Loaded LoadCareer(string json)
     {
-        var d = JsonSerializer.Deserialize<Game>(json, Options) ?? throw new InvalidDataException("Empty save");
+        var d = JsonSerializer.Deserialize<Game>(Renamed(json), Options) ?? throw new InvalidDataException("Empty save");
         CheckVersion(d.Version);
         d.Career.Layout = Unpack(d.Building);
         if (d.Today is not { } t) return new(d.Career, null, null, null, false, new());

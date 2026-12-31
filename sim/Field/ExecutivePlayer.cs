@@ -47,7 +47,7 @@ public sealed class ExecutivePlayer(Aerodrome a, bool careful = true)
             case 12: Thing(ThingKind.JetHangar, 85, 16); break;
             case 13: Thing(ThingKind.JetStand, 82, 16); break;
             case 14: Room("quiet"); break;
-            case 15: Longer(FieldPlane.Get("walterstream-w560").NeedsSections(true)); break;
+            case 15: Longer(FieldPlane.Get("waltstream-w560").NeedsSections(true)); break;
             case 16: Thing(ThingKind.LargeStand, 91, 16); break;
             case 17: Try("fuel truck", ExecutiveTuning.TruckCost, () => a.BuyFuelTruck(a.Ground.Things.Find(t => t.Kind == ThingKind.FuelDepot)!)); break;
             case 18: Try("exit taxiway", 1500, () => a.OrderSurface(Col(94, 12, 14), Cover.Taxiway)); break;

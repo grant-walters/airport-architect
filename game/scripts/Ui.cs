@@ -38,6 +38,7 @@ public static class Ui
         {
             foreach (var s in new[] { "normal", "pressed", "disabled", "focus" }) t.SetStylebox(s, kind, Box(new(1, 1, 1, 0), 6, 5)); foreach (var s in new[] { "hover", "hover_pressed" }) t.SetStylebox(s, kind, Box(new(1, 1, 1, 0.07f), 6, 5));
             foreach (var s in new[] { "font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color" }) t.SetColor(s, kind, White);
+            if (kind == "CheckBox") { t.SetIcon("checked", kind, Pictures.Icon("done", 0.9f)); t.SetIcon("unchecked", kind, Pictures.Icon("todo", 0.9f)); }
         }
         t.SetStylebox("hover_pressed", "OptionButton", Box(new(1, 1, 1, 0.18f))); foreach (var s in new[] { "font_pressed_color", "font_hover_pressed_color", "font_focus_color" }) t.SetColor(s, "OptionButton", White); t.SetColor("font_hover_color", "PopupMenu", White);
         t.SetStylebox("normal", "LineEdit", Box(Well, 12, 8)); t.SetStylebox("focus", "LineEdit", Edged(Box(Well, 12, 8), 0.5f, 0)); t.SetFontSize("font_size", "LineEdit", 18);

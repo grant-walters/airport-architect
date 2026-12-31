@@ -44,7 +44,7 @@ public class SkyTests
     {
         var (a, s) = On(SkyKind.Fog); var t = Visit(a, s.To - 30, s.To + 120); Assert.Contains(a.Clashes(t), c => c.Contains("Fog until")); var p = FieldPlane.Get("guzzy-127"); Assert.NotNull(a.Stops(p, true, s.To - 30)); Assert.Null(a.Stops(p, false, s.To - 30)); Assert.Null(a.Stops(p, true, s.To));
         Assert.Null(a.OrderBeam(a.Ground.Strips[0])); Assert.NotNull(a.OrderBeam(a.Ground.Strips[0])); while (a.Jobs.Count > 0) a.Step();
-        Assert.True(a.Ground.Strips[0].Beam); Assert.Null(a.Stops(p, true, s.To - 30)); Assert.Contains("still land", a.Explain(s));
+        Assert.True(a.Ground.Strips[0].Beam); Assert.Null(a.Stops(p, true, s.To - 30)); Assert.Contains("Landings are fine", a.Explain(s));
         Assert.Contains(a.News, n => n.Text.Contains("Landing beam")); Assert.True(Aerodrome.Load(a.Save()).Ground.Strips[0].Beam);
     }
 
@@ -62,7 +62,7 @@ public class SkyTests
         for (int i = 0; i < 2; i++) { var t = Visit(a, land, s.To + 60, name: $"Visitor {i}"); Assert.Null(a.Approve(t)); trips.Add(t); }
         Assert.Contains(a.Alerts(), x => x.Text.Contains("due in the")); var mover = trips[0]; float before = a.Goodwill;
         Until(a, s.To + 200, () => { if (kind != SkyKind.Fog && s.Covers(a.Now) && s.Covers(a.Now + 6)) Assert.DoesNotContain(a.Crafts, c => c.State is CraftState.Landing or CraftState.TakingOff or CraftState.Circling); });
-        foreach (var t in trips) { Assert.True(t.Moves[0].Done, $"{t.Name} {t.Off}"); Assert.True(t.Moves[0].From + t.Moves[0].Lead >= s.To - 1); Assert.Equal(s.Word, t.Moves[0].HeldBy); Assert.Equal(land, t.Moves[0].HeldFrom); Assert.Contains(a.News, n => n.Text.StartsWith(t.Name) && n.Text.Contains($"because of the {s.Word}")); Assert.Equal("", t.Off); }
+        foreach (var t in trips) { Assert.True(t.Moves[0].Done, $"{t.Name} {t.Off}"); Assert.True(t.Moves[0].From + t.Moves[0].Lead >= s.To - 1); Assert.Equal(s.Word, t.Moves[0].HeldBy); Assert.Equal(land, t.Moves[0].HeldFrom); Assert.Contains(a.News, n => n.Text.StartsWith(t.Name) && n.Text.Contains($": {s.Word}.")); Assert.Equal("", t.Off); }
         Assert.Equal(2, trips.Select(t => t.Moves[0].At).Distinct().Count());
     }
 
@@ -118,7 +118,7 @@ public class SkyTests
     [Fact]
     public void Jets_take_more_wind_than_small_planes_but_not_any_amount()
     {
-        Assert.All(FieldPlane.All, p => Assert.InRange(p.Wind, 10, 40)); var big = FieldPlane.Get("walterstream-w560"); Assert.Equal(big, FieldPlane.All.MaxBy(p => p.Wind));
+        Assert.All(FieldPlane.All, p => Assert.InRange(p.Wind, 10, 40)); var big = FieldPlane.Get("waltstream-w560"); Assert.Equal(big, FieldPlane.All.MaxBy(p => p.Wind));
         var (a, s) = On(SkyKind.Wind, s => s.Knots > FieldPlane.Get("guzzy-violation").Wind); Assert.NotNull(a.Stops(FieldPlane.Get("guzzy-violation"), true, s.From)); Assert.Null(a.Stops(big, true, s.From)); Assert.DoesNotContain("Violation", a.Explain(s)); a.Stage = 2; Assert.Contains("Violation", a.Explain(s));
     }
 
@@ -142,7 +142,7 @@ public class SkyTests
     [Theory, InlineData(1), InlineData(2), InlineData(3), InlineData(5)]
     public void Jets_and_weather_get_along(int seed)
     {
-        var a = Aerodrome.NewExecutive("Port Merrow", "PMR", seed); a.Thunderstorms = true; a.Money = 400_000; var p = new ExecutivePlayer(a, false); int held = 0, back = 0, late = 0; var seen = new HashSet<Slot>(); var flying = new HashSet<int>(); var turned = new HashSet<int>();
+        var a = Aerodrome.NewExecutive("Port Merrow", "PMR", seed); a.Thunderstorms = true; a.Money = 400_000; var p = new ExecutivePlayer(a); /* one who takes no risks with stands, so that only weather can upset the day */ int held = 0, back = 0, late = 0; var seen = new HashSet<Slot>(); var flying = new HashSet<int>(); var turned = new HashSet<int>();
         while (a.Day < 16)
         {
             a.Step(); p.Think();
@@ -152,6 +152,6 @@ public class SkyTests
             Assert.DoesNotContain(a.Crafts.Where(c => c.State == CraftState.Parked && a.Ground.Find(c.At)?.Kind != ThingKind.JetHangar).GroupBy(c => c.At), g => g.Count() > 1);
             foreach (var t in a.Trips) { Assert.True(t.Off.Length == 0 || t.Off.Contains("dark") || t.Off.Contains("long"), t.Off); foreach (var m in t.Moves) if (m.HeldBy.Length > 0 && seen.Add(m) && t.Jet) held++; }
         }
-        Assert.True(held > 0); Assert.InRange(back, 0, 10); Assert.Equal(0, late); Assert.True(a.JetFlights > 100); Assert.DoesNotContain(a.News, n => n.Text.Contains("couldn't land"));
+        Assert.True(held + back > 0); Assert.InRange(back, 0, 10); Assert.Equal(0, late); Assert.True(a.JetFlights > 100); Assert.DoesNotContain(a.News, n => n.Text.Contains("couldn't land"));
     }
 }

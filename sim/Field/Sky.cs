@@ -65,11 +65,11 @@ public sealed partial class Aerodrome
     public string Explain(Spell s)
     {
         string when = $"{Planner.Clock(s.From % 1440)} to {Planner.Clock(s.To % 1440)}";
-        if (s.Kind == SkyKind.Storm) return $"Thunderstorm {when}. Nobody lands, takes off, fuels or builds outside while lightning is close.";
-        if (s.Kind == SkyKind.Rain) return $"Rain {when}. The runway gets slippery, so landings need {FieldTuning.WetGap:F0} more minutes between them.";
-        if (s.Kind == SkyKind.Fog) return $"Fog {when}. " + (Ground.Strips.Exists(r => r.Beam) ? "The landing beam guides planes down, so they can still land." : "Nobody can land before it lifts. Takeoffs are fine.");
+        if (s.Kind == SkyKind.Storm) return $"Thunderstorm {when}. No flights, fueling or outdoor building.";
+        if (s.Kind == SkyKind.Rain) return $"Rain {when}. Landings need {FieldTuning.WetGap:F0} min more between them.";
+        if (s.Kind == SkyKind.Fog) return $"Fog {when}. " + (Ground.Strips.Exists(r => r.Beam) ? "Landings are fine with the landing beam." : "No landings, but takeoffs are fine.");
         var small = FieldPlane.All.Where(p => p.Wind < s.Knots && (p.Local + p.Visitor > 0 || Stage >= 2 && p.Calls > 0)).Select(p => p.Type.Name).ToList();
-        return $"Strong wind {when}, {s.Knots} knots. " + (small.Count == 0 ? "Planes here can take it." : $"Too much for the {string.Join(" and the ", small)}, which can't land or take off.");
+        return $"Strong wind {when}, {s.Knots} knots. " + (small.Count == 0 ? "No effect on flights." : $"Grounds the {string.Join(" and ", small)}.");
     }
 
     /// <summary>Says in the morning what today brings, and in the evening what tomorrow does.</summary>
@@ -87,7 +87,7 @@ public sealed partial class Aerodrome
     // ---- Waiting it out ----
 
     /// <summary>A flight that is due, or late and caught, in weather it can't fly in gets the first time afterwards that fits, today or in the days after.</summary>
-    void WaitOut(Trip t, Slot m, Spell s) => WaitOut(t, m, s, s.To, $"of the {s.Word}");
+    void WaitOut(Trip t, Slot m, Spell s) => WaitOut(t, m, s, s.To, s.Word);
     void WaitOut(Trip t, Slot m, Spell s, double end, string why)
     {
         double was = m.At; bool here = t.Visitor && !m.Landing; var (first, second) = After(t, end);

@@ -196,7 +196,8 @@ public class FieldTests
     {
         var days = new int[6];
         Parallel.For(0, 6, i => { var a = New(i + 1); var p = new FieldPlayer(a); while (a.Day < 20 && !(a.Ticks % 600 == 0 && a.NextStage().All(r => r.Done))) { a.Step(); p.Think(); } days[i] = a.Day; });
-        Assert.InRange(days.Average(), 6, 9); Assert.All(days, d => Assert.InRange(d, 5, 10));
+        Assert.InRange(days.Average(), 5.5, 9);      // higher rents make it a little shorter, which is fine
+        Assert.All(days, d => Assert.InRange(d, 5, 10));
     }
 
     [Theory, InlineData(1), InlineData(2), InlineData(3), InlineData(4)]

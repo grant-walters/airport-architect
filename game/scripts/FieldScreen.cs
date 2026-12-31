@@ -22,7 +22,7 @@ public partial class FieldScreen : Node3D
     /// <summary>What is chosen: a plane, a thing, a truck or a runway, by id.</summary>
     public int Chosen; int moving, asked;
     public string Message = ""; public double MessageUntil; public bool MessageBad;
-    Vector2I? dragFrom, rested; bool elbow;
+    Vector2I? dragFrom, rested;
     readonly List<(Label3D label, double born)> floating = [];
 
     public FieldScreen() : this(null!, Aerodrome.New("Port Merrow", "PMR"), "test") { }
@@ -108,7 +108,7 @@ public partial class FieldScreen : Node3D
 
     public void Pick(FieldTool t, ThingKind k = default)
     {
-        Tool = t; Kind = k; moving = 0; rested = null; dragFrom = null; anchor = null; Hint = ""; turned = false; if (t != FieldTool.Select) { Chosen = 0; hud.Close(); }
+        Tool = t; Kind = k; moving = 0; rested = null; dragFrom = null; anchor = null; Hint = ""; turned = false; stroke = null; if (t != FieldTool.Select) { Chosen = 0; hud.Close(); }
         if (t == FieldTool.Thing) Rot = k is ThingKind.CarPark or ThingKind.FuelDepot ? 2 : 0;
     }
 
@@ -131,19 +131,18 @@ public partial class FieldScreen : Node3D
         return best;
     }
 
-    /// <summary>Tiles along an L from a to b. R bends it the other way.</summary>
-    IEnumerable<int> Bend(Vector2I a, Vector2I b)
+    Stroke? stroke;
+    /// <summary>Lets the path being drawn catch up with the mouse.</summary>
+    void Follow() { var p = Mouse(); stroke?.To(new((p.X - Grounds.X0) / Grounds.Cell - 0.5f, (p.Y - Grounds.Y0) / Grounds.Cell - 0.5f), Input.IsKeyPressed(Key.Shift)); }
+    bool Paving => Tool is FieldTool.DirtTaxiway or FieldTool.Taxiway or FieldTool.Road;
+    /// <summary>The straight pieces of a path, as rectangles.</summary>
+    static IEnumerable<Rect2> Legs(IReadOnlyList<int> way)
     {
-        bool flat = Math.Abs(b.X - a.X) >= Math.Abs(b.Y - a.Y); if (elbow) flat = !flat; var corner = flat ? new Vector2I(b.X, a.Y) : new Vector2I(a.X, b.Y);
-        IEnumerable<Vector2I> Leg(Vector2I p, Vector2I q) { var d = (q - p).Sign(); for (var c = p; ; c += d) { yield return c; if (c == q) yield break; } }
-        foreach (var c in Leg(a, corner).Concat(Leg(corner, b))) if (Grounds.In(c.X, c.Y)) yield return Grounds.At(c.X, c.Y);
-    }
-    /// <summary>The same L as two rectangles.</summary>
-    (Rect2, Rect2) Legs(Vector2I a, Vector2I b)
-    {
-        bool flat = Math.Abs(b.X - a.X) >= Math.Abs(b.Y - a.Y); if (elbow) flat = !flat; var corner = flat ? new Vector2I(b.X, a.Y) : new Vector2I(a.X, b.Y);
-        static Rect2 Leg(Vector2I p, Vector2I q) => PlanView.Tiles(Math.Min(p.X, q.X), Math.Min(p.Y, q.Y), Math.Abs(p.X - q.X) + 1, Math.Abs(p.Y - q.Y) + 1);
-        return a.X == b.X || a.Y == b.Y ? (Leg(a, b), Leg(a, b)) : (Leg(a, corner), Leg(corner, b));
+        for (int i = 0; i < way.Count;)
+        {
+            int j = i; if (i + 1 < way.Count) { int step = way[i + 1] - way[i]; for (j = i + 1; j + 1 < way.Count && way[j + 1] - way[j] == step; j++) ; }
+            int x0 = Math.Min(way[i] % Grounds.W, way[j] % Grounds.W), y0 = Math.Min(way[i], way[j]) / Grounds.W; yield return PlanView.Tiles(x0, y0, Math.Abs(way[i] % Grounds.W - way[j] % Grounds.W) + 1, Math.Abs(way[i] / Grounds.W - way[j] / Grounds.W) + 1); i = j + 1;
+        }
     }
     static IEnumerable<int> Box(Vector2I a, Vector2I b) { for (int y = Math.Min(a.Y, b.Y); y <= Math.Max(a.Y, b.Y); y++) for (int x = Math.Min(a.X, b.X); x <= Math.Max(a.X, b.X); x++) if (Grounds.In(x, y)) yield return Grounds.At(x, y); }
 
@@ -210,11 +209,11 @@ public partial class FieldScreen : Node3D
         {
             case FieldTool.DirtTaxiway or FieldTool.Taxiway or FieldTool.Road:
                 {
-                    var to = Surface(); var way = Bend(from, m).ToList(); var (tiles, cost, why) = A.PlanSurface(way, to);
+                    var to = Surface(); if (drag) Follow(); List<int> way = stroke is null ? [Grounds.At(m.X, m.Y)] : [.. stroke.Tiles]; var (tiles, cost, why) = A.PlanSurface(way, to);
                     foreach (int c in way) if (!tiles.Contains(c) && A.Ground[c] == Cover.Grass && A.Ground.StripAt(c % Grounds.W, c / Grounds.W) is null) plan.Tile(c, Fit.Bad);
-                    var (one, two) = Legs(from, m); plan.Hand.Show(one, two, Line(tiles.Count == 0 || Short(cost) ? Fit.Bad : why is null ? Fit.Good : Fit.Warn), mouse, drag, false); Tick(way.Count);
+                    var fit = tiles.Count == 0 || Short(cost) ? Fit.Bad : why is null ? Fit.Good : Fit.Warn; if (drag) foreach (int c in tiles) plan.Tile(c, fit); int end = way[^1]; plan.Hand.Show(PlanView.Tiles(end % Grounds.W, end / Grounds.W, 1, 1), null, Line(fit), mouse, drag, true, 0, false); Tick(way.Count);
                     if (tiles.Count == 0) { Say(why ?? "Already built", Fit.Bad); break; }
-                    Say(Cost(cost), Short(cost) ? Fit.Bad : why is null ? Fit.Good : Fit.Warn, $"{tiles.Count} {(tiles.Count == 1 ? "tile" : "tiles")}  ·  {Labor(tiles.Count * Aerodrome.TileHours(to), 2 + tiles.Count / 6)}" + (why is null ? "" : $"\nSome tiles are skipped. {why}") + (to == Cover.Road || dragFrom is null ? "" : Sooner(tiles)), dragFrom is null ? "Drag to draw" : "R: flip the bend");
+                    Say(Cost(cost), Short(cost) ? Fit.Bad : why is null ? Fit.Good : Fit.Warn, $"{tiles.Count * Grounds.Cell:F0} m  ·  {Labor(tiles.Count * Aerodrome.TileHours(to), 2 + tiles.Count / 6)}" + (why is null ? "" : $"\nSome tiles are skipped. {why}") + (to == Cover.Road || dragFrom is null ? "" : Sooner(tiles)), dragFrom is null ? "Drag to draw" : "Shift: straight line");
                     break;
                 }
             case FieldTool.Thing:
@@ -314,7 +313,11 @@ public partial class FieldScreen : Node3D
     {
         switch (Tool)
         {
-            case FieldTool.DirtTaxiway or FieldTool.Taxiway or FieldTool.Road: Feel(Did(A.OrderSurface(Bend(a, b), Surface()))); break;
+            case FieldTool.DirtTaxiway or FieldTool.Taxiway or FieldTool.Road: 
+                {
+                    List<int> way = stroke is null ? [Grounds.At(a.X, a.Y)] : [.. stroke.Tiles]; stroke = null; bool ok = Did(A.OrderSurface(way, Surface())); Feel(ok); int n = 0;
+                    if (ok) foreach (var leg in Legs(way)) View.Plan.Hand.Flash(leg, PlanView.Tint(Fit.Ordered) with { A = 1 }, n++ * 0.03f); break;
+                }
             case FieldTool.Thing:
                 {
                     var row = anchor is null ? [Snap(Kind)] : InRow(anchor); anchor = null; int n = 0; string? why = null; foreach (var t in row) { var no = A.OrderThing(Kind, t.X, t.Y, t.Rot); if (no is null) { View.Plan.Hand.Flash(PlanView.Tiles(t.X, t.Y, t.W, t.H), PlanView.Tint(Fit.Ordered) with { A = 1 }, n * 0.045f); n++; } else why ??= no; }
@@ -339,13 +342,16 @@ public partial class FieldScreen : Node3D
         hud.Refresh();
     }
 
+    void StartPath() => stroke = Paving && dragFrom is { } s && Grounds.In(s.X, s.Y) ? new(s.X, s.Y, way => A.PlanSurface(way, Surface()).why is null) : null;
     float rightMoved;
+    /// <summary>Every move counts while drawing a path, not only where the mouse is once a frame.</summary>
+    public override void _Input(InputEvent e) { if (stroke is not null && dragFrom is not null && e is InputEventMouseMotion) Follow(); }
     public override void _UnhandledInput(InputEvent e)
     {
         if (e is InputEventMouseButton { ButtonIndex: MouseButton.Left } b)
         {
-            if (b.Pressed) { if (Tool == FieldTool.Select) Click(); else { dragFrom = Cell(); anchor = Tool == FieldTool.Thing ? Snap(Kind) : null; pressedAt = Mouse(); View.Plan.Hand.Press(new(pressedAt.X, pressedAt.Y)); Sounds.Play(Sound.Tick, 0.8f); } }
-            else if (dragFrom is { } from) { Commit(from, Cell()); dragFrom = null; anchor = null; rested = moving == 0 ? Cell() : null; }
+            if (b.Pressed) { if (Tool == FieldTool.Select) Click(); else { dragFrom = Cell(); anchor = Tool == FieldTool.Thing ? Snap(Kind) : null; pressedAt = Mouse(); StartPath(); View.Plan.Hand.Press(new(pressedAt.X, pressedAt.Y)); Sounds.Play(Sound.Tick, 0.8f); } }
+            else if (dragFrom is { } from) { Follow(); Commit(from, Cell()); dragFrom = null; anchor = null; rested = moving == 0 ? Cell() : null; }
         }
         // A right click puts the tool away. Dragging with the right button moves the camera.
         if (e is InputEventMouseMotion move && move.ButtonMask.HasFlag(MouseButtonMask.Right)) rightMoved += move.Relative.Length();
@@ -355,7 +361,7 @@ public partial class FieldScreen : Node3D
             {
                 case Key.Space: Paused = !Paused; break;
                 case >= Key.Key1 and <= Key.Key6: SetSpeed(GameScreen.Speeds[k.Keycode - Key.Key1].speed); break;
-                case Key.R: Rot = (Rot + 1) & 3; elbow = !elbow; turned = true; break;
+                case Key.R: Rot = (Rot + 1) & 3; turned = true; break;
                 case Key.M: Pick(FieldTool.Move); break;
                 case Key.X: Pick(FieldTool.Remove); break;
                 case Key.B: hud.NextCategory(); break;
@@ -373,7 +379,7 @@ public partial class FieldScreen : Node3D
     /// <summary>One step back: drop what is held, then the tool, then the choice.</summary>
     bool Back()
     {
-        if (dragFrom is not null) { dragFrom = null; anchor = null; View.Plan.Hand.Drop(); Sounds.Play(Sound.Drop); } else if (moving != 0) moving = 0; else if (Building) { Pick(FieldTool.Select); hud.OpenCategory(""); } else if (Chosen != 0) { Chosen = 0; hud.CloseRunway(); hud.Refresh(); } else return false;
+        if (dragFrom is not null) { dragFrom = null; stroke = null; anchor = null; View.Plan.Hand.Drop(); Sounds.Play(Sound.Drop); } else if (moving != 0) moving = 0; else if (Building) { Pick(FieldTool.Select); hud.OpenCategory(""); } else if (Chosen != 0) { Chosen = 0; hud.CloseRunway(); hud.Refresh(); } else return false;
         return true;
     }
 
@@ -402,6 +408,7 @@ public partial class FieldScreen : Node3D
         if (a.TryGetValue("site", out var part)) for (int i = 0; i < 60000 && !A.Jobs.Exists(j => j.Thing?.Kind == ThingKind.Hangar && j.Started && j.Progress >= float.Parse(part)); i++) { A.Step(); if (!a.ContainsKey("alone")) think(); }      // --site 0.5 runs until a hangar is half built
         if (a.ContainsKey("impatient")) for (int i = 0; i < 400000 && !A.Impatient.Any(); i++) { think(); A.Step(); }      // --impatient waits for a jet that wants to leave while the runway is taken
         if (a.ContainsKey("guests")) for (int i = 0; i < 200000 && A.InLounge < 4; i++) { A.Step(); think(); }      // --guests waits for people in the terminal
+        if (a.ContainsKey("risky")) for (int i = 0; i < 400000 && !A.Asking.Any(t => t.Jet && A.CantApprove(t) is null && A.Tight(t)?.StartsWith("Risky") == true); i++) { think(); A.Step(); }      // --risky waits for a jet that could use a stand whose guests may not have left
         if (a.ContainsKey("tight")) for (int i = 0; i < 400000 && !A.Asking.Any(t => t.Visitor && A.CantApprove(t) is null && A.Tight(t) is not null); i++) A.Step();      // --tight waits for a request that fits a tie-down with little time to spare
         if (a.TryGetValue("asking", out var many)) for (int i = 0; i < 60000 && A.Asking.Count() < (int.TryParse(many, out int n) ? n : 1); i++) A.Step();        // --asking 2 waits for two open requests
         foreach (var (l, _) in floating) l.QueueFree(); floating.Clear();
@@ -413,7 +420,7 @@ public partial class FieldScreen : Node3D
         if (a.TryGetValue("tool", out var use))
         {   // --tool DirtTaxiway,10,-105,199,-132 drags from one place to another and holds
             var at = use.Split(','); if (Enum.TryParse<FieldTool>(at[0], out var t)) Pick(t); else Pick(FieldTool.Thing, Enum.Parse<ThingKind>(at[0]));
-            await Frames(3); Point(OnScreen(float.Parse(at[1]), float.Parse(at[2]))); if (at.Length > 3) { await Frames(1); dragFrom = Cell(); if (Tool == FieldTool.Thing) { anchor = Snap(Kind); pressedAt = Mouse(); } Point(OnScreen(float.Parse(at[3]), float.Parse(at[4]))); }
+            await Frames(3); Point(OnScreen(float.Parse(at[1]), float.Parse(at[2]))); if (at.Length > 3) { await Frames(1); dragFrom = Cell(); StartPath(); if (Tool == FieldTool.Thing) { anchor = Snap(Kind); pressedAt = Mouse(); } for (int i = 3; i + 1 < at.Length; i += 2) { Point(OnScreen(float.Parse(at[i]), float.Parse(at[i + 1]))); await Frames(2); } }
         }
         if (a.ContainsKey("jobs")) { A.Money += 9000; foreach (int x in new[] { 60, 64, 68 }) A.OrderThing(ThingKind.TieDown, x, 13, 2); Chosen = A.Jobs[^1].Id; }       // --jobs orders a few buildings and picks the last
         if (a.ContainsKey("demo")) { await Demo(); GetTree().Quit(); return; }
@@ -437,6 +444,7 @@ public partial class FieldScreen : Node3D
     {
         void Press(Vector2 p, bool down) => Input.ParseInputEvent(new InputEventMouseButton { Position = p, GlobalPosition = p, ButtonIndex = MouseButton.Left, Pressed = down });
         async System.Threading.Tasks.Task Drag(Vector2 a, Vector2 b) { Point(a); await Frames(2); Press(a, true); await Frames(2); Point(b); await Frames(2); Press(b, false); await Frames(3); }
+        async System.Threading.Tasks.Task Draw(params (int x, int y)[] way) { Point(Tile(way[0].x, way[0].y)); await Frames(2); Press(Tile(way[0].x, way[0].y), true); foreach (var (x, y) in way) { Point(Tile(x, y)); await Frames(2); } Press(Tile(way[^1].x, way[^1].y), false); await Frames(3); }
         Button Find(string text) => hud.FindChildren("*", "Button", true, false).OfType<Button>().FirstOrDefault(q => (q.Text.StartsWith(text) || q.Name == text.Replace(" ", "")) && q.IsVisibleInTree() && !q.Disabled) ?? throw new Exception($"There is no button \"{text}\".");
         async System.Threading.Tasks.Task Click(string text, bool last = false) { hud.Refresh(); await Frames(3); var p = (last ? hud.FindChildren("*", "Button", true, false).OfType<Button>().Last(q => (q.Text == text || q.Name == text.Replace(" ", "")) && q.IsVisibleInTree() && !q.Disabled) : Find(text)).GetGlobalRect().GetCenter() * GetViewport().GetScreenTransform().Scale; await Drag(p, p); }
         Vector2 Tile(int x, int y) { var p = Grounds.Mid(Grounds.At(x, y)); return OnScreen(p.X, p.Y); }
@@ -449,7 +457,7 @@ public partial class FieldScreen : Node3D
             if (A.Stage >= 2) { await TryJets(Drag, x => Click(x), Tile, Expect); throw new OperationCanceledException(); }
             Camera.Set(new(80, 0, -100), 0, 65, 260); await Frames(3);
             await Click("Taxiways"); await Click("Dirt taxiway"); Expect(Tool == FieldTool.DirtTaxiway, "pick the taxiway tool");
-            await Drag(Tile(50, 15), Tile(71, 12)); Expect(A.Jobs.Count == 1 && A.Jobs[0].Tiles.Count == 25 && A.Money < 6000, "drag a taxiway with a bend");
+            await Draw((50, 15), (60, 15), (60, 13), (60, 15), (71, 15), (71, 12)); Expect(A.Jobs.Count == 1 && A.Jobs[0].Tiles.Count == 25 && A.Money < 6000, "a taxiway follows the mouse, and dragging back undoes a part");
             await Click("Buildings"); await Click("Small hangar"); await Drag(Tile(50, 18), Tile(50, 18)); Expect(A.Jobs.Count == 2 && A.WillReach(A.Jobs[1].Thing!), "order a hangar, which snaps to the planned taxiway");
             await Click("Tie-down"); await Drag(Tile(58, 17), Tile(62, 17)); Expect(A.Jobs.Count == 5, "drag a row of three tie-downs");
             for (int i = 0; i < 3; i++) { Input.ParseInputEvent(new InputEventKey { Keycode = Key.Z, CtrlPressed = true, Pressed = true }); await Frames(2); } Expect(A.Jobs.Count == 2, "Ctrl+Z calls them off");
@@ -465,10 +473,16 @@ public partial class FieldScreen : Node3D
             var plan = A.Trips.First(x => x.State == TripState.Booked && x.Next is { Started: false } n && n.At > A.Now + 40); plan.Limit = 2; await Click("Schedule"); await Frames(30); if (plan.Next!.At >= Math.Floor(A.Now / 1440 + 1) * 1440) await Click("Tomorrow"); double was = plan.Next!.At;
             await Drag(hud.OnTimeline(plan, was), hud.OnTimeline(plan, was + 20)); Expect(plan.Next!.At == was && hud.Moved, "dragging a bar only tries a time"); await Click("AskPilot"); Expect(plan.Next!.At == was + 20 && plan.State == TripState.Booked, "asking books it"); await Click("All 24 hours"); await Click("Close");
             if (Visitor() is { } ask) { ask.Limit = 0.4; await Frames(30); await Click("Reschedule"); await Frames(30); Expect(hud.Picked is not null, "pick a time from a request"); hud.PickFlight(ask); double first = ask.Moves[0].At; hud.TryTime(0, first + (int)(ask.Slack * 0.8 / 5) * 5, true); await Click("AskPilot"); Expect(ask.State == TripState.Asking && ask.Moves[0].At == first && ask.Noes == 1, "a no leaves the request open"); await Click("Close"); }
+            Visitor(); Visitor(); if (A.Trips.Where(x => x.State is TripState.Booked or TripState.Asking && x.Moves.Count > 1 && x.Moves[0] is { Started: false, Done: false } n && n.At > A.Now + 30).Take(2).ToList() is { Count: 2 } two)
+            {
+                await Click("Schedule"); hud.PickFlight(two[0]); hud.TryTime(0, two[0].Moves[0].At + 10, false); hud.PickFlight(two[1]); hud.TryTime(1, two[1].Moves[^1].At + 10, false); hud.PickFlight(two[0]); await Frames(3);
+                Expect(hud.Moved && hud.Draft(two[1]) is not null, "two flights can be tried at once"); await Click("Reset"); Expect(!hud.Moved && hud.Draft(two[1]) is not null, "resetting one keeps the other"); await Click("Close"); Expect(!hud.Drafted.Any(), "closing drops them");
+            }
             await Click("Money"); await Click("Close"); await Click("Office"); await Click("Build front desk"); Expect(A.Jobs.Exists(j => j.Kind == JobKind.Desk), "order the front desk"); await Click("Close");
             Camera.Set(new(120, 0, -140), 0, 60, 120); await Frames(3); await Drag(Tile(62, 10), Tile(62, 10)); await Click("LaterCloseat"); await Click("SetClosing"); Expect(A.Ground.Strips[0].Closed == Closure.Open, "scheduling a closure asks first"); await Click("Back"); A.Money += 2000; await Click("Landing beam"); Expect(A.Jobs.Exists(j => j.Kind == JobKind.Beam), "order a landing beam"); A.Withdraw(A.Jobs.Find(j => j.Kind == JobKind.Beam)!); await Frames(30); await Click("Close now"); Expect(A.Ground.Strips[0].Closed == Closure.Open, "closing shows who it hits first"); await Click("Close runway"); Expect(A.Ground.Strips[0].ClosedAt(A.Now), "close the runway");
             await Click("Reopen"); Expect(!A.Ground.Strips[0].ClosedAt(A.Now), "open it again"); A.Money += 20_000; await Frames(30); await Click("Pave at night"); await Click("Pave"); Expect(A.Jobs.Exists(j => j.Kind == JobKind.Pave), "pave at night"); await Click("Close");
-            await Click("Runways"); await Click("Extend runway"); Expect(Tool == FieldTool.Lengthen, "pick the lengthening tool"); await Click("Paved runway"); Expect(Tool == FieldTool.PavedRunway, "pick the paved runway tool"); await Click("Select");
+            await Click("Runways"); await Click("Extend runway"); Expect(Tool == FieldTool.Lengthen, "pick the lengthening tool"); await Click("Paved runway"); Expect(Tool == FieldTool.PavedRunway, "pick the paved runway tool"); int jobs = A.Jobs.Count; await Drag(Tile(46, 4), Tile(72, 4)); Expect(A.Jobs.Count == jobs + 1 && A.Jobs[^1].After?.AllPaved != false, "draw a paved runway"); await Click("Select");
+            var tie = A.Ground.Things.First(x => x.Kind == ThingKind.TieDown && A.Locals.All(p => p.Home != x.Id) && A.Trips.All(q => q.Spot != x.Id)); A.Withdraw(A.Jobs[^1]); Camera.Set(new(tie.Center.X, 0, tie.Center.Y), 0, 65, 160); await Frames(3); await Drag(OnScreen(tie.Center.X, tie.Center.Y), OnScreen(tie.Center.X, tie.Center.Y)); Expect(Chosen == tie.Id, "click a tie-down"); await Click("Sell $"); Expect(A.Jobs.Exists(j => j.Kind == JobKind.Remove && j.Thing!.Id == tie.Id), "sell it"); await Click("Select");
             while (A.Day == 1) A.Step(); A.Trips.RemoveAll(x => x.State == TripState.Asking); while (!A.Quiet) A.Step(); await Frames(2); await Click("100×"); Expect(Speed == 100, "a faster speed at night");
             while (A.Quiet) A.Step(); await Frames(3); Expect(Speed == 10, "which drops back when someone is up");
             await Click("Menu"); var slider = hud.FindChildren("VolumeNature", "HSlider", true, false).OfType<HSlider>().First(); var bar = slider.GetGlobalRect(); float loud = Volumes.Get(Channel.Nature), screen = GetViewport().GetScreenTransform().Scale.X;

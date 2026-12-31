@@ -158,7 +158,9 @@ public partial class FieldChart : Control
     public FieldChart() : this(null!, null!) { }
     public FieldChart(FieldHud h, Aerodrome a) { this.h = h; this.a = a; }
     double From => h.FullDay ? 0 : Math.Min(6 * 60, a.Dawn - 30); double To => h.FullDay ? 1440 : Math.Max(20 * 60, a.Dusk + 30);
-    public float Need() => Top + RowH + Tall * (a.Ground.Strips.Count > 1 ? 1 : 0) + Tall * a.Ground.Strips.Count + Tall + RowH * Places().Count() + 8;
+    /// <summary>Room under the requests for the times being tried.</summary>
+    const float TagRow = 20;
+    public float Need() => Top + RowH + Tall * (a.Ground.Strips.Count > 1 ? 1 : 0) + Tall * a.Ground.Strips.Count + Tall + TagRow + RowH * Places().Count() + 8;
     /// <summary>Everywhere planes park, also what builders are still working on.</summary>
     IEnumerable<Thing> Places() => a.Ground.Things.Where(t => t.Parks).Concat(a.Jobs.Where(j => j.Kind == JobKind.Build && j.Thing!.Parks).Select(j => j.Thing!)).OrderBy(t => t.Kind);
     float X(double minute) => Left + (Size.X - Left - 6) * (float)Math.Clamp((minute - h.ShownDay - From) / (To - From), 0, 1);
@@ -229,7 +231,7 @@ public partial class FieldChart : Control
                 for (int i = 0; i < p.Moves.Count; i++)
                 {
                     var m = p.Moves[i]; if (m.Done) continue; var d = h.Draft(p)!.Value; double at = i == 0 ? d.first : d.second; if (Move(p, m, at, Tall - 10, false) is not { } r) continue; rs[i] = r; hits.Add((r, p, i, () => h.About(p, m)));
-                    bool bad = a.Meets(p, m, at).Count > 0 || a.InTheSky(p, m, at) is not null; DrawRect(r.Grow(2), bad ? Ui.Bad : Ui.Accent, false, 2); tags.Add((new(r.GetCenter().X, y - 6), Planner.Clock(at % 1440), bad ? Ui.Bad : Ui.White));
+                    bool bad = a.Meets(p, m, at).Count > 0 || a.InTheSky(p, m, at) is not null; DrawRect(r.Grow(2), bad ? Ui.Bad : Ui.Accent, false, 2); tags.Add((new(r.GetCenter().X, asks ? y + Tall + 5 : y - 6), Planner.Clock(at % 1440), bad ? Ui.Bad : Ui.White));
                 }
                 Link(rs[0], rs[1], y + Tall / 2 - 1);
             }
@@ -245,7 +247,7 @@ public partial class FieldChart : Control
         // Planes pick a free runway when the time comes, so with several runways the flights get a row of their own.
         if (several) { Name("Flights", Tall); Lane(false); Overlaps(); y += Tall; }
         foreach (var s in a.Ground.Strips) { Name(s.Name, Tall); Shut(s); if (!several) { Lane(false); Overlaps(); } y += Tall; }
-        Name("Requests", Tall); Lane(true); y += Tall;
+        Name("Requests", Tall); Lane(true); y += Tall + TagRow;
         foreach (var p in Places())
         {
             Name(a.PlaceName(p).Replace("Small h", "H"), RowH); string place = a.PlaceName(p);
@@ -264,7 +266,12 @@ public partial class FieldChart : Control
             y += RowH;
         }
         if (a.Now >= day + From && a.Now < day + To) { float x = X(a.Now); DrawLine(new(x, 18), new(x, Size.Y - 6), Ui.Gold, 2); }
-        foreach (var (at, text, c) in tags) Ui.Pill(this, new(MathF.Min(at.X, Size.X - 34), MathF.Max(12, at.Y)), text, c, 13);
+        var put = new List<Vector2>();
+        foreach (var (at, text, c) in tags.OrderBy(t => t.at.X))
+        {
+            var p = new Vector2(MathF.Min(at.X, Size.X - 34), MathF.Max(12, at.Y)); if (put.FindLast(o => MathF.Abs(o.Y - p.Y) < 5) is { Y: > 0 } o && p.X - o.X < 58) p.X = o.X + 58;      // side by side, never on top of each other
+            put.Add(p); Ui.Pill(this, p, text, c, 13);
+        }
     }
     readonly List<(Vector2 at, string text, Color c)> tags = [];
     internal static Color Tone(SkyKind k) => k switch { SkyKind.Fog => new("cdd5da"), SkyKind.Rain => new("6b86d6"), SkyKind.Wind => new("7fcfae"), _ => new("e3d45c") };
