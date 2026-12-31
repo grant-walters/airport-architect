@@ -140,7 +140,7 @@ public static class SoundMaker
         return b;
     }
 
-    /// <summary>A car or pickup on gravel: a soft engine, tyres, and small stones.</summary>
+    /// <summary>A car or pickup on gravel: a soft engine and tyres. The small stones are in <see cref="Stones"/>.</summary>
     static float[] Wheels(Random r, float rpm, int cylinders)
     {
         const int seconds = 4; var b = Room(seconds); double gap = 120.0 / rpm / cylinders; int bangs = (int)Math.Round(seconds / gap);

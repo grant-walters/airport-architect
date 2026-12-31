@@ -36,6 +36,10 @@ public static class FieldTuning
     public const int MostNoes = 2, MoveNotice = 20, ShortestStay = 30;
     /// <summary>Minutes people who are ready to go will wait when their flight is moved. For longer they go home first. A guess.</summary>
     public const float WaitAboard = 100;
+    /// <summary>Minutes a parking spot is kept free before a visitor lands, and after they should have left, in case they are early or late. Guesses.</summary>
+    public const int HeldBefore = 10, HeldAfter = 20;
+    /// <summary>Minutes a pilot circles for a parking spot before it costs goodwill. From there it grows with every minute. A guess.</summary>
+    public const float SpotPatience = 5;
     public const float LateAfter = 15, GiveUpAfter = 50;
     public const int MaxSeveralDays = 3;
     /// <summary>In daylight somebody turns up after this many minutes without a request, so there is always something to answer soon.</summary>

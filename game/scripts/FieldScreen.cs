@@ -402,6 +402,7 @@ public partial class FieldScreen : Node3D
         if (a.TryGetValue("site", out var part)) for (int i = 0; i < 60000 && !A.Jobs.Exists(j => j.Thing?.Kind == ThingKind.Hangar && j.Started && j.Progress >= float.Parse(part)); i++) { A.Step(); if (!a.ContainsKey("alone")) think(); }      // --site 0.5 runs until a hangar is half built
         if (a.ContainsKey("impatient")) for (int i = 0; i < 400000 && !A.Impatient.Any(); i++) { think(); A.Step(); }      // --impatient waits for a jet that wants to leave while the runway is taken
         if (a.ContainsKey("guests")) for (int i = 0; i < 200000 && A.InLounge < 4; i++) { A.Step(); think(); }      // --guests waits for people in the terminal
+        if (a.ContainsKey("tight")) for (int i = 0; i < 400000 && !A.Asking.Any(t => t.Visitor && A.CantApprove(t) is null && A.Tight(t) is not null); i++) A.Step();      // --tight waits for a request that fits a tie-down with little time to spare
         if (a.TryGetValue("asking", out var many)) for (int i = 0; i < 60000 && A.Asking.Count() < (int.TryParse(many, out int n) ? n : 1); i++) A.Step();        // --asking 2 waits for two open requests
         foreach (var (l, _) in floating) l.QueueFree(); floating.Clear();
         if (a.TryGetValue("view", out var view)) { var v = view.Split(',').Select(float.Parse).ToArray(); Camera.Set(new(v[0], 0, v[1]), v[2], v[3], v[4]); }

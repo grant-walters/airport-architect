@@ -13,6 +13,8 @@ public sealed partial class Slot
     public double Lead, Takes;
     /// <summary>The time they had in mind, when they have been talked into another one.</summary>
     public double? Wanted;
+    /// <summary>Minutes it was kept in the air because its parking spot was still taken.</summary>
+    public double SpotWait;
     /// <summary>When the runway really was taken, and which one, once it has happened.</summary>
     public double From, To; public int Strip;
     [JsonIgnore] public double Asked => Wanted ?? At;
@@ -193,19 +195,60 @@ public sealed partial class Aerodrome
         return $"{w.Name} {(x.Landing ? "lands" : "takes off")} at {Planner.Clock(x.At % 1440)}, too close to {Planner.Clock(day)}{(Overlap(m, at, x) ? "" : " in the rain")}.";
     }
 
+    /// <summary>
+    /// Whether this booking needs its parking spot between two times. Planes aren't always on time, so a spot is normally kept free for a while before
+    /// and after. "Tight" leaves that out and looks only at the times agreed: if the plane before is late, the next one has to wait in the air.
+    /// </summary>
+    static bool Needs(Trip o, double from, double to, bool tight) => o.State == TripState.Booked && (tight ? o.Moves[0].At < to && from < GoneBy(o) : o.Moves[0].At - FieldTuning.HeldBefore < to && from < GoneBy(o) + FieldTuning.HeldAfter);
+    IEnumerable<Thing> FreeSpots(Trip t, double from, double to, bool tight, int not = 0) => Ground.Things.Where(s => Suits(s, t.Type) && s.Pilot == 0 && s.Id != not && !Going(s) && Ground.Lacks(s) is null
+        && !Trips.Exists(o => o != t && o.Spot == s.Id && Needs(o, from, to, tight)) && !(from < Now + 60 && Stranded(s)));
+    /// <summary>Someone stands there who has no flight booked, so nobody knows when they leave.</summary>
+    bool Stranded(Thing s) => Crafts.Exists(c => c.At == s.Id && Trips.Find(o => o.Id == c.Trip) is not { State: TripState.Booked });
     /// <summary>A free tie-down for a visitor between two times, or null.</summary>
-    Thing? FreeSpot(Trip t, double from, double to, int not = 0) => Ground.Things.Where(s => Suits(s, t.Type) && s.Pilot == 0 && s.Id != not && !Going(s) && Ground.Lacks(s) is null
-        && !Trips.Exists(o => o != t && o.State == TripState.Booked && o.Spot == s.Id && o.Moves[0].At - 10 < to && from < GoneBy(o) + 20)
-        && !(from < Now + 60 && Crafts.Exists(c => c.At == s.Id && Trips.Find(o => o.Id == c.Trip) is not { State: TripState.Booked }))).MinBy(s => s.Kind);
+    Thing? FreeSpot(Trip t, double from, double to, int not = 0) => FreeSpots(t, from, to, false, not).MinBy(s => s.Kind);
+    /// <summary>The same, but if there is no safe one, one that is only free if everyone is on time.</summary>
+    Thing? AnySpot(Trip t, double from, double to) => FreeSpot(t, from, to) ?? FreeSpots(t, from, to, true).MinBy(s => s.Kind);
+
+    /// <summary>What can go wrong with parking at these times if somebody is late, or null if there is time to spare. It is allowed: the later plane waits in the air.</summary>
+    public string? Tight(Trip t, double first, double second)
+    {
+        if (!t.Visitor || t.Next is not { } next || next.Started) return null; double to = second + Unsure(t); bool here = t.Moves[0].Done;
+        var spot = here ? Ground.Find(t.Spot) : FreeSpot(t, first, to) is null ? FreeSpots(t, first, to, true).MinBy(s => s.Kind) : null; if (spot is null) return null;
+        string kind = ParkingFor(t.Type);
+        if (!here && Trips.Where(o => o != t && o.Spot == spot.Id && Needs(o, first, to, false) && GoneBy(o) <= first).MaxBy(GoneBy) is { } before)
+            return $"Tight: {before.Name} leaves the {kind} {When(before.Moves[^1].At)}. If they're late, {t.Name} circles until it's free.";
+        if (Trips.Where(o => o != t && o.Spot == spot.Id && !o.Moves[0].Done && o.Moves[0].At >= to && Needs(o, first, to, false) && (!here || FreeSpot(o, o.Moves[0].At, GoneBy(o), spot.Id) is null)).MinBy(o => o.Moves[0].At) is { } after)
+            return $"Tight: {after.Name} lands {When(after.Moves[0].At)} for the same {kind}. If {t.Name} leaves late, they circle until it's free.";
+        return null;
+    }
+    public string? Tight(Trip t) => Tight(t, t.Moves[0].At, t.Moves[^1].At);
 
     /// <summary>Everything wrong with approving this as asked. Empty means it fits.</summary>
     public List<string> Clashes(Trip t)
     {
         var list = t.Moves.Where(m => !m.Done && !m.Guess).Select(m => Clash(t, m, m.At)).Where(c => c is not null).Select(c => c!).ToList();
-        if (t.Visitor && NoParking(t) is { } none) list.Add(none);
+        if (t.Visitor && (NoParking(t) ?? Tight(t)) is { } none) list.Add(none);
         return list;
     }
-    string? NoParking(Trip t) => FreeSpot(t, t.Moves[0].At, GoneBy(t)) is null ? $"No {ParkingFor(t.Type)} is free for the whole visit." : null;
+    string? NoParking(Trip t) => AnySpot(t, t.Moves[0].At, GoneBy(t)) is null ? WhyFull(t, t.Moves[0].At, GoneBy(t)) : null;
+
+    /// <summary>Says why no parking spot is free for this visit, and which landing time, or else which earlier takeoff, would change that.</summary>
+    string WhyFull(Trip t, double from, double to)
+    {
+        string kind = ParkingFor(t.Type); double start = double.MaxValue, end = 0; Trip? before = null, after = null;
+        foreach (var s in Ground.Things.Where(s => Suits(s, t.Type) && s.Pilot == 0 && !Going(s) && Ground.Lacks(s) is null))
+        {
+            var taken = Trips.Where(o => o != t && o.Spot == s.Id && Needs(o, from, to, true)).ToList(); if (taken.Count == 0 || from < Now + 60 && Stranded(s)) continue;
+            var last = taken.MaxBy(GoneBy)!; var next = taken.MinBy(o => o.Moves[0].At)!; double free = Math.Ceiling(GoneBy(last) / FieldTuning.SlotStep) * FieldTuning.SlotStep, until = next.Moves[0].At;
+            if (free + FieldTuning.ShortestStay <= to && free < start) (start, before) = (free, last);
+            if (until - FieldTuning.ShortestStay >= from && until > end) (end, after) = (until, next);
+        }
+        if (before is { } b) return b.Moves[^1].Guess ? $"No {kind} is sure to be free before {Short(start)}. {b.Name} leaves about {Short(b.Moves[^1].At)}, but may stay longer."
+            : $"No {kind} is free before {Short(start)}, when {b.Name} takes off. From {Short(start + FieldTuning.HeldAfter)} there is time to spare if they're late.";
+        if (after is not null) return $"No {kind} is free for that long. One is free until {Short(end)}, when {after.Name} lands.";
+        return $"No {kind} is free for the whole visit.";
+        string Short(double at) => When(at).Replace("at ", "");
+    }
 
     /// <summary>Null if it can be approved at all. A clash on the runway is allowed: somebody will have to wait.</summary>
     public string? CantApprove(Trip t)
@@ -232,7 +275,7 @@ public sealed partial class Aerodrome
     }
     void Book(Trip t)
     {
-        if (t.Visitor) t.Spot = FreeSpot(t, t.Moves[0].At, GoneBy(t))!.Id;
+        if (t.Visitor) t.Spot = AnySpot(t, t.Moves[0].At, GoneBy(t))!.Id;
         t.State = TripState.Booked; Measure(t);
     }
 
@@ -244,7 +287,7 @@ public sealed partial class Aerodrome
         double a = t.Moves[0].At, b = t.Moves[^1].At; after = Math.Max(after, Now + 25);
         if (t.Moves.Count < 2 || t.Moves[0].Done)
         {   // on the way in to stay, or flying already: only one half can move
-            for (int d = 0; d <= 600; d += FieldTuning.SlotStep) if (b + d >= after && Clash(t, t.Moves[^1], b + d) is null && (d == 0 || MakeRoom(t, b + d + Unsure(t), false) is null)) return t.Moves.Count < 2 ? new(b + d, b + d) : new(a, b + d);
+            for (int d = 0; d <= 600; d += FieldTuning.SlotStep) if (b + d >= after && Clash(t, t.Moves[^1], b + d) is null && (d == 0 || MakeRoom(t, b + d + Unsure(t), false, tight: false) is null)) return t.Moves.Count < 2 ? new(b + d, b + d) : new(a, b + d);
             return null;
         }
         for (int d = 0; d <= FieldTuning.OfferWithin; d += FieldTuning.SlotStep)
@@ -294,7 +337,7 @@ public sealed partial class Aerodrome
             if (at != m.At && Stops(t.Type, m.Landing, at) is { } sky) return TooMuch(t.Type, sky);
             if (!Ground.Strips.Exists(s => s.CantUse(t.Type) is null && !s.ClosedAt(at))) return Clash(t, m, at);
         }
-        if (t.Visitor && !firstFlown && FreeSpot(t, first, second + Unsure(t)) is null) return $"No {ParkingFor(t.Type)} is free for the whole visit.";
+        if (t.Visitor && !firstFlown && AnySpot(t, first, second + Unsure(t)) is null) return WhyFull(t, first, second + Unsure(t));
         if (firstFlown && second > t.Moves[^1].At && MakeRoom(t, second + Unsure(t), false) is { } next2) return Outstays(next2);
         if (t.Pilot != 0 && two && Trips.Exists(o => o != t && o.Pilot == t.Pilot && o.State == TripState.Booked && o.Moves[0].At < second + 20 && first < o.Moves[^1].At + 20)) return $"{t.Name} is flying another trip then.";
         return null;
@@ -321,7 +364,7 @@ public sealed partial class Aerodrome
         if (!booked) return Approve(t) is { } no ? (false, no) : (true, $"{t.Name} says yes to {what}.");
         if (soon) Please(t, FieldTuning.BrokenPromise / 2);
         if (t.Moves[0].Done) MakeRoom(t, second + Unsure(t), true);
-        if (t.Visitor && !t.Moves[0].Done) t.Spot = FreeSpot(t, first, second + Unsure(t))!.Id;
+        if (t.Visitor && !t.Moves[0].Done) t.Spot = AnySpot(t, first, second + Unsure(t))!.Id;
         ComeBackLater(t); Measure(t); return (true, $"{t.Name} says yes to {what}{(soon ? ", but doesn't love the short notice" : "")}.");
     }
 

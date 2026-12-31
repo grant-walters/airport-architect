@@ -8,13 +8,13 @@ public sealed partial class Aerodrome
 
     /// <summary>
     /// Before a visitor stays longer: gives everyone booked on the same spot until then another one. Returns the first who can't get one, or null.
-    /// Nothing changes unless it is for real.
+    /// Nothing changes unless it is for real. If "tight" is allowed, someone due just after may keep the spot, and waits in the air if it isn't free yet.
     /// </summary>
-    Trip? MakeRoom(Trip t, double until, bool really, List<Trip>? all = null)
+    Trip? MakeRoom(Trip t, double until, bool really, List<Trip>? all = null, bool tight = true)
     {
         if (!t.Visitor) return null; Trip? stuck = null; var was = new List<(Trip o, int spot)>();
-        foreach (var o in Trips.Where(o => o != t && o.State == TripState.Booked && o.Spot == t.Spot && !o.Moves[0].Done && o.Moves[0].At - 10 < until).OrderBy(o => o.Moves[0].At).ToList())
-            if (FreeSpot(o, o.Moves[0].At, GoneBy(o), t.Spot) is { } other) { was.Add((o, o.Spot)); o.Spot = other.Id; if (really) Measure(o); } else { stuck ??= o; all?.Add(o); }
+        foreach (var o in Trips.Where(o => o != t && o.State == TripState.Booked && o.Spot == t.Spot && !o.Moves[0].Done && o.Moves[0].At - FieldTuning.HeldBefore < until).OrderBy(o => o.Moves[0].At).ToList())
+            if (FreeSpot(o, o.Moves[0].At, GoneBy(o), t.Spot) is { } other) { was.Add((o, o.Spot)); o.Spot = other.Id; if (really) Measure(o); } else if (!tight || o.Moves[0].At < until) { stuck ??= o; all?.Add(o); }
         if (!really) foreach (var (o, spot) in was) o.Spot = spot;
         return stuck;
     }

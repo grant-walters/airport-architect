@@ -209,7 +209,7 @@ public partial class FieldHud : CanvasLayer
         void Update()
         {
             if (t.State != TripState.Asking) return;
-            var c = A.Clashes(t); var cant = A.CantApprove(t); clash.Text = cant ?? c.FirstOrDefault() ?? ""; clash.Visible = clash.Text.Length > 0; yes.Disabled = cant is not null; yes.Text = c.Count > 0 && cant is null ? "Approve anyway" : "Approve"; yes.TooltipText = c.Count == 0 || cant is not null ? "" : t.Moves.Exists(m => A.InTheSky(t, m, m.At) is not null) ? "They will wait for the weather to pass and get a new time by themselves. That costs a little goodwill, and moving them now doesn't" : "Somebody will have to wait, and waits over 15 minutes cost goodwill";
+            var c = A.Clashes(t); var cant = A.CantApprove(t); clash.Text = cant ?? string.Join("\n", c.Take(1).Concat(A.Tight(t) is { } tight ? [tight] : []).Distinct()); clash.Visible = clash.Text.Length > 0; yes.Disabled = cant is not null; yes.Text = c.Count > 0 && cant is null ? "Approve anyway" : "Approve"; yes.TooltipText = c.Count == 0 || cant is not null ? "" : A.Tight(t) is not null ? "If the plane before is late, the next one circles until the spot is free. After 5 minutes that costs goodwill, and more the longer it takes" : t.Moves.Exists(m => A.InTheSky(t, m, m.At) is not null) ? "They will wait for the weather to pass and get a new time by themselves. That costs a little goodwill, and moving them now doesn't" : "Somebody will have to wait, and waits over 15 minutes cost goodwill";
             if (t.Noes > 0) { clash.Visible = true; clash.Text = $"{clash.Text} Said no once. One more no and they go elsewhere.".Trim(); }
         }
         Update(); rightLive.Add(Update);

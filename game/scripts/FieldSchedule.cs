@@ -88,7 +88,8 @@ public partial class FieldHud
         if (Picked is { } gone && (gone.State == TripState.Over || !A.Trips.Contains(gone))) PickFlight(null);
         if (Picked is { } t0 && t0.Next is { } n0 && t0.State != TripState.Over && !Moved) { TryFirst = t0.Moves[0].At; TrySecond = t0.Moves[^1].At; }
         string? Clash(Trip t, bool second) { var m = second ? t.Moves[^1] : t.Moves[0]; double at = second ? TrySecond : TryFirst; if (m.Done) return null; if (A.InTheSky(t, m, at) is { } sky) return at != m.At ? null : t.State == TripState.Asking ? sky : $"{sky} It will wait until then, unless you move it."; var x = A.Meets(t, m, at); if (x.Count < Math.Max(1, A.Ground.Strips.Count(s => s.CantUse(t.Type) is null && !s.ClosedAt(at)))) return null; var (o, y) = x[0]; return $"{o.Name} {(y.Landing ? "lands" : "takes off")} at {Planner.Clock(y.At % 1440)} and needs the runway then too."; }
-        string key = Picked is not { } k ? "none" : $"{k.Id} {TryFirst} {TrySecond} {k.State} {k.Noes} {k.Next?.Started} {k.Moves[0].Done} {Clash(k, false)} {Clash(k, true)} {A.CantPropose(k, TryFirst, TrySecond)} {A.CantApprove(k)}";
+        string? Tight(Trip t) => t.State == TripState.Over || (Moved ? A.CantPropose(t, TryFirst, TrySecond) : t.State == TripState.Asking ? A.CantApprove(t) : null) is not null ? null : A.Tight(t, TryFirst, TrySecond);
+        string key = Picked is not { } k ? "none" : $"{k.Id} {TryFirst} {TrySecond} {k.State} {k.Noes} {k.Next?.Started} {k.Moves[0].Done} {Clash(k, false)} {Clash(k, true)} {Tight(k)} {A.CantPropose(k, TryFirst, TrySecond)} {A.CantApprove(k)}";
         if (key == detailKey) return; detailKey = key; Ui.Clear(detail);
         if (Picked is not { } t) { detail.AddChild(Card(Fixed("Point at a bar to see whose it is. Drag one, a flight or a request, to try another time. Nothing changes until you ask the pilot, and a no costs you nothing."))); return; }
         bool asks = t.State == TripState.Asking; var v = Column(Wide2 - 24); v.AddThemeConstantOverride("separation", 5); var cant = Moved ? A.CantPropose(t, TryFirst, TrySecond) : null;
@@ -110,7 +111,7 @@ public partial class FieldHud
         else if (Moved) Add(p >= 0.995 ? $"{first} will say yes." : p <= 0 ? t.Noes > 0 ? $"{first} already said no to this much." : $"{first} will say no. That's too far from what they wanted." : $"{p * 100:F0}% likely to say yes.", p >= 0.75 ? Ui.Good : p >= 0.35 ? Ui.Gold : Ui.Bad);
         else if (asks && A.CantApprove(t) is { } no) Add(no, Ui.Bad);
         else Add(asks ? "Waiting for your answer." : t.Next is { Started: true } ? "Under way, so it can't be moved now." : $"Booked, {A.Whereabouts(t, t.Next ?? t.Moves[^1])}.", Ui.Soft);
-        if (clash is not null) Add(clash, Ui.Bad); v.AddChild(line);
+        if (clash is not null) Add(clash, Ui.Bad); v.AddChild(line); if (Tight(t) is { } tight) v.AddChild(Ui.Text(tight, 15, Ui.Gold));
         v.AddChild(Ui.Text((said2.Length > 0 && !Moved ? said2 : $"{PlaneName(t.Plane)}, {(t.Visitor ? "visitor" : "based here")}.{wanted}{(asks && t.Noes > 0 ? " One more no and they go elsewhere." : "")}{(t.Moves.Count > 1 && !t.Moves[0].Done ? " Hold Shift while dragging to move both times together." : "")}"), 13, Ui.Soft)); said2 = "";
         detail.AddChild(Card(v));
     }

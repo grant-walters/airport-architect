@@ -264,7 +264,16 @@ public sealed partial class Aerodrome
         if (Now > m.At + FieldTuning.GiveUpAfter || Minute > Dusk + 10 || Minute < Dawn - 10) { Divert(c, t, m); return; }
         c.Why = "";
         var spot = Ground.Find(t.Spot);
-        if (spot is null || t.Visitor && (!PlaceFree(spot, c) || spot.Pilot != 0)) { spot = FreeSpot(t, Now, GoneBy(t)); if (spot is null || !PlaceFree(spot, c)) { c.Why = $"no {ParkingFor(c.Type)} is free"; return; } t.Spot = spot.Id; }
+        if (spot is null || t.Visitor && (!PlaceFree(spot, c) || spot.Pilot != 0)) 
+        {   // it stays in the air until a spot is empty, so it can never stand in the way of the plane it waits for
+            var other = FreeSpots(t, Now, GoneBy(t), true).Where(s => PlaceFree(s, c)).MinBy(s => s.Kind);
+            if (other is null)
+            {
+                if (Now > m.At) m.SpotWait += 5 * Tuning.Tick / Tuning.SecondsPerGameMinute;
+                c.Why = spot is not null && Crafts.Find(o => o != c && (o.At == spot.Id || o.Dest == spot.Id)) is { } on ? $"{NameOf(on)} is still on its {ParkingFor(c.Type)}" : $"no {ParkingFor(c.Type)} is free"; return;
+            }
+            spot = other; t.Spot = spot.Id;
+        }
         var usable = Ground.Strips.Where(s => s.CantUse(c.Type) is null).ToList();
         if (usable.Count == 0) { c.Why = "no runway is long enough"; return; }
         foreach (var s in usable)
@@ -411,8 +420,8 @@ public sealed partial class Aerodrome
             int on = r.FindIndex(IsSection); bool crosses = r.Skip(on).Any(n => !IsSection(n));
             if (crosses && r.Where(IsSection).Select(StripOf).Distinct().Any(x => !StripFree(x)) || on == 0 && !StripFree(s)) { c.Why = "the runway is busy"; continue; }
             int hold = crosses ? r.FindLastIndex(n => !IsSection(n)) : on - 1;
-            // Whoever is due first goes first, if both need the same bit of taxiway or this one would have to stand in the way.
-            if (Crafts.Find(o => o.State == CraftState.Circling && Trips.Find(x => x.Id == o.Trip) is { } ot && ot.Next!.At < m.At && Ground.Find(ot.Spot) is { } os && !s.ClosedAt(Now) && s.CantUse(o.Type) is null && LandingRoute(s, o.Type, os) is { } lr && Meetings(r, 0, hold, lr, 0).Count > 0) is { } soon && !soon.Why.EndsWith("is free")) { c.Why = $"{NameOf(soon)} is about to land"; continue; }
+            // Whoever is due first goes first, unless it waits for a parking spot, if both need the same bit of taxiway or this one would have to stand in the way.
+            if (Crafts.Find(o => o.State == CraftState.Circling && Trips.Find(x => x.Id == o.Trip) is { } ot && ot.Next!.At < m.At && Ground.Find(ot.Spot) is { } os && PlaceFree(os, o) && !s.ClosedAt(Now) && s.CantUse(o.Type) is null && LandingRoute(s, o.Type, os) is { } lr && Meetings(r, 0, hold, lr, 0).Count > 0) is { } soon) { c.Why = $"{NameOf(soon)} is about to land"; continue; }
             var wide = Widen(r, at, null); int more = wide.Count - r.Count;
             if (InTheWay(wide, c, Math.Max(0, hold + more), true, 5, -1, s.Id) is { } who) { c.Why = PassingBy(who); continue; }
             m.Started = true;
@@ -506,6 +515,11 @@ public sealed partial class Aerodrome
     void Judge(Trip t, Slot m)
     {
         if (t.Jet) { JudgeJet(t, m); return; }
+        if (m.SpotWait > FieldTuning.SpotPatience)
+        {   // the longer the wait for a parking spot, the worse, up to what it costs when they give up and fly elsewhere
+            float wait = (float)m.SpotWait, long1 = FieldTuning.LateAfter; Tell($"{t.Name} circled {wait:F0} minutes until a {ParkingFor(t.Type)} was free.", -1);
+            Please(t, wait < long1 ? FieldTuning.LongWait * (wait - FieldTuning.SpotPatience) / (long1 - FieldTuning.SpotPatience) : FieldTuning.LongWait + (FieldTuning.Diverted - FieldTuning.LongWait) * Math.Min(1, (wait - long1) / (FieldTuning.GiveUpAfter - long1))); return;
+        }
         double late = Now - m.At - (m.Landing ? 0 : 6); int benches = Math.Min(FieldTuning.UsefulBenches, Ground.Things.Count(b => b.Kind == ThingKind.Bench));
         if (late > FieldTuning.LateAfter) { Please(t, FieldTuning.LongWait); Tell($"{t.Name} waited {late:F0} minutes to {(m.Landing ? "land" : "take off")}.", -1); }
         else Please(t, FieldTuning.GoodFlight + benches * FieldTuning.Bench);

@@ -414,4 +414,54 @@ public class FieldTests
         Assert.True(waited); Assert.Equal(0, plane.Strip); if (!shutIn) Assert.True(least > 6, $"{least} m apart");
         while (truck.State == BuilderState.Driving && truck.Leg < 2) { a.Step(); Assert.True(a.Now < from + 60, "the truck is stuck"); }
     }
+
+    /// <summary>An airfield where visitors have one tie-down between them, and anyone they ask will agree to anything.</summary>
+    static (Aerodrome a, Trip first) OneSpot(double land, double leave)
+    {
+        var a = New(); a.Coming.Clear(); a.Trips.Clear(); foreach (var h in a.FreeHomes.Where(h => h.Kind == ThingKind.TieDown).Skip(1).ToList()) a.Ground.Things.Remove(h);
+        var first = Visit(a, land, leave); Assert.Null(a.Approve(first)); return (a, first);
+    }
+    static Trip Easy(Trip t) { t.Limit = 1e9; t.Refused = 2e9; return t; }
+
+    [Fact]
+    public void A_full_tie_down_says_when_it_comes_free()
+    {
+        var (a, first) = OneSpot(600, 660); var v = Easy(Visit(a, 650, 780));
+        string why = a.CantApprove(v)!; Assert.Contains($"before 11:00, when {first.Name} takes off", why); Assert.Contains("From 11:20", why); Assert.Contains(why, a.Clashes(v));
+        Assert.Contains("before 11:00", a.CantPropose(v, 655, 780)); Assert.Null(a.CantPropose(v, 660, 780)); Assert.NotNull(a.Tight(v, 660, 780)); Assert.NotNull(a.Tight(v, 675, 780)); Assert.Null(a.Tight(v, 680, 780));
+        // Here only leaving earlier helps
+        var early = Easy(Visit(a, 480, 620)); why = a.CantApprove(early)!; Assert.Contains($"until 10:00, when {first.Name} lands", why); Assert.Contains("until 10:00", a.CantPropose(early, 480, 605)); Assert.Null(a.CantPropose(early, 480, 595)); Assert.Contains(first.Name, a.Tight(early, 480, 595)); Assert.Null(a.Tight(early, 480, 590));
+    }
+
+    [Fact]
+    public void A_tie_down_can_be_booked_tightly_with_a_warning()
+    {
+        var (a, first) = OneSpot(600, 660); var v = Visit(a, 670, 780); Assert.Null(a.CantApprove(v)); Assert.StartsWith("Tight", Assert.Single(a.Clashes(v))); Assert.Contains(first.Name, a.Tight(v)); Assert.True(a.NearestFree(v)!.First >= 680);
+        Assert.Null(a.Approve(v)); Assert.Equal(first.Spot, v.Spot); Easy(first); Assert.NotNull(a.CantPropose(first, 600, 675)); Assert.Null(a.CantPropose(first, 600, 665));
+        float good = a.Goodwill; Until(a, 700, null, () => { foreach (var x in a.Asking.ToList()) a.Decline(x); a.Coming.Clear(); }); Assert.True(first.Moves[1].Done); Assert.True(v.Moves[0].Done); Assert.True(v.Moves[0].SpotWait <= FieldTuning.SpotPatience);
+    }
+
+    /// <summary>With one taxiway for everyone, a plane that waits for a tie-down must never be in the way of the one that has to leave it.</summary>
+    [Theory, InlineData(12, false), InlineData(30, false), InlineData(12, true), InlineData(80, false)]
+    public void A_late_plane_and_the_one_waiting_for_its_tie_down_both_get_through(int late, bool putOff)
+    {
+        // First on its own, to see that nobody holds it back later
+        double alone = LeavesAt(late, putOff, false), both = LeavesAt(late, putOff, true); Assert.True(both < alone + 2, $"it left at {alone:F0} alone, but at {both:F0} with someone waiting");
+    }
+    static double LeavesAt(int late, bool putOff, bool waiting)
+    {
+        var (a, first) = OneSpot(600, 660); var v = Visit(a, 670, 780); if (waiting) Assert.Null(a.Approve(v)); else a.Trips.Remove(v); Party? kept = null; float was = a.Goodwill; HashSet<int> outWay = [], inWay = [];
+        void Each()
+        {
+            foreach (var x in a.Asking.ToList()) a.Decline(x); a.Coming.Clear();
+            if (a.Now < 660 + late) { if (a.Parties.Find(p => p.Trip == first.Id && a.Now > 640) is { } p) { kept = p; a.Parties.Remove(p); } }
+            else if (kept is not null) { if (!a.Parties.Exists(p => p.Trip == first.Id)) { kept.State = PartyState.Aboard; a.Parties.Add(kept); } kept = null; if (putOff) first.Moves[1].At = 690; }
+            var (one, two) = (a.Crafts.Find(c => c.Trip == first.Id), a.Crafts.Find(c => c.Trip == v.Id));
+            if (one is { State: CraftState.Taxiing } && first.Moves[0].Done) outWay.UnionWith(one.Route); if (two is { State: CraftState.Taxiing or CraftState.Landing } && !v.Moves[1].Started) inWay.UnionWith(two.Route);
+            if (one is { At: not 0 } && first.Moves[0].Done && two is not null) { Assert.Equal(CraftState.Circling, two.State); if (a.Now > 671) Assert.Contains("still on its tie-down", two.Why); }
+        }
+        Until(a, 850, null, Each); Assert.True(first.Moves[1].Done, "the first never left"); if (!waiting) return first.Moves[1].From; Assert.Equal(TripState.Over, v.State); Assert.True(a.Goodwill < was + 1);
+        if (late > 60) { Assert.False(v.Moves[0].Done); Assert.Equal("couldn't land", v.Off); return first.Moves[1].From; }
+        Assert.True(v.Moves[0].Done && v.Moves[1].Done); Assert.NotEmpty(outWay.Intersect(inWay)); Assert.InRange(v.Moves[0].SpotWait, 0.1, late + 25); Assert.DoesNotContain(a.Crafts, c => c.Trip == first.Id || c.Trip == v.Id); return first.Moves[1].From;
+    }
 }

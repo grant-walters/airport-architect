@@ -94,14 +94,14 @@ public sealed partial class Aerodrome
         if (!m.Landing) foreach (var x in Parties) if (x.Trip == t.Id) GoHome(x);
         foreach (var (x, at) in new[] { (t.Moves[0], first), (t.Moves[^1], second) }) if (!x.Done && x.At != at) { Agreed(t, x, at); x.At = at; x.Wanted = null; }
         m.HeldBy = s.Word; m.HeldFrom = was;
-        if (t.Visitor && !t.Moves[0].Done && FreeSpot(t, first, second + Unsure(t)) is { } spot) t.Spot = spot.Id;
+        if (t.Visitor && !t.Moves[0].Done && AnySpot(t, first, second + Unsure(t)) is { } spot) t.Spot = spot.Id;
         if (here && DayOf(m.At) > DayOf(was)) Earn(MoneyKind.VisitorParking, NightFee(t) * (DayOf(m.At) - DayOf(was)));
         if (!t.MovingIn) Please(t, FieldTuning.WaitedOut);
         Measure(t);
         Tell($"{t.Name} can't {(m.Landing ? "land" : "take off")} at {Planner.Clock(was % 1440)} because {why}, and will {(m.Landing ? "land" : "leave")} {When(m.At)} instead.", 0, Ground.Find(t.Spot)?.Center);
         if (!here) return;
         // Whoever has its spot next gets another one, or comes later if there is none.
-        for (int i = 0; i < 9 && MakeRoom(t, m.At, true) is { } next; i++)
+        for (int i = 0; i < 9 && MakeRoom(t, m.At, true, tight: false) is { } next; i++)
         {
             if (next.Moves[0].Started) { StaysOn(t, m.At); return; }
             WaitOut(next, next.Moves[0], s, m.At + 10, $"{t.Name} is still on the only spot for it, held up by the {s.Word}");
