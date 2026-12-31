@@ -13,7 +13,7 @@ public enum FieldTool { Select, Move, Remove, DirtTaxiway, Taxiway, Road, Thing,
 public partial class FieldScreen : Node3D
 {
     public readonly Main Main; public Aerodrome A; readonly string slot;
-    public CameraRig Camera = null!; public FieldView View = null!; FieldHud hud = null!;
+    public CameraRig Camera = null!; public FieldView View = null!; FieldHud hud = null!; FieldSound sound = null!;
     public float Speed = 1; float steady = 1; public bool Paused = true;
     /// <summary>Drops to 1× whenever somebody asks for something.</summary>
     public bool SlowForRequests;
@@ -30,7 +30,7 @@ public partial class FieldScreen : Node3D
 
     public override void _Ready()
     {
-        View = new FieldView(); AddChild(View); Camera = new CameraRig(); AddChild(Camera);
+        View = new FieldView(); AddChild(View); Camera = new CameraRig(); AddChild(Camera); AddChild(sound = new FieldSound());
         var park = A.Ground.Things.Find(t => t.Kind == ThingKind.TieDown)?.Center ?? default; Camera.Set(new(park.X + 45, 0, park.Y - 8), 0, 47, 150);
         hud = new FieldHud(this); AddChild(hud);
         A.Paid = (at, sum) => { if (IsInsideTree()) Float(at, sum); };
@@ -90,6 +90,7 @@ public partial class FieldScreen : Node3D
             if (!A.StageDone && A.Ticks % 50 < 5 && A.NextStage().All(r => r.Done)) { A.StageDone = true; Paused = true; hud.Open(FieldWindow.Next); }
         }
         View.Draw(A, (float)Math.Clamp(carry / Tuning.Tick, 0, 1), sdt, Camera.Cam.GlobalPosition, Chosen);
+        sound.Hear(A, (float)delta, Paused ? 0 : Speed, Camera.Cam.GlobalPosition);
         double now = Time.GetTicksMsec() / 1000.0;
         for (int i = floating.Count - 1; i >= 0; i--) { var (l, born) = floating[i]; float k = (float)(now - born) / 2.2f; if (k >= 1) { l.QueueFree(); floating.RemoveAt(i); continue; } l.Position += Vector3.Up * (float)delta * 5; l.Modulate = Ui.Good with { A = 1 - k * k }; }
         Finished(); DrawPlans();

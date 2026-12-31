@@ -1,0 +1,231 @@
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+
+namespace AirportGame;
+
+public enum Noise { PropIdle, PropRun, Turbine, Pickup, Car, Pump, Wind, Crickets, Starter, Stop, Squeak, Thump, Door, Hammer1, Hammer2, Hammer3, Metal, Saw, Shovel1, Shovel2, Tamp, Robin, Whistle, Trill, Lark, Dove, Chirp, Owl }
+
+/// <summary>
+/// Works out every airfield sound from sine waves and random noise, so the game holds no recordings and no sound files.
+/// It knows nothing about Godot. Loops have no seam: whatever runs past the end carries on at the start.
+/// How each one is built is a guess at what the real thing sounds like. The engine and propeller speeds are typical real ones.
+/// </summary>
+public static class SoundMaker
+{
+    public const int Rate = 44100;
+    /// <summary>Loops play round and round. Stereo ones hold left and right in turn.</summary>
+    public sealed record Clip(float[] Data, bool Loop, bool Stereo)
+    {
+        /// <summary>The same as 16-bit samples, which is what the audio engine takes.</summary>
+        public byte[] Samples { get; } = Pack(Data);
+        static byte[] Pack(float[] d) { var b = new byte[d.Length * 2]; for (int i = 0; i < d.Length; i++) { short s = (short)(Math.Clamp(d[i], -1, 1) * short.MaxValue); b[i * 2] = (byte)s; b[i * 2 + 1] = (byte)(s >> 8); } return b; }
+    }
+
+    static Task<Dictionary<Noise, Clip>>? all;
+    /// <summary>Made once, on other cores, the first time somebody needs them.</summary>
+    public static Task<Dictionary<Noise, Clip>> All => all ??= Task.Run(() =>
+    {
+        var kinds = Enum.GetValues<Noise>(); var made = new Clip[kinds.Length]; Parallel.For(0, kinds.Length, i => made[i] = Make(kinds[i]));
+        var d = new Dictionary<Noise, Clip>(); for (int i = 0; i < kinds.Length; i++) d[kinds[i]] = made[i]; return d;
+    });
+
+    public static Clip Make(Noise n)
+    {
+        var r = new Random(100 + (int)n);
+        return n switch
+        {
+            Noise.PropIdle => Loop(Engine(r, 900, 4, 2, rough: 0.3f, thump: 95, air: 0.9f, buzz: 0.25f), 2600),
+            Noise.PropRun => Loop(Engine(r, 2400, 4, 2, rough: 0.12f, thump: 150, air: 0.55f, buzz: 0.8f), 3600),
+            Noise.Turbine => Loop(Turbine(r), 7000),
+            Noise.Pickup => Loop(Wheels(r, 1350, 6, 0.8f), 3200), Noise.Car => Loop(Wheels(r, 1650, 4, 1.3f), 3000),
+            Noise.Pump => Loop(PumpHum(r), 1800),
+            Noise.Wind => Wind(r), Noise.Crickets => Crickets(r),
+            Noise.Starter => Shot(Starter(r)), Noise.Stop => Shot(Stop(r)), Noise.Squeak => Shot(Squeak(r)), Noise.Thump => Shot(Thump(r)), Noise.Door => Shot(Door(r)),
+            Noise.Hammer1 => Shot(Knock(r, 410, 1)), Noise.Hammer2 => Shot(Knock(r, 465, 0.9f)), Noise.Hammer3 => Shot(Knock(r, 365, 1.1f)), Noise.Metal => Shot(Metal(r)),
+            Noise.Saw => Shot(Saw(r)), Noise.Shovel1 => Shot(Shovel(r, 0.26f)), Noise.Shovel2 => Shot(Shovel(r, 0.34f)), Noise.Tamp => Shot(Tamp(r)),
+            _ => Shot(Voice(n, r)),
+        };
+    }
+
+    // ---- Small tools ----
+
+    static float[] Room(float seconds) => new float[(int)(seconds * Rate)];
+    static float Rand(Random r) => r.NextSingle() * 2 - 1;
+    static float Sin(double turns) => (float)Math.Sin(turns * Math.Tau);
+    static float[] Hiss(Random r, int n) { var b = new float[n]; for (int i = 0; i < n; i++) b[i] = Rand(r); return b; }
+
+    enum Pass { Low, High, Band }
+    /// <summary>A two-pole filter. Round it twice for a loop, so that the end already leads into the start.</summary>
+    static float[] Filter(float[] x, Pass kind, float hz, float q = 0.7f, bool loop = false)
+    {
+        double w = Math.Tau * hz / Rate, c = Math.Cos(w), a = Math.Sin(w) / (2 * q), a0 = 1 + a, b0, b1, b2;
+        (b0, b1, b2) = kind switch { Pass.Low => ((1 - c) / 2, 1 - c, (1 - c) / 2), Pass.High => ((1 + c) / 2, -(1 + c), (1 + c) / 2), _ => (a, 0, -a) };
+        double x1 = 0, x2 = 0, y1 = 0, y2 = 0; var y = new float[x.Length];
+        for (int round = loop ? 0 : 1; round < 2; round++) for (int i = 0; i < x.Length; i++) { double v = (b0 * x[i] + b1 * x1 + b2 * x2 + 2 * c * y1 - (1 - a) * y2) / a0; x2 = x1; x1 = x[i]; y2 = y1; y1 = v; y[i] = (float)v; }
+        return y;
+    }
+    static void Mix(float[] to, float[] from, float loud, int at = 0) { for (int i = 0; i < from.Length && at + i < to.Length; i++) to[at + i] += from[i] * loud; }
+
+    /// <summary>Evens out loudness by what the ear and small speakers pick up, which leaves out the deepest part.</summary>
+    static float[] Even(float[] b, float rms)
+    {
+        double sum = 0; foreach (float v in Filter(b, Pass.High, 160)) sum += v * v; float k = rms / MathF.Max(1e-6f, (float)Math.Sqrt(sum / b.Length)), top = 0;
+        foreach (float v in b) top = MathF.Max(top, MathF.Abs(v * k)); if (top > 0.95f) k *= 0.95f / top;
+        for (int i = 0; i < b.Length; i++) b[i] *= k; return b;
+    }
+    static Clip Loop(float[] b, float soften) => new(Even(Filter(Filter(b, Pass.Low, soften, 0.6f, true), Pass.High, 45, 0.7f, true), 0.13f), true, false);
+    /// <summary>A sound that plays once, as loud as it goes, with its ends faded so that it never clicks.</summary>
+    static Clip Shot(float[] b)
+    {
+        float top = 1e-6f; foreach (float v in b) top = MathF.Max(top, MathF.Abs(v)); int fade = Rate / 50;
+        for (int i = 0; i < b.Length; i++) b[i] *= 0.9f / top * MathF.Min(1, i / 40f) * MathF.Min(1, (b.Length - 1 - i) / (float)fade);
+        return new(b, false, false);
+    }
+
+    // ---- Engines ----
+
+    /// <summary>One bang in a cylinder: a low thump and a puff, dying away. In a loop it runs on over the end.</summary>
+    static void Bang(float[] b, double at, float loud, float hz, float die, float puff, Random r, bool loop = true)
+    {
+        int from = (int)(at * Rate), n = (int)(Rate * 7 / die); float soft = 0;
+        for (int i = 0; i < n; i++)
+        {
+            int k = from + i; if (k >= b.Length) { if (!loop) return; k %= b.Length; }
+            float t = i / (float)Rate; soft += (Rand(r) - soft) * 0.22f;
+            b[k] += loud * MathF.Exp(-t * die) * MathF.Min(1, i / 30f) * (Sin(hz * t * (1 - t * 3)) + 0.45f * Sin(hz * 2.7 * t) + puff * soft);
+        }
+    }
+
+    /// <summary>A piston engine with a propeller. Every cylinder is a little different, which is what makes it sound alive.</summary>
+    static float[] Engine(Random r, float rpm, int cylinders, int blades, float rough, float thump, float air, float buzz)
+    {
+        const int seconds = 4; var b = Room(seconds); double turn = 60.0 / rpm, gap = turn * 2 / cylinders; int bangs = (int)Math.Round(seconds / gap); float[] each = new float[cylinders]; for (int i = 0; i < cylinders; i++) each[i] = 1 - r.NextSingle() * rough * 1.6f;
+        for (int i = 0; i < bangs; i++) Bang(b, i * gap + Math.Max(0, Rand(r) * gap * rough * 0.12), each[i % cylinders] * (1 + Rand(r) * rough * 0.5f), thump * (1 + Rand(r) * 0.04f), 18 + rpm / 34, 1.5f, r);
+        // The propeller: a buzz at the speed the blades go by, and air that comes and goes with them.
+        double pass = blades / turn; var wash = Filter(Filter(Hiss(r, b.Length), Pass.Band, 620, 0.5f, true), Pass.Low, 2400, 0.7f, true);
+        for (int i = 0; i < b.Length; i++)
+        {
+            double t = i / (double)Rate, p = t * pass; float slow = 1 + 0.08f * Sin(t / seconds * 3) + 0.06f * Sin(t / seconds * 7), v = 0;
+            for (int h = 1; h <= 12; h++) v += Sin(p * h + h * h * 0.13) * MathF.Pow(h, -0.7f);
+            b[i] += buzz * v * slow * 0.55f + air * wash[i] * 2.2f * (0.55f + 0.45f * Sin(p)) * slow;
+        }
+        return b;
+    }
+
+    /// <summary>A turboprop: three smooth blades, a rush of air and a faint whine.</summary>
+    static float[] Turbine(Random r)
+    {
+        const int seconds = 4; var b = Room(seconds); var rush = Filter(Filter(Hiss(r, b.Length), Pass.Band, 1500, 0.45f, true), Pass.Low, 5000, 0.7f, true);
+        for (int i = 0; i < b.Length; i++)
+        {
+            double t = i / (double)Rate, p = t * 90; float v = 0, slow = 1 + 0.07f * Sin(t / seconds * 5); for (int h = 1; h <= 9; h++) v += Sin(p * h + h * h * 0.21) * MathF.Pow(h, -1.15f);
+            float sway = 0.35f * Sin(t / seconds * 2); b[i] = v * 0.7f * slow + rush[i] * 1.5f * (0.8f + 0.2f * Sin(p)) + 0.045f * Sin(2750 * t + sway) + 0.022f * Sin(4125 * t + sway * 1.5);
+        }
+        return b;
+    }
+
+    /// <summary>A car or pickup on gravel: a soft engine, tyres, and small stones.</summary>
+    static float[] Wheels(Random r, float rpm, int cylinders, float stones)
+    {
+        const int seconds = 4; var b = Room(seconds); double gap = 120.0 / rpm / cylinders; int bangs = (int)Math.Round(seconds / gap);
+        for (int i = 0; i < bangs; i++) Bang(b, i * (seconds / (double)bangs), 0.55f * (1 + Rand(r) * 0.12f), 105, 60, 0.5f, r);
+        Mix(b, Filter(Hiss(r, b.Length), Pass.Band, 260, 0.6f, true), 1.3f);
+        var click = new float[b.Length]; for (int i = 0; i < seconds * 420; i++) click[r.Next(click.Length)] += Rand(r) * (r.NextSingle() < 0.08f ? 2.6f : 1);
+        Mix(b, Filter(click, Pass.Band, 1500, 0.9f, true), 7 * stones); return b;
+    }
+
+    static float[] PumpHum(Random r)
+    {
+        var b = Room(2); for (int i = 0; i < b.Length; i++) { double t = i / (double)Rate; b[i] = (Sin(120 * t) + 0.6f * Sin(240 * t) + 0.35f * Sin(360 * t) + 0.12f * Sin(29 * 12 * t)) * (1 + 0.1f * Sin(8 * t)); }
+        Mix(b, Filter(Hiss(r, b.Length), Pass.Band, 700, 0.8f, true), 0.9f); return b;
+    }
+
+    static float[] Starter(Random r)
+    {
+        var b = Room(1.5f); var grind = Filter(Hiss(r, b.Length), Pass.Band, 900, 1.2f);
+        for (int i = 0; i < b.Length; i++) { float t = i / (float)Rate, on = MathF.Min(1, t * 20) * MathF.Min(1, MathF.Max(0, (0.95f - t) * 12)), load = 0.55f + 0.45f * Sin(7.5 * t); b[i] = on * load * (0.35f * Sin(310 * t + 0.5 * Sin(7.5 * t)) + 0.16f * Sin(620 * t) + grind[i] * 0.8f); }
+        double at = 0.72; for (int i = 0; i < 16; i++) { Bang(b, at, 0.5f + r.NextSingle() * 0.6f, 100, 42, 1.7f, r, false); at += 0.075 - i * 0.0025 + r.NextSingle() * 0.018; }      // it catches
+        return b;
+    }
+    static float[] Stop(Random r) { var b = Room(1.3f); double at = 0; for (int i = 0; i < 15; i++) { Bang(b, at, 0.9f * MathF.Pow(0.87f, i), 92 - i * 2, 40, 1.4f, r, false); at += 0.036 + i * i * 0.00085; } return b; }
+
+    // ---- Knocks and scrapes ----
+
+    static void Ring(float[] b, float from, float loud, float die, params float[] hz) { for (int i = (int)(from * Rate); i < b.Length; i++) { float t = i / (float)Rate - from, v = 0; for (int k = 0; k < hz.Length; k++) v += Sin(hz[k] * t) * MathF.Exp(-t * die * (1 + k * 0.7f)) / (1 + k * 0.6f); b[i] += v * loud; } }
+    static void Puff(float[] b, Random r, float from, float seconds, float loud, float hz, float q, float rise = 0.004f)
+    {
+        var h = Filter(Hiss(r, (int)(seconds * Rate)), Pass.Band, hz, q); for (int i = 0; i < h.Length; i++) { float t = i / (float)Rate; h[i] *= MathF.Min(1, t / rise) * MathF.Pow(1 - i / (float)h.Length, 2); }
+        Mix(b, h, loud, (int)(from * Rate));
+    }
+    static float[] Squeak(Random r) { var b = Room(0.42f); Puff(b, r, 0, 0.17f, 2.2f, 1250, 5, 0.012f); Puff(b, r, 0.05f, 0.2f, 1.4f, 960, 6, 0.02f); Ring(b, 0.01f, 0.22f, 26, 88, 150); return b; }
+    static float[] Thump(Random r) { var b = Room(0.6f); Ring(b, 0, 0.9f, 20, 84, 138); Puff(b, r, 0, 0.5f, 1.6f, 620, 0.6f, 0.02f); Ring(b, 0.13f, 0.4f, 24, 92, 160); return b; }
+    static float[] Door(Random r) { var b = Room(0.32f); Ring(b, 0, 0.9f, 32, 118, 205, 330); Puff(b, r, 0, 0.07f, 1.3f, 900, 0.8f); Puff(b, r, 0.035f, 0.05f, 0.6f, 2100, 1); return b; }
+    static float[] Knock(Random r, float hz, float size) { var b = Room(0.22f); Ring(b, 0, 0.8f, 42 / size, hz, hz * 2.31f, hz * 3.9f); Puff(b, r, 0, 0.03f, 1.6f, 1900, 0.6f, 0.0005f); Ring(b, 0, 0.45f, 30, 150); return b; }
+    static float[] Metal(Random r) { var b = Room(0.5f); Ring(b, 0, 0.5f, 11, 1130, 1790, 2870); Ring(b, 0, 0.6f, 45, 420); Puff(b, r, 0, 0.02f, 0.9f, 2600, 0.7f, 0.0005f); return b; }
+    static float[] Saw(Random r)
+    {
+        var b = Room(1.5f); float at = 0.02f; for (int i = 0; i < 5; i++) { bool push = i % 2 == 0; float len = push ? 0.25f : 0.2f; var h = Filter(Hiss(r, (int)(len * Rate)), Pass.Band, push ? 2100 : 2700, 1.1f); for (int k = 0; k < h.Length; k++) { float x = k / (float)h.Length; h[k] *= MathF.Sin(x * MathF.PI) * (0.7f + 0.3f * Sin(k / (double)Rate * 95)); } Mix(b, h, push ? 1 : 0.55f, (int)(at * Rate)); at += len + 0.04f; }
+        return b;
+    }
+    static float[] Shovel(Random r, float stroke)
+    {
+        var b = Room(1.15f); var h = Filter(Hiss(r, (int)(stroke * Rate)), Pass.Band, 1400, 0.8f); for (int k = 0; k < h.Length; k++) { float x = k / (float)h.Length; h[k] *= x * x * MathF.Min(1, (1 - x) * 8) * (0.6f + 0.4f * r.NextSingle()); } Mix(b, h, 1.5f);
+        var fall = new float[(int)(0.42f * Rate)]; for (int i = 0; i < 90; i++) { float x = r.NextSingle(); fall[(int)(x * x * (fall.Length - 1))] += Rand(r) * (1 - x) * 9; }      // earth landing on the heap
+        Mix(b, Filter(fall, Pass.Band, 1000, 0.7f), 1, (int)((stroke + 0.28f) * Rate)); Ring(b, stroke + 0.29f, 0.12f, 30, 105); return b;
+    }
+    static float[] Tamp(Random r) { var b = Room(1.6f); for (int i = 0; i < 17; i++) { float at = 0.02f + i * 0.082f, k = MathF.Min(1, (i + 1) / 4f) * MathF.Min(1, (17 - i) / 4f); Ring(b, at, 0.55f * k, 45, 98, 190); Puff(b, r, at, 0.05f, 0.9f * k, 480, 0.7f); } return b; }
+
+    // ---- Countryside ----
+
+    static Clip Wind(Random r)
+    {
+        const int seconds = 16; int n = seconds * Rate; var both = new float[n * 2];
+        for (int side = 0; side < 2; side++)
+        {
+            var low = Filter(Filter(Hiss(r, n), Pass.Low, 330, 0.6f, true), Pass.High, 70, 0.6f, true); var leaves = Filter(Hiss(r, n), Pass.Band, 2300, 0.5f, true);
+            for (int i = 0; i < n; i++) { double t = i / (double)n - side * 0.02; float gust = 0.75f + 0.11f * Sin(t * 2 + 0.1) + 0.08f * Sin(t * 3 + 0.4) + 0.05f * Sin(t * 7); both[i * 2 + side] = low[i] * 2.4f * gust + leaves[i] * 0.42f * gust * gust; }
+        }
+        return new(Even(both, 0.07f), true, true);
+    }
+
+    static Clip Crickets(Random r)
+    {
+        const int seconds = 12; int n = seconds * Rate; var both = new float[n * 2];
+        foreach (var (hz, times, pulses, pan, loud) in new[] { (4150f, 17, 3, 0.25f, 1f), (4480f, 21, 3, 0.8f, 0.6f), (3850f, 13, 4, 0.55f, 0.45f), (4700f, 15, 2, 0.05f, 0.3f) })      // each keeps its own time
+            for (int k = 0; k < times; k++) for (int p = 0; p < pulses; p++)
+            {
+                int from = (int)((k + Rand(r) * 0.03f + 0.1f) * n / times + p * 0.034 * Rate), len = (int)(0.022f * Rate);
+                for (int i = 0; i < len; i++) { float x = i / (float)len, v = Sin(hz * i / Rate) * MathF.Pow(MathF.Sin(x * MathF.PI), 1.5f) * loud; int at = (from + i) % n; both[at * 2] += v * (1 - pan); both[at * 2 + 1] += v * pan; }
+            }
+        return new(Even(both, 0.05f), true, true);
+    }
+
+    /// <summary>A whistled note that slides from one pitch to another, with an optional quick wobble.</summary>
+    static float Note(float[] b, float at, float len, float from, float to, float loud = 1, float wobble = 0, float rate = 0, float over = 0.12f)
+    {
+        double turn = 0; int start = (int)(at * Rate), n = (int)(len * Rate);
+        for (int i = 0; i < n && start + i < b.Length; i++)
+        {
+            float x = i / (float)n, hz = from + (to - from) * x + wobble * Sin(rate * i / Rate); turn += hz / Rate; float shape = MathF.Min(1, x * 6) * MathF.Min(1, (1 - x) * 3.5f); shape *= shape;
+            b[start + i] += loud * shape * (Sin(turn) + over * Sin(turn * 2));
+        }
+        return at + len;
+    }
+
+    static float[] Voice(Noise n, Random r)
+    {
+        var b = Room(3.2f); float t = 0.02f;
+        switch (n)
+        {
+            case Noise.Robin: foreach (var (a, c, w) in new[] { (2100f, 2700f, 160f), (2900f, 2300f, 120f), (2200f, 2500f, 220f), (3000f, 2450f, 90f), (2050f, 2650f, 180f), (2750f, 2250f, 120f) }) t = Note(b, t, 0.2f + r.NextSingle() * 0.08f, a, c, 0.8f + r.NextSingle() * 0.2f, w, 24) + 0.13f + r.NextSingle() * 0.12f; break;
+            case Noise.Whistle: t = Note(b, t, 0.42f, 3850, 3800, 1, 0, 0, 0.03f) + 0.09f; t = Note(b, t, 0.24f, 3400, 3380, 0.85f, 0, 0, 0.03f) + 0.03f; Note(b, t, 0.26f, 3390, 3340, 0.8f, 0, 0, 0.03f); break;
+            case Noise.Trill: for (int i = 0; i < 3; i++) t = Note(b, t, 0.09f, 3300, 3700, 0.7f) + 0.14f; for (int i = 0; i < 13; i++) t = Note(b, t, 0.042f, 4500, 3700, 0.75f - i * 0.03f) + 0.022f; break;
+            case Noise.Lark: foreach (var (a, c, l) in new[] { (3150f, 3000f, 0.3f), (3750f, 3300f, 0.26f), (2850f, 2750f, 0.2f), (3300f, 2550f, 0.22f), (2650f, 2100f, 0.34f) }) t = Note(b, t, l, a, c, 0.9f, 0, 0, 0.06f) + 0.05f; break;
+            case Noise.Dove: t = Note(b, t, 0.34f, 430, 560, 0.6f, 0, 0, 0.1f); t = Note(b, t - 0.05f, 0.4f, 580, 450, 1, 0, 0, 0.1f) + 0.22f; for (int i = 0; i < 3; i++) t = Note(b, t, 0.36f, 465, 440, 0.8f - i * 0.08f, 0, 0, 0.1f) + 0.2f; break;
+            case Noise.Chirp: for (int i = 0; i < 3; i++) t = Note(b, t, 0.07f, 3000 + r.Next(400), 4300, 0.8f) + 0.12f + r.NextSingle() * 0.1f; break;
+            default: t = Note(b, t, 0.3f, 330, 325, 0.8f) + 0.28f; t = Note(b, t, 0.16f, 330, 330, 0.7f) + 0.09f; t = Note(b, t, 0.42f, 340, 322, 1) + 0.3f; Note(b, t, 0.42f, 332, 315, 0.85f); break;
+        }
+        return b;
+    }
+}
