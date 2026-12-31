@@ -25,7 +25,7 @@ public partial class Daylight : Node3D
     DirectionalLight3D sun = null!; readonly DirectionalLight3D flash = new() { LightColor = new("b9c8ff"), SkyMode = DirectionalLight3D.SkyModeEnum.LightOnly, Visible = false };
     Godot.Environment env = null!;
     ShaderMaterial sky = null!;
-    double? fixedMinute; (double, Conditions, float, float) shown = (double.NaN, default, 0, 0);
+    double? fixedMinute; (double, Conditions, float, float, float, Quality) shown = (double.NaN, default, 0, 0, 0, default);
     /// <summary>Rain, fog and wind. Only a picture so far.</summary>
     public Weather Weather { get; private set; } = null!;
     /// <summary>Hills, mountains and the town. Null in the showroom.</summary>
@@ -71,7 +71,8 @@ public partial class Daylight : Node3D
     public void SetTime(double minute)
     {
         minute = fixedMinute ?? minute; var w = Weather.Now;      // only when the clock, the weather or the height that thins fog changed: every change also makes the sky light the world again
-        var now = (minute, w, Weather.Wet, w.Fog > 0 || w.Rain > 0 ? GetViewport().GetCamera3D()?.GlobalPosition.Y ?? 50 : 0); if (now == shown) return; shown = now;
+        var now = (minute, w, Weather.Wet, w.Fog > 0 || w.Rain > 0 ? GetViewport().GetCamera3D()?.GlobalPosition.Y ?? 50 : 0, Weather.Lightning.Light, Graphics.Light); Mirror.Update(Weather.Wet); if (now == shown)      // a flash fades and quality may change while the game is paused
+            return; shown = now;
         float hour = (float)(minute / 60 % 24), t = (hour - Sunrise) / (Sunset - Sunrise);
         float high = t is >= 0 and <= 1 ? NoonHeight * MathF.Sin(t * MathF.PI) : -MathF.Min(40, 12.5f * (t < 0 ? -t : t - 1) * 12.6f);
         int i = 0; while (i < Looks.Length - 2 && Looks[i + 1].Sun < high) i++;
@@ -88,14 +89,14 @@ public partial class Daylight : Node3D
         bool moon = high < -3;
         var from = moon ? moonDir : Dir(Mathf.Lerp(-1.75f, 1.75f, Mathf.Clamp(t, 0, 1)), Mathf.DegToRad(MathF.Max(8, high)));
         sun.LookAtFromPosition(from * 100, Vector3.Zero, Vector3.Up);
-        sun.LightEnergy = moon ? 0.34f * Mathf.Clamp((-3 - high) / 6, 0, 1) : F(l => l.Energy);
+        sun.LightEnergy = moon ? 0.34f * Mathf.Clamp((-3 - high) / 6, 0, 1) : F(l => l.Energy) * Mathf.Clamp((high + 3) / 5, 0, 1);      // gone by the time the moon takes over
         sun.LightColor = moon ? new Color("9db4e6") : C(l => l.Light);
         sky.SetShaderParameter("top", C(l => l.Top)); sky.SetShaderParameter("horizon", C(l => l.Horizon)); sky.SetShaderParameter("glow", C(l => l.Glow));
         sky.SetShaderParameter("ground", C(l => l.Horizon).Darkened(0.45f)); sky.SetShaderParameter("cloud_lit", C(l => l.CloudLit)); sky.SetShaderParameter("cloud_dark", C(l => l.CloudDark));
         sky.SetShaderParameter("sun_dir", sunDir); sky.SetShaderParameter("moon_dir", moonDir); sky.SetShaderParameter("stars", Mathf.Clamp((-4 - high) / 8, 0, 1)); sky.SetShaderParameter("drift", hour * 0.35f);
         env.AmbientLightColor = C(l => l.Shade); env.AmbientLightEnergy = F(l => l.Ambient); env.TonemapExposure = F(l => l.Exposure);
         env.FogLightColor = C(l => l.Horizon); env.FogLightEnergy = 0.8f; env.FogSunScatter = 0.05f;
-        LightPools.Dark = Night > 0.05f; Horizon?.SetNight(Night); Mirror.Update(Weather.Wet); LightPoints.Shining = Weather.Wet > 0.03f && Night > 0.1f;
+        LightPools.Dark = Night > 0.05f; Horizon?.SetNight(Night); LightPoints.Shining = Weather.Wet > 0.03f && Night > 0.1f;
         Cover(C(l => l.Top), C(l => l.Horizon), C(l => l.Shade), C(l => l.CloudLit), C(l => l.CloudDark), moon);
     }
 

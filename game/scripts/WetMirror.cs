@@ -29,7 +29,7 @@ public partial class WetMirror : Node
     public void Update(float wet)
     {
         bool want = wet > 0.02f && Graphics.Reflections >= Quality.High && GetViewport().GetCamera3D() is not null;
-        if (want != on) { on = want; view.RenderTargetUpdateMode = on ? SubViewport.UpdateMode.Always : SubViewport.UpdateMode.Disabled; foreach (var m in grounds) m.SetShaderParameter("mirror_on", on ? 1f : 0f); }
+        if (want != on) { on = want; view.RenderTargetUpdateMode = on ? SubViewport.UpdateMode.Always : SubViewport.UpdateMode.Disabled; foreach (var m in grounds) m.SetShaderParameter("mirror_on", on ? 1f : 0f); if (!on) view.Size = new(16, 16); }      // and gives its memory back
     }
 
     public override void _Process(double delta)
