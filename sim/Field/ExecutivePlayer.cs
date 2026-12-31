@@ -54,6 +54,8 @@ public sealed class ExecutivePlayer(Aerodrome a, bool careful = true)
             case 19: Room("catering"); break;
             case 20: Room("car"); break;
             case 21: Room("rooms"); break;
+            case 22: Try("taxiway", 1500, () => a.OrderSurface(Row(95, 98, 15), Cover.Taxiway)); break;
+            case 23: Thing(ThingKind.LargeStand, 95, 16); break;
         }
     }
 }
