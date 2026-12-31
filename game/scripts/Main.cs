@@ -20,7 +20,7 @@ public partial class Main : Node
 
     public override void _Ready()
     {
-        AddChild(new Sounds()); var a = OS.GetCmdlineUserArgs();
+        AddChild(new Sounds()); AddChild(new Music()); var a = OS.GetCmdlineUserArgs();
         for (int i = 0; i < a.Length; i++)
             if (a[i].StartsWith("--")) Args[a[i][2..]] = i + 1 < a.Length && !a[i + 1].StartsWith("--") ? a[i + 1] : "";
         if (Args.ContainsKey("crowdtest")) Show(new CrowdTest(this));
@@ -40,6 +40,12 @@ public partial class Main : Node
 
     /// <summary>Closing the window saves, like going to the title screen does.</summary>
     public override void _Notification(int what) { if (what != NotificationWMCloseRequest || Args.Count > 0) return; if (screen is GameScreen { Career: not null } game) game.Save(); if (screen is FieldScreen field) field.Save(); }
+
+    /// <summary>The airport's title picks the music, and the player can change it at any time.</summary>
+    public override void _Process(double delta) => Music.For(screen switch
+    {
+        FieldScreen f => AirportSim.AirportTitle.Tune(f.A.Name, f.A.Title, 1), GameScreen g => AirportSim.AirportTitle.Tune(g.Career?.Name ?? "", g.Career?.Title ?? "", g.Career?.Stage ?? 2), _ => "",
+    });
 
     void Show(Node n) { screen?.QueueFree(); screen = n; AddChild(n); }
     public void StartGame(string preset) => Show(new GameScreen(this, preset));

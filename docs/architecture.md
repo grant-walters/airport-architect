@@ -121,6 +121,7 @@ Before setting off, a plane follows who waits for whom: promises, planes queued 
 | `SoundMaker.cs` | Works out every airfield sound from sine waves and random noise when a game starts. Knows nothing about Godot |
 | `FieldSound.cs` | Plays them: what is heard from where the camera is, and how it changes with the hour and the game speed |
 | `Volumes.cs` | The volume sliders, one for each kind of sound and one for everything. Halfway is the balance the game was made with |
+| `Music.cs` | Plays the track that goes with the airport's title: twice round, then a quiet stretch |
 | `DemoHand.cs` | A visible mouse for filming: `--demo` with Godot's `--write-movie` |
 | `Pictures.cs` | Icons, and the pictures on the build menu, taken from the real models when the menu opens |
 | `GameScreen.cs` | Runs the day, building tools, undo |
@@ -139,6 +140,8 @@ Before setting off, a plane follows who waits for whom: promises, planes queued 
 | `CrowdTest.cs` | The performance test on the title screen |
 
 The airfield's sounds fade at the pace of a real clock, whatever the game speed. Machines get quieter as the clock speeds up, and at most about ten short sounds start each second. While paused, machines stop and the countryside goes on. Nature has places too: leaves rustle in the real trees, gusts travel over the open grass, and each bird sings from one tree or meadow for a while. To check a change without hearing it, record a run with `--write-movie`, which keeps the sound, and measure it. The airline stages have only the building and button sounds.
+
+Music is made ahead of time, unlike the other sounds. `python3 art/music.py field` writes `game/music/field.ogg`, and without a name it writes all five in about a minute (it needs numpy, scipy and ffmpeg). The tracks share one tune, and each title gives it its own key, pace, instruments and middle section. `art/band.py` holds the instruments. A piece is written into a circle, so echoes at the end carry on at the start and the loop has no seam. The script also reports clashing notes. Each part is set to a measured loudness, and whole tracks to about -20 LUFS. `AirportTitle.Tune` picks the track, and falls back to the usual title for the stage when none is chosen.
 
 People are one mesh with two levels of detail. They are sent to the graphics card once a simulation step, and it animates them and fills in the frames between. `docs/performance.md` explains how.
 
