@@ -158,7 +158,7 @@ godot --path game -- --play starter --until 06:50 --why MA118 --shot out.png
 
 `--tryui` clicks through the building tools, or through a first campaign day, and says which work. `--view x,z,turn,tilt,distance` places the camera, `--overlay crowding` colors the floor, `--panel review` opens a window and `--crowdtest 12` runs the performance test with 12 seconds a step.
 
-`--light 21:30` shows any hour of the day without changing the simulation, `--weather rain` shows a kind of weather (see below), `--lights on` gives the small airfield its lights, and `--nohud` hides the panels.
+`--light 21:30` shows any hour of the day without changing the simulation, `--weather rain` shows a kind of weather (see below), `--lights on` gives the small airfield its lights, and `--quality`, `--lightning` and `--town` are explained below, and `--nohud` hides the panels.
 
 ## Models and airline paint
 
@@ -185,9 +185,25 @@ Both are pictures only. No flight, price or rule knows about them yet.
 - **Colors** follow real American airfields: blue along taxiways, white along runways with amber near the end you are heading for, green at the start and red at the end. A lamp can show another color to each side. The distances between lamps and how bright they are were chosen by eye.
 - **Light on the ground** is drawn as flat shapes that multiply what is under them, not as real light sources, so hundreds cost a few draw calls. They don't light up people or vehicles.
 - **Weather.** Set `Weather.Target` to a `Conditions` and the sky changes over in some seconds. `Conditions.Named` lists clear, calm, breezy, overcast, drizzle, rain, storm, fog, haze and gale. `--weather "rain 14 180"` adds a wind speed in m/s and the direction it comes from. The default is clear.
-- **Rain** is moved by the graphics card in a box that follows the camera. The ground takes 18 seconds to get wet and 70 to dry. Lamps are mirrored where the ground is paved. The terminal, which is shown without its roof, stays dry.
-- **Fog** gets thinner when the camera is high up, so the airport can still be run in it.
-- **Wind** turns and lifts the windsock, which stands straight out at about 15 knots like real ones, and moves grass, trees, clouds, smoke, fog and rain.
+- **Rain** is moved by the graphics card, in one box near the camera and a larger one behind it. Drops under a lamp catch its light. Splashes land on paving near where the camera looks, vehicles and fast planes throw up spray, and most people outdoors open an umbrella. The ground takes 18 seconds to get wet and 70 to dry. The terminal, which is shown without its roof, stays dry: `Weather.Shelter` gets a map of the tiles that have one.
+- **Wet ground** mirrors the world. `WetMirror` draws the scene a second time from below the ground, and the ground shader lays that over itself, sharp in puddles and blurred on damp paving. Things on `Graphics.Unmirrored` are left out. It only runs while the ground is wet.
+- **Fog** gets thinner when the camera is high up, so the airport can still be run in it. At night the airport's lamps light it, and show the cones of their light.
+- **Wind** turns and lifts the windsock, which stands straight out at about 15 knots like real ones, and moves grass, trees, leaves, clouds and their shadows, smoke, fog and rain.
+- **Lightning** is off until something sets `Weather.Lightning.Amount` (0 to 1, about how often), or the game starts with `--lightning 1`. A flash swells and fades once in about a second, and the next comes at least five seconds later. `Graphics.Flashes` makes them softer or hides them (`--flashes soft`). `Weather.Flashed` is raised at each flash with its place and strength, also when it is hidden, so that thunder can follow. `--flash 1` holds one flash still for a picture.
+- **Horizon.** `Horizon.cs` makes hills, mountains and a town to the north. The hills stay low to the east and west, where runways point. `TownSize` on `FieldView` and `WorldView` goes from 1, a village, to 6, a big city. The meaning of each number is in the code: one for each stage, recreational to hub. `--town 5` shows one. The same plan is used at every size, so the town grows around what was there.
+
+### Quality levels
+
+`Graphics.cs` has four settings, each Low, Medium, High (the default) or Ultra. They can change at any time, so a settings menu only has to set them. `--quality low` sets all of them.
+
+| Setting | Low | Medium | High | Ultra |
+| --- | --- | --- | --- | --- |
+| Rain | Few drops, no splashes | About half | Most | All |
+| Reflections | Shiny ground only | Lamps are mirrored | Everything, at half size | Everything, at full size |
+| Fog | By distance only | Drifting banks, light cones | Same | Same |
+| Light | Hard shadows | Soft shadows and corners | Softer shadows | Softest, with bounced light |
+
+A rainy noon at the starter terminal takes 167 draw calls on Low, 228 on Medium and 419 on High. Reflections are the largest part, because they draw the scene twice, and they cost nothing when it is dry.
 
 None of this has been measured on a real graphics card yet.
 

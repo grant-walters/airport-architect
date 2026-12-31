@@ -35,7 +35,7 @@ public partial class FieldView : Node3D
     {
         Plan = new PlanView(); AddChild(Plan);
         paving = new Paving { Inner = 6, Outer = 3 }; AddChild(paving);
-        day = new Daylight(); AddChild(day); lamps = LightPoints.Make(this); lamps.Mirror(this, paving); lights = AirfieldLights.Make(this, paving); pools = LightPools.Make(this);
+        day = new Daylight(); AddChild(day); TownSize = 1; lamps = LightPoints.Make(this); lamps.Mirror(this, paving); lights = AirfieldLights.Make(this, paving); pools = LightPools.Make(this); Weather.Ground(paving); Weather.Lamps.Add(lights.Hanging); day.Mirror.Show(paving.Ground);
          cars = ThingBatch.Make(this); things = ThingBatch.Make(this); sites = ThingBatch.Make(this); country = new Scatter(300); AddChild(country); grass = new Scatter(90, 330, false); AddChild(grass); wires = new Scatter(90, 170, false); AddChild(wires);
         people = new PeopleView(400) { HardHat = i => builders.Contains(i), Look = i => looks.TryGetValue(i, out var l) ? (l.shirt, false, l.bag) : (Colors.White, false, false) }; AddChild(people);
         sign = new Label3D { PixelSize = 0.016f, FontSize = 90, OutlineSize = 0, Modulate = new("fff3d0"), Shaded = false, DoubleSided = false }; AddChild(sign);
@@ -286,7 +286,7 @@ public partial class FieldView : Node3D
     {
         field = a; if (shown != a.GroundVersion) { shown = a.GroundVersion; Rebuild(a); }
         DrawSites(a);
-        day.SetTime(a.Minute); bool step = tick != a.Ticks; tick = a.Ticks;
+        day.SetTime(a.Minute); Weather.Still = dt <= 0; bool step = tick != a.Ticks; tick = a.Ticks;
         lamps.Begin(); cars.Begin(); pools.Begin();
         (Vector3 at, float yaw) Between(object key, Vector3 p, float heading)
         {
@@ -313,10 +313,10 @@ public partial class FieldView : Node3D
         giveWay.Decide(dt, driving, crossers);
         foreach (var t in a.Trucks)
         {
-            var (at, face) = Drive(t, VehicleShape.Pickup, t.Pos, t.Heading, t.Path, t.Leg, alpha, dt); cars.Add("truck", at, face, null, 1, true, t.State != BuilderState.Idle); if (t.State != BuilderState.Idle) Beams(at, face, 2.6f);
+            var (at, face) = Drive(t, VehicleShape.Pickup, t.Pos, t.Heading, t.Path, t.Leg, alpha, dt); cars.Add("truck", at, face, null, 1, true, t.State != BuilderState.Idle); if (t.State != BuilderState.Idle) { Beams(at, face, 2.6f); Weather.Spray(at, face, drivers[t].Driver.Speed); }
             if (t.State == BuilderState.Working) { bool blink = a.Ticks / 6 % 2 == 0; if (blink) lamps.Add(at + new Vector3(0, 2.3f, 0), new("ffae2e"), 1.3f, 2.5f); }
         }
-        foreach (var c in a.Cars) { var (at, face) = Drive(c, VehicleShape.Car, c.Pos, c.Heading, c.Path, c.Leg, alpha, dt); cars.Add(ThingBatch.Car(c.Paint), at, face, CarColors[c.Paint % CarColors.Length], 1, true, c.State != CarState.Parked && Night > 0.2f); if (c.State != CarState.Parked) Beams(at, face, 2.2f); }
+        foreach (var c in a.Cars) { var (at, face) = Drive(c, VehicleShape.Car, c.Pos, c.Heading, c.Path, c.Leg, alpha, dt); cars.Add(ThingBatch.Car(c.Paint), at, face, CarColors[c.Paint % CarColors.Length], 1, true, c.State != CarState.Parked && Night > 0.2f); if (c.State != CarState.Parked) { Beams(at, face, 2.2f); Weather.Spray(at, face, drivers[c].Driver.Speed, 1.8f); } }
         cars.End();
         if (drivers.Count > a.Trucks.Count + a.Cars.Count) foreach (var gone in drivers.Keys.Where(k => k is Truck t ? !a.Trucks.Contains(t) : !a.Cars.Contains((Car)k)).ToList()) drivers.Remove(gone);
         if (step) People(a);
@@ -373,6 +373,8 @@ public partial class FieldView : Node3D
             puffs ??= BoxBatch.Make(this, shadows: false, shader: "puff", flat: true); dust.Add((p, 0.8f + k * 0.42f, 0.34f * (1 - k / 7f) * Mathf.Clamp(speed / 25, 0, 1)));
         }
     }
+    /// <summary>How big the town on the horizon is, 0 to 6. See <see cref="Horizon.TownSize"/>.</summary>
+    public int TownSize { set => day.Horizon!.TownSize = value; }
     bool soaked;      // spray instead of dust
     BoxBatch? puffs; readonly List<(Vector3 at, float size, float strength)> dust = [];
     public override void _Process(double delta) { if (puffs is null) return; puffs.Begin(); foreach (var (p, s, k) in dust) puffs.Add(p, Vector3.One * s, soaked ? new Color(0.78f, 0.82f, 0.85f, k) : new Color(0.62f, 0.50f, 0.36f, k)); puffs.End(); dust.Clear(); }

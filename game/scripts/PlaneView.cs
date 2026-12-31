@@ -202,9 +202,9 @@ public partial class LightPoints : MultiMeshInstance3D
     public void Mirror(Node parent, Paving paving)
     {
         var m = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/shine.gdshader"), RenderPriority = 1 }; paving.Follow(m);
-        mirror = new MultiMeshInstance3D { Multimesh = Multimesh, MaterialOverride = m, CastShadow = ShadowCastingSetting.Off, CustomAabb = CustomAabb, Visible = false }; parent.AddChild(mirror);
+        mirror = new MultiMeshInstance3D { Multimesh = Multimesh, MaterialOverride = m, CastShadow = ShadowCastingSetting.Off, CustomAabb = CustomAabb, Visible = false, Layers = Graphics.Unmirrored }; parent.AddChild(mirror);
     }
-    public static bool Shining; public override void _Process(double delta) { if (mirror is not null) mirror.Visible = Shining && count > 0; }
+    public static bool Shining; public override void _Process(double delta) { if (mirror is not null) mirror.Visible = Shining && count > 0 && Graphics.Reflections >= Quality.Medium; }
 
     public void End()
     {

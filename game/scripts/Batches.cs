@@ -126,6 +126,9 @@ public partial class PeopleView : Node3D
         for (int i = 0; i < capacity; i++) phase[i] = i * 1.7f % 6.28f;
     }
 
+    /// <summary>People need to know where there are roofs, for their umbrellas.</summary>
+    public void Under(Weather w) { w.Follow(nearLook); w.Follow(farLook); }
+
     MultiMeshInstance3D Make(Mesh mesh, Material look)
     {
         mesh.SurfaceSetMaterial(0, look);
@@ -150,9 +153,9 @@ public partial class PeopleView : Node3D
                 float t0 = i * Mathf.Tau / sides, t1 = (i + 1) * Mathf.Tau / sides;
                 Vector3 P(Vector3 c, float rx, float rz, float t) => c + new Vector3(Mathf.Cos(t) * rx, 0, Mathf.Sin(t) * rz);
                 Vector3 N(float t) => new Vector3(Mathf.Cos(t), 0.15f, Mathf.Sin(t)).Normalized();
-                V(P(a, rax, raz, t0), N(t0)); V(P(b, rbx, rbz, t0), N(t0)); V(P(b, rbx, rbz, t1), N(t1));
-                V(P(a, rax, raz, t0), N(t0)); V(P(b, rbx, rbz, t1), N(t1)); V(P(a, rax, raz, t1), N(t1));
-                V(b, Vector3.Up); V(P(b, rbx, rbz, t1), Vector3.Up); V(P(b, rbx, rbz, t0), Vector3.Up);
+                V(P(a, rax, raz, t0), N(t0)); V(P(b, rbx, rbz, t1), N(t1)); V(P(b, rbx, rbz, t0), N(t0));
+                V(P(a, rax, raz, t0), N(t0)); V(P(a, rax, raz, t1), N(t1)); V(P(b, rbx, rbz, t1), N(t1));
+                V(b, Vector3.Up); V(P(b, rbx, rbz, t0), Vector3.Up); V(P(b, rbx, rbz, t1), Vector3.Up);
             }
             void V(Vector3 p, Vector3 n) { st.SetUV(new(part, swing)); st.SetNormal(n); st.SetColor(Colors.White); st.AddVertex(p); }
         }
@@ -163,6 +166,7 @@ public partial class PeopleView : Node3D
             Tube(1, 0, new(0, 1.47f, 0), 0.09f, 0.1f, new(0, 1.66f, 0), 0.1f, 0.11f, 4);
             Tube(4, 0, new(0, 1.62f, 0), 0.11f, 0.12f, new(0, 1.76f, 0), 0.07f, 0.08f, 4);
             Tube(5, 0, new(0.34f, 0.05f, 0.25f), 0.17f, 0.12f, new(0.34f, 0.6f, 0.25f), 0.17f, 0.12f, 4);
+            Tube(6, 0, new(0.12f, 1.93f, -0.05f), 0.56f, 0.56f, new(0.12f, 2.17f, -0.05f), 0.03f, 0.03f, 6);
         }
         else
         {
@@ -182,6 +186,9 @@ public partial class PeopleView : Node3D
             Tube(4, 0, new(0, 1.7f, 0.015f), 0.098f, 0.112f, new(0, 1.77f, 0.01f), 0.05f, 0.06f, 8);
             Tube(5, 0, new(0.36f, 0.06f, 0.25f), 0.19f, 0.13f, new(0.36f, 0.62f, 0.25f), 0.19f, 0.13f, 4);
             Tube(5, 0, new(0.36f, 0.62f, 0.25f), 0.02f, 0.02f, new(0.33f, 0.98f, 0.12f), 0.02f, 0.02f, 4);
+            Tube(6, 0, new(0.2f, 1.05f, -0.12f), 0.013f, 0.013f, new(0.12f, 1.69f, -0.05f), 0.013f, 0.013f, 3);
+            Tube(6, 0, new(0.12f, 1.92f, -0.05f), 0.58f, 0.58f, new(0.12f, 2.08f, -0.05f), 0.38f, 0.38f, 8);
+            Tube(6, 0, new(0.12f, 2.08f, -0.05f), 0.38f, 0.38f, new(0.12f, 2.19f, -0.05f), 0.02f, 0.02f, 8);
         }
         return st.Commit();
     }
