@@ -171,7 +171,7 @@ public class HallTests
     [Fact]
     public void An_order_that_is_taken_up_again_keeps_its_place_and_its_price()
     {
-        var a = Field(); a.Money = 50000; Assert.Null(a.OrderHall(HallDesigns.Ready(0).At(75, 23, 0).Hall!)); Assert.Null(a.OrderDesk()); var j = a.HallJob!; float had = a.Money;
+        var a = Field(); a.Money = 50000; Assert.Null(a.OrderHall(HallDesigns.Ready(0).At(75, 23, 0).Hall!)); Assert.Null(a.OrderThing(ThingKind.Bench, 60, 30, 0)); var j = a.HallJob!; float had = a.Money;
         a.Withdraw(j); Assert.True(a.Money > had); a.Resume(j, 0); Assert.Equal(had, a.Money); Assert.Same(j, a.Jobs[0]); a.Resume(j, 0); Assert.Equal(2, a.Jobs.Count);
     }
 }
