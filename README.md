@@ -99,8 +99,13 @@ dotnet run --project tools/SimRunner -c Release -- campaign 1 14     # an automa
 dotnet run --project tools/SimRunner -c Release -- field 1 14        # the same for the recreational airfield
 ```
 
-## Credits and licences
+## License and credits
 
 The aircraft models and airline paint were made for this project. See [CREDITS.md](CREDITS.md). Airlines, plane makers, cities and flight codes in the game are invented.
 
-No licence has been chosen for the code yet, so for now all rights are reserved.
+The game is open source, and both parts of it are free to use, change and share:
+
+- **Code**, including the shaders and the scripts that make the models: [MIT](LICENSE). Keep the copyright notice.
+- **Models, paint, pictures and other art**: [CC0](LICENSE-ART), which means public domain. No credit needed.
+
+Anything that came from someone else keeps its own license, listed in CREDITS.md.
