@@ -152,7 +152,10 @@ public sealed partial class Aerodrome
     /// <summary>What one night costs a visitor.</summary>
     public static float NightFee(Trip t) => t.Jet ? t.Type.Night : FieldTuning.VisitorNight;
     /// <summary>The latest moment a visitor may still be on its parking place.</summary>
-    static double GoneBy(Trip o) => o.Moves.Count < 2 ? o.Moves[0].At : o.Moves[1].At + (o.Moves[1].Guess ? ExecutiveTuning.LaterBy + 10 : 0);
+    static double GoneBy(Trip o) => o.Moves.Count < 2 ? o.Moves[0].At : o.Moves[1].At + Unsure(o);
+    static double Unsure(Trip o) => o.Moves[^1].Guess ? ExecutiveTuning.LaterBy + 10 : 0;
+    /// <summary>A jet that moves its visit also calls later, and one that agrees to leave later doesn't hold it against anyone.</summary>
+    static void Agreed(Trip t, Slot m, double at) { if (!t.Jet || m.Landing == t.Visitor) return; if (m.Guess) t.CallAt += at - m.At; else { t.Wanted = at; t.DecideBy = 0; } }
 
     // ---- Short notice ----
 
@@ -198,16 +201,16 @@ public sealed partial class Aerodrome
     {
         if (t.State != TripState.Booked || t.Next is not { Started: false, Landing: false } m || Now >= t.DecideBy) return "It's too late for that.";
         var others = InFrontOf(t); if (others.Find(o => o.move.Started) is { trip: { } busy }) return $"{busy.Name} is already under way.";
-        double had = m.At; m.At = t.Wanted; var undo = new List<(Slot s, double at)>();
+        double had = m.At; m.At = t.Wanted; var undo = new List<(Slot s, double at, double? wanted)>();
         foreach (var (o, x) in others)
         {
-            undo.AddRange(o.Moves.Select(y => (y, y.At))); double from = x.At; x.At = double.MinValue / 4;
-            var free = FirstFree(o, x, Round(Math.Max(from, m.At + m.Takes)), ExecutiveTuning.MoveOthersWithin);
+            undo.AddRange(o.Moves.Select(y => (y, y.At, y.Wanted))); double from = x.At; x.At = double.MinValue / 4;
+            var free = FirstFree(o, x, Round(Math.Max(from, m.At + m.Takes + x.Lead)), ExecutiveTuning.MoveOthersWithin);
             var next = o.Moves.Find(y => y != x && !y.Done && !y.Guess && y.At > from); double? later = free is { } f && next is not null && next.At < f + 30 ? FirstFree(o, next, Round(f + 30), ExecutiveTuning.MoveOthersWithin) : next?.At;
-            if (free is null || next is not null && later is null) { foreach (var (s, at) in undo) s.At = at; m.At = had; return $"There is no room to move {o.Name} within an hour."; }
-            x.At = free.Value; if (next is not null) next.At = later!.Value;
+            if (free is null || next is not null && later is null) { foreach (var (s, at, w) in undo) (s.At, s.Wanted) = (at, w); m.At = had; return $"There is no room to move {o.Name} within an hour."; }
+            x.Wanted ??= from; x.At = free.Value; if (next is not null && next.At != later) { next.Wanted ??= next.At; next.At = later!.Value; }
         }
-        if (Clash(t, m, m.At) is { } still) { foreach (var (s, at) in undo) s.At = at; m.At = had; return still; }
+        if (Clash(t, m, m.At) is { } still) { foreach (var (s, at, w) in undo) (s.At, s.Wanted) = (at, w); m.At = had; return still; }
         t.DecideBy = 0;
         foreach (var (o, x) in others) { Please(o, ExecutiveTuning.MovedForJet); Tell($"{o.Name} made way for {t.Name}, and now {(x.Landing ? "lands" : "takes off")} at {Planner.Clock(x.At % 1440)}."); }
         return null;

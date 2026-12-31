@@ -276,6 +276,7 @@ public sealed partial class Aerodrome
     {
         var f = JsonSerializer.Deserialize<File>(json, Json) ?? throw new InvalidDataException("The save is empty.");
         if (f.Version > SaveVersion) throw new InvalidDataException("This airport was saved by a newer version of the game.");
+        foreach (var t in f.Field.Trips.Where(t => t.State != TripState.Over)) f.Field.Measure(t);      // older saves know less about each flight
         return f.Field;
     }
 

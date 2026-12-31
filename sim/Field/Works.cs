@@ -73,7 +73,7 @@ public sealed partial class Aerodrome
     public double LandingMinutes(List<int>? added = null)
     {
         var was = added?.Select(c => Ground[c]).ToList(); if (added is not null) foreach (int c in added) Ground[c] = Cover.DirtTaxiway;
-        double m = RunwayMinutes(FieldPlane.All[0], true, Ground.Things.Find(t => t.Kind == ThingKind.TieDown && Ground.Lacks(t) is null));
+        var (lead, takes) = RunwayMinutes(FieldPlane.All[0], true, Ground.Things.Find(t => t.Kind == ThingKind.TieDown && Ground.Lacks(t) is null)); double m = lead + takes;
         if (added is not null) for (int i = 0; i < added.Count; i++) Ground[added[i]] = was![i];
         return m;
     }
@@ -231,7 +231,8 @@ public sealed partial class Aerodrome
         foreach (var t in Trucks.Where(t => t.Job == j.Id)) { t.Job = 0; t.State = BuilderState.Idle; }
         GroundVersion++;
     }
-    public void First(Work j) { Jobs.Remove(j); Jobs.Insert(0, j); }
+    /// <summary>Puts a job at this place in line, counting from 0. Trucks take jobs from the top.</summary>
+    public void PutAt(Work j, int place) { if (Jobs.Remove(j)) Jobs.Insert(Math.Clamp(place, 0, Jobs.Count), j); }
 
     public string JobTitle(Work j) => j.Kind switch
     {
