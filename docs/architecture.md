@@ -119,7 +119,8 @@ Before setting off, a plane follows who waits for whom: promises, planes queued 
 | `Ui.cs` | The shared look: colors, typeface, frosted panels, buttons, and how panels come and go |
 | `Sounds.cs` | Building and button sounds, made from sine waves when the game starts, so there are no sound files |
 | `SoundMaker.cs` | Works out every airfield sound from sine waves and random noise when a game starts. Knows nothing about Godot |
-| `FieldSound.cs` | Plays them: what is loud from where the camera is, how it changes with the hour and the game speed, and the volume |
+| `FieldSound.cs` | Plays them: what is heard from where the camera is, and how it changes with the hour and the game speed |
+| `Volumes.cs` | The volume sliders, one for each kind of sound and one for everything. Halfway is the balance the game was made with |
 | `DemoHand.cs` | A visible mouse for filming: `--demo` with Godot's `--write-movie` |
 | `Pictures.cs` | Icons, and the pictures on the build menu, taken from the real models when the menu opens |
 | `GameScreen.cs` | Runs the day, building tools, undo |
@@ -137,7 +138,7 @@ Before setting off, a plane follows who waits for whom: promises, planes queued 
 | `Main.cs` | Title pages, starting and loading airports, save files |
 | `CrowdTest.cs` | The performance test on the title screen |
 
-The airfield's sounds fade at the pace of a real clock, whatever the game speed. Machines get quieter as the clock speeds up, and at most about ten short sounds start each second. While paused, machines stop and the countryside goes on. To check a change without hearing it, record a run with `--write-movie`, which keeps the sound, and measure it. The airline stages have only the building and button sounds.
+The airfield's sounds fade at the pace of a real clock, whatever the game speed. Machines get quieter as the clock speeds up, and at most about ten short sounds start each second. While paused, machines stop and the countryside goes on. Nature has places too: leaves rustle in the real trees, gusts travel over the open grass, and each bird sings from one tree or meadow for a while. To check a change without hearing it, record a run with `--write-movie`, which keeps the sound, and measure it. The airline stages have only the building and button sounds.
 
 People are one mesh with two levels of detail. They are sent to the graphics card once a simulation step, and it animates them and fills in the frames between. `docs/performance.md` explains how.
 
