@@ -24,6 +24,7 @@ public partial class FieldTest : Node
         parts =
         [
             new("Everything", _ => { }),
+            new("With the blur drawn the other way", on => Ui.LightFrost = on),
             new("Without the blur behind panels", off => Ui.Frosted = !off),
             new("Without any panels", off => { hud.Visible = !off; hud.ProcessMode = off ? ProcessModeEnum.Disabled : ProcessModeEnum.Inherit; }),
             new("Without the 3D world", off => world.GetViewport().Disable3D = off),

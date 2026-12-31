@@ -68,7 +68,7 @@ The recreational airfield has its own simulation and picture. Tested with 100 an
 | Game code for each frame, ordinary airfield | 0.93 ms | 0.38 ms |
 | Game code for each frame, 200 planes | 1.24 ms | 0.28 ms |
 
-The frame times come from an optimized build with drawing turned off, before night lights and weather were added (with them, 200 planes take 0.39 ms), and part of the first one is particular to Linux. Nothing here has been measured on a gaming PC yet.
+The frame times come from an optimized build with drawing turned off, before night lights and weather were added (with them, 200 planes take 0.39 ms), and part of the first one is particular to Linux. What a gaming PC says is further down.
 
 | Shortcut | How it works | Why it can't change anything |
 | --- | --- | --- |
@@ -82,6 +82,18 @@ The frame times come from an optimized build with drawing turned off, before nig
 Pictures from before and after were compared at several moments by day, at night, in rain and in fog. They were identical, apart from a few pixels where a lamp blinks: when it blinks depends on a number Godot hands out.
 
 **To find out where a frame goes**, start the game with `--play field --days 6 --speed 10 --measure 6`. It shows the airfield complete, without the blur behind the panels, without the panels and without the 3D world, six times each, and prints the frame rate and times. `--scripts` leaves out the drawing. Its numbers need a real graphics card to say anything about drawing. `SimRunner -- busyfield 200 big.json` writes a save with 200 planes to load in the game.
+
+**On a gaming PC** (RTX 4070, 1920 × 1009, the ordinary airfield, two runs each, alternating), milliseconds a frame:
+
+| | Before | After |
+| --- | --- | --- |
+| Everything | 1.77 and 1.79 | 1.84 and 1.76 |
+| Of that, game code | 0.13 and 0.13 | 0.08 and 0.08 |
+| Without the blur behind the panels | 1.41 and 1.42 | 1.44 and 1.44 |
+
+The game code got about 40% faster, but the frame rate, around 560, didn't change, because the graphics card sets the pace there. The gain is for bigger airfields and slower processors. The blur behind the panels costs about 0.35 ms, which is more than enough to explain why the build that brought it in ran at about 478 frames a second against 529 before.
+
+**Being tried:** the blur makes smaller and smaller blurred copies of the whole screen, though only the panels need it. `frost_light.gdshader` takes 49 samples under the panels instead. Pictures differ by at most 7 shades of 255, and nearly always by 0 or 1. `--lightfrost 1` turns it on, and `--measure` compares the two. It is off until it has been shown to be faster on a real graphics card.
 
 **Not done:** finding the nearest free time for a request takes about 0.15 ms per request, several times a second while the panels are open. It is fine for today's handful of requests, but would be the next thing to look at.
 
