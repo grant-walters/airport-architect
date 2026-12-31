@@ -10,12 +10,14 @@ public sealed class ExecutivePlayer(Aerodrome a, bool careful = true)
     public int LetFirst;
     /// <summary>Answers requests but builds nothing.</summary>
     public bool OnlyDesk;
+    /// <summary>Builds only this many steps of its plan, to compare what each one earns.</summary>
+    public int Steps = int.MaxValue; public bool Finished => step >= Steps && a.Jobs.Count == 0;
 
     public void Think()
     {
         desk.Think(); if (a.Now < last + 2) return; last = a.Now;
         foreach (var t in a.Impatient.ToList()) { if (careful && t.Next!.At - t.Wanted >= 10 && a.LetFirst(t) is null) LetFirst++; else a.LetWait(t); }
-        if (!OnlyDesk && a.Jobs.Count == 0) Build();
+        if (!OnlyDesk && step < Steps && a.Jobs.Count == 0) Build();
     }
 
     static IEnumerable<int> Row(int x0, int x1, int y) => Enumerable.Range(x0, x1 - x0 + 1).Select(x => Grounds.At(x, y));
