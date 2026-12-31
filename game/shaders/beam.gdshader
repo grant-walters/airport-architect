@@ -9,4 +9,4 @@ void vertex() {
 	vec3 side = normalize(cross(along, CAMERA_POSITION_WORLD - mid));
 	POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(mid + side * (UV.y - 0.5) * 2.0 * (0.25 + UV.x * 4.5), 1.0);
 }
-void fragment() { ALBEDO = light * pow(1.0 - UV.x, 2.0) * pow(max(0.0, 1.0 - abs(UV.y * 2.0 - 1.0)), 1.5) * night * (0.10 + mist * 0.35) * smoothstep(0.0, 0.02, UV.x); }
+void fragment() { ALBEDO = light * pow(max(0.0, 1.0 - UV.x), 2.0) * pow(max(0.0, 1.0 - abs(UV.y * 2.0 - 1.0)), 1.5) * night * (0.10 + mist * 0.35) * smoothstep(0.0, 0.02, UV.x); }

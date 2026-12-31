@@ -6,7 +6,7 @@ varying vec3 n;
 void vertex() { n = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz); }
 void fragment() {
 	float light = 0.62 + 0.38 * clamp(dot(n, normalize(vec3(0.35, 0.8, 0.45))), 0.0, 1.0);
-	float edge = pow(1.0 - abs(dot(normalize(NORMAL), normalize(VIEW))), 2.0);
+	float edge = pow(max(0.0, 1.0 - abs(dot(normalize(NORMAL), normalize(VIEW)))), 2.0);
 	ALBEDO = mix(tint.rgb, COLOR.rgb, 0.25) * light + tint.rgb * edge * 0.5;
 	ALPHA = clamp(tint.a + edge * 0.35, 0.0, 1.0);
 }
