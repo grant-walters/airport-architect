@@ -39,7 +39,7 @@ public partial class FieldSound : Node3D
     readonly Dictionary<Noise, AudioStreamWav> clips = []; readonly Dictionary<(char kind, int id), Source> sources = [];
     readonly AudioStreamPlayer3D[] shots = new AudioStreamPlayer3D[14]; readonly (float loud, float half)[] shotFrom = new (float, float)[14]; int nextShot; float sinceShot;
     const int Patch = 34; List<(int key, Vector3 at)> nearPatches = []; List<Thing> nearRoofs = [];
-    readonly List<(double wait, Vector3 at, float strength, float far)> thunder = []; readonly AudioStreamPlayer3D[] booms = new AudioStreamPlayer3D[5]; int nextBoom; float sinceBoom = 9;
+    readonly List<(double wait, Vector3 at, float strength, float far)> thunder = []; readonly AudioStreamPlayer3D[] booms = new AudioStreamPlayer3D[9]; int nextBoom; float sinceBoom = 9, boomed;
     static FieldSound? here; AudioStreamPlayer sample = null!; float sampleLeft; double breeze; Conditions sky = new(); Vector2 blow = new(3, 0);
     readonly Dictionary<int, (double wait, int left, Noise what)> crews = []; readonly Dictionary<int, CraftState> planeWas = []; readonly Dictionary<int, CarState> carWas = [];
     readonly Random luck = new(); Task<Dictionary<Noise, SoundMaker.Clip>>? making; bool ready; float speed, waited; Vector3 ear; long lastTick;
@@ -116,7 +116,7 @@ public partial class FieldSound : Node3D
     /// <summary>A short example of one channel, about as loud as it usually is, for setting its slider.</summary>
     public static void Sample(Channel c)
     {
-        if (here is not { ready: true } f) return; var (n, loud) = c switch { Channel.Planes => (Noise.PropRun, 0.35f), Channel.Vehicles => (Noise.Pickup, 0.09f), Channel.Builders => (Noise.Hammer1, 0.09f), Channel.Weather => (Noise.Rain, 0.07f), _ => (Noise.Robin, 0.02f) };
+        if (here is not { ready: true } f) return; var (n, loud) = c switch { Channel.Planes => (Noise.PropRun, 0.35f), Channel.Vehicles => (Noise.Pickup, 0.09f), Channel.Builders => (Noise.Hammer1, 0.09f), Channel.Weather => (Noise.Rain, 0.035f), _ => (Noise.Robin, 0.02f) };
         f.sample.Bus = Volumes.Bus(c); f.sample.Stream = f.clips[n]; f.sample.VolumeDb = Db(loud); f.sample.PitchScale = 1; f.sampleLeft = 1.6f; f.sample.Play();
     }
 
@@ -260,13 +260,14 @@ public partial class FieldSound : Node3D
 
     void Sky(Aerodrome a, float dt)
     {
-        float calm = speed == 0 ? 0.7f : 1, rain = Mathf.Clamp(sky.Rain, 0, 1), pour = Ease(0.15f, 0.9f, rain), light = MathF.Sqrt(rain) * (1 - 0.6f * pour), air = blow.Length();
+        // rain makes way while thunder rolls over it
+        float calm = (speed == 0 ? 0.7f : 1) * (1 - 0.5f * boomed * (1 - Ease(1.5f, 5, sinceBoom))), rain = Mathf.Clamp(sky.Rain, 0, 1), pour = Ease(0.15f, 0.9f, rain), light = MathF.Sqrt(rain) * (1 - 0.6f * pour), air = blow.Length();
         if (rain > 0.01f)
         {   // drops stand out in light rain and drown in heavy rain. Metal roofs drum
-            foreach (var (key, at) in nearPatches) { float near = Near(at, 30) * calm; Nature('R', key, Noise.Rain, at, 0.075f * (0.12f * light + pour) * near, 0.9f + 0.2f * Fixed(key + 3), Channel.Weather); Nature('D', key, Noise.Drops, at, 0.065f * light * near, 0.88f + 0.24f * Fixed(key + 9), Channel.Weather); }
-            foreach (var t in nearRoofs) { var at = At(t.Center, t.Kind == ThingKind.Hangar ? 7 : 4); Nature('T', t.Id, Noise.Roof, at, 0.09f * (0.3f * light + 0.7f * pour) * Near(at, 24) * calm, 0.92f + 0.05f * (t.Id % 4), Channel.Weather); }
+            foreach (var (key, at) in nearPatches) { float near = Near(at, 30) * calm; Nature('R', key, Noise.Rain, at, 0.03f * (0.12f * light + pour) * near, 0.9f + 0.2f * Fixed(key + 3), Channel.Weather); Nature('D', key, Noise.Drops, at, 0.03f * light * near, 0.88f + 0.24f * Fixed(key + 9), Channel.Weather); }
+            foreach (var t in nearRoofs) { var at = At(t.Center, t.Kind == ThingKind.Hangar ? 7 : 4); Nature('T', t.Id, Noise.Roof, at, 0.036f * (0.3f * light + 0.7f * pour) * Near(at, 24) * calm, 0.92f + 0.05f * (t.Id % 4), Channel.Weather); }
         }
-        float strong = Ease(5, 18, air); if (strong > 0.01f) foreach (var (key, at) in nearGrass) { float g = Gust(at); Nature('G', key, Noise.Gale, at + Vector3.Up * 6, 0.15f * strong * (0.25f + 0.75f * g) * Near(at, 45) * calm, 0.8f + 0.2f * strong + 0.16f * g, Channel.Weather); }
+        float strong = Ease(5, 18, air); if (strong > 0.01f) foreach (var (key, at) in nearGrass) { float g = Gust(at); Nature('G', key, Noise.Gale, at + Vector3.Up * 6, 0.075f * strong * (0.25f + 0.75f * g) * Near(at, 45) * calm, 0.8f + 0.2f * strong + 0.16f * g, Channel.Weather); }
         sinceBoom += dt; for (int i = thunder.Count - 1; i >= 0; i--) { var t = thunder[i]; t.wait -= dt; if (t.wait > 0) { thunder[i] = t; continue; } thunder.RemoveAt(i); Boom(t.at, t.strength, t.far); }
     }
 
@@ -282,9 +283,10 @@ public partial class FieldSound : Node3D
     void Boom(Vector3 at, float strength, float far)
     {
         if (sinceBoom < 1.2f) return; sinceBoom = 0;      // in a fast game, flashes come close together
-        float loud = 1.15f * (0.4f + 0.6f * strength) * MathF.Pow(700 / (700 + far), 0.9f) * (speed > 1 ? 0.5f + 0.5f * Hush(speed) : 1), crack = 1 - Ease(500, 1900, far), pitch = Mathf.Lerp(1.12f, 0.78f, Ease(400, 6000, far)) * (0.94f + luck.NextSingle() * 0.12f);
-        void Play(Noise n, float k, float p) { if (k < 0.002f) return; var b = booms[nextBoom++ % booms.Length]; b.Stream = clips[n]; b.Position = at; b.VolumeDb = Db(k); b.PitchScale = p; b.Play(); }
-        Play(luck.Next(3) switch { 0 => Noise.Roll1, 1 => Noise.Roll2, _ => Noise.Roll3 }, loud, pitch); Play(Noise.Crack, loud * crack * 0.9f, pitch);
+        float loud = 1.7f * (0.5f + 0.5f * strength) * MathF.Pow(1500 / (1500 + far), 0.9f) * (speed > 1 ? 0.5f + 0.5f * Hush(speed) : 1), crack = 1 - Ease(700, 4000, far), slam = 1 - 0.75f * Ease(2500, 9000, far), pitch = Mathf.Lerp(1.12f, 0.78f, Ease(400, 6000, far)) * (0.94f + luck.NextSingle() * 0.12f);
+        void Play(Noise n, float k, float p) { if (k < 0.002f) return; var b = booms[nextBoom++ % booms.Length]; b.Stream = clips[n]; b.Position = at; b.VolumeDb = Db(MathF.Min(k, 1.2f)); b.PitchScale = p; b.Play(); }
+        boomed = MathF.Min(1, loud * 2.5f); Play(Noise.Slam, loud * slam, pitch);
+        Play(luck.Next(3) switch { 0 => Noise.Roll1, 1 => Noise.Roll2, _ => Noise.Roll3 }, loud * 0.9f, pitch); Play(Noise.Crack, loud * crack * 0.8f, pitch);
     }
 
     void Birds(Aerodrome a, float dt, List<Vector2> trees, float calm, float dark)

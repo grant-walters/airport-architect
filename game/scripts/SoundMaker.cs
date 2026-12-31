@@ -4,7 +4,7 @@ using System.Threading.Tasks;
 
 namespace AirportGame;
 
-public enum Noise { PropIdle, PropRun, Turbine, JetIdle, JetRun, Pickup, Car, Pump, Grass, Leaves, Cricket, Rain, Drops, Roof, Gale, Starter, Stop, Squeak, Thump, Door, Hammer1, Hammer2, Hammer3, Metal, Saw, Shovel1, Shovel2, Tamp, Robin, Whistle, Trill, Lark, Dove, Chirp, Owl, Crack, Roll1, Roll2, Roll3 }
+public enum Noise { PropIdle, PropRun, Turbine, JetIdle, JetRun, Pickup, Car, Pump, Grass, Leaves, Cricket, Rain, Drops, Roof, Gale, Starter, Stop, Squeak, Thump, Door, Hammer1, Hammer2, Hammer3, Metal, Saw, Shovel1, Shovel2, Tamp, Robin, Whistle, Trill, Lark, Dove, Chirp, Owl, Crack, Slam, Roll1, Roll2, Roll3 }
 
 /// <summary>
 /// Works out every airfield sound from sine waves and random noise, so the game holds no recordings and no sound files.
@@ -42,7 +42,7 @@ public static class SoundMaker
             Noise.Pump => Loop(PumpHum(r), 1800),
             Noise.Grass => Air(r, 420, 90, 0.10f), Noise.Leaves => Air(r, 2100, 700, 0.16f), Noise.Cricket => Cricket(r),
             Noise.Rain => Loop(Shower(r, 0, 0, 0.9f), 7000), Noise.Drops => Loop(Shower(r, 130, 1700, 0.05f), 6500), Noise.Roof => Loop(Shower(r, 260, 820, 0.12f), 5200), Noise.Gale => Gale(r),
-            Noise.Crack => Shot(Crack(r)), Noise.Roll1 => Shot(Roll(r, 6.5f, 7)), Noise.Roll2 => Shot(Roll(r, 8, 9)), Noise.Roll3 => Shot(Roll(r, 5, 5)),
+            Noise.Crack => Shot(Crack(r)), Noise.Slam => Shot(Slam(r)), Noise.Roll1 => Shot(Roll(r, 6.5f, 7)), Noise.Roll2 => Shot(Roll(r, 8, 9)), Noise.Roll3 => Shot(Roll(r, 5, 5)),
             Noise.Starter => Shot(Starter(r)), Noise.Stop => Shot(Stop(r)), Noise.Squeak => Shot(Squeak(r)), Noise.Thump => Shot(Thump(r)), Noise.Door => Shot(Door(r)),
             Noise.Hammer1 => Shot(Knock(r, 410, 1)), Noise.Hammer2 => Shot(Knock(r, 465, 0.9f)), Noise.Hammer3 => Shot(Knock(r, 365, 1.1f)), Noise.Metal => Shot(Metal(r)),
             Noise.Saw => Shot(Saw(r)), Noise.Shovel1 => Shot(Shovel(r, 0.26f)), Noise.Shovel2 => Shot(Shovel(r, 0.34f)), Noise.Tamp => Shot(Tamp(r)),
@@ -239,6 +239,17 @@ public static class SoundMaker
     {
         var b = Room(1.6f); float at = 0.01f; for (int i = 0; i < 9; i++) { Puff(b, r, at, 0.1f + 0.05f * i, 1.8f * MathF.Pow(0.8f, i), 1500 - i * 130, 0.5f, 0.0015f); at += 0.018f + r.NextSingle() * 0.05f; }
         Puff(b, r, 0.05f, 1.4f, 2.4f, 210, 0.6f, 0.03f); return b;
+    }
+
+    /// <summary>
+    /// The blow that thunder lands before it rolls away: a few heavy booms almost on top of each other. Driving them hard fills in
+    /// overtones, so that speakers too small for the deepest part still pass on the weight.
+    /// </summary>
+    static float[] Slam(Random r)
+    {
+        var b = Room(3.6f); Puff(b, r, 0.01f, 0.35f, 1.5f, 520, 0.6f, 0.004f); Puff(b, r, 0.015f, 1.5f, 3f, 105, 0.8f, 0.012f); Puff(b, r, 0.2f, 1.6f, 2.2f, 150, 0.7f, 0.02f); Puff(b, r, 0.52f, 2.2f, 2f, 85, 0.8f, 0.04f); Puff(b, r, 0.95f, 2.5f, 1.1f, 120, 0.7f, 0.08f);
+        float top = 1e-6f; foreach (float v in b) top = MathF.Max(top, MathF.Abs(v)); for (int i = 0; i < b.Length; i++) b[i] = MathF.Tanh(b[i] / top * 3.2f);
+        return Filter(Filter(b, Pass.Low, 1400), Pass.High, 38);
     }
 
     /// <summary>Rolling thunder: the same flash heard from many places along it, one after another, each a dull boom.</summary>
