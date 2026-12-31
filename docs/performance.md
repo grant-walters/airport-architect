@@ -91,7 +91,7 @@ Pictures from before and after were compared at several moments by day, at night
 | Of that, game code | 0.13 and 0.13 | 0.08 and 0.08 |
 | Without the blur behind the panels | 1.41 and 1.42 | 1.44 and 1.44 |
 
-The game code got about 40% faster, but the frame rate, around 560, didn't change, because the graphics card sets the pace there. The gain is for bigger airfields and slower processors. The blur behind the panels costs about 0.35 ms, which is more than enough to explain why the build that brought it in ran at about 478 frames a second against 529 before.
+The game code got about 40% faster, but the frame rate, around 560, didn't change, because the graphics card sets the pace there. The gain is for bigger airfields and slower processors. The blur behind the panels costs about 0.35 ms. Compare only runs that alternate, or parts within one run: the same build gave 478 frames a second on one day and 739 on another, for reasons nobody has found.
 
 **Being tried:** the blur makes smaller and smaller blurred copies of the whole screen, though only the panels need it. `frost_light.gdshader` takes 49 samples under the panels instead. Pictures differ by at most 7 shades of 255, and nearly always by 0 or 1. `--lightfrost 1` turns it on, and `--measure` compares the two. It is off until it has been shown to be faster on a real graphics card.
 
