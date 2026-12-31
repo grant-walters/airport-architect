@@ -2,7 +2,9 @@
 
 Only public-domain (CC0) assets go in this repository, because anyone can download it.
 
-No outside assets are in use right now. Everything, including planes, airline paint, people, vehicles, furniture, the icon and the shaders, was made for this project by Claude.
+No outside assets are in use right now. Everything, including planes, airline paint, people, vehicles, furniture, sounds, the icon and the shaders, was made for this project by Claude.
+
+Every sound is worked out by code in `game/scripts/SoundMaker.cs` and `game/scripts/Sounds.cs`. There are no recordings or samples.
 
 Plane shapes follow the published sizes of real aircraft types. Makers, model names, airlines and paint are invented.
 

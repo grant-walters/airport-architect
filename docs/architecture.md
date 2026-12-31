@@ -101,6 +101,8 @@ Before setting off, a plane follows who waits for whom: promises, planes queued 
 | `Stretch.cs` | The area being dragged out, in both games: edges on springs, its lengths, and what letting go looks like |
 | `Ui.cs` | The shared look: colors, typeface, frosted panels, buttons, and how panels come and go |
 | `Sounds.cs` | Building and button sounds, made from sine waves when the game starts, so there are no sound files |
+| `SoundMaker.cs` | Works out every airfield sound from sine waves and random noise when a game starts. Knows nothing about Godot |
+| `FieldSound.cs` | Plays them: what is loud from where the camera is, how it changes with the hour and the game speed, and the volume |
 | `DemoHand.cs` | A visible mouse for filming: `--demo` with Godot's `--write-movie` |
 | `Pictures.cs` | Icons, and the pictures on the build menu, taken from the real models when the menu opens |
 | `GameScreen.cs` | Runs the day, building tools, undo |
@@ -115,6 +117,8 @@ Before setting off, a plane follows who waits for whom: promises, planes queued 
 | `Hud.cs`, `HudCareer.cs` | Panels. The second one holds offers, contracts, grants, money and the airport page |
 | `Main.cs` | Title pages, starting and loading airports, save files |
 | `CrowdTest.cs` | The performance test on the title screen |
+
+The airfield's sounds fade at the pace of a real clock, whatever the game speed. Machines get quieter as the clock speeds up, and at most about ten short sounds start each second. While paused, machines stop and the countryside goes on. To check a change without hearing it, record a run with `--write-movie`, which keeps the sound, and measure it. The airline stages have only the building and button sounds.
 
 People are one mesh with two levels of detail. They are sent to the graphics card once a simulation step, and it animates them and fills in the frames between. `docs/performance.md` explains how.
 
