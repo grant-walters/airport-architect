@@ -178,7 +178,7 @@ public sealed partial class Aerodrome
             t.Wanted = m.At; Earn(MoneyKind.VisitorParking, NightFee(t)); Tell($"{t.Name} wanted to leave at {Planner.Clock(day)}, but it's too dark here. They stay the night{(t.Dark ? " and aren't happy about it" : "")}.", -1, at); return;
         }
         m.At = FirstFree(t, m, want, 240) ?? want;
-        if (m.At <= want) { Tell($"{t.Name} wants to leave at {Planner.Clock(day)}, and the runway is free.", 0, at); return; }
+        if (m.At <= want) return;      // nothing to decide, and the schedule shows it
         t.DecideBy = Math.Min(Now + ExecutiveTuning.DecideWithin, want - 15);
         Tell($"{t.Name} wants to leave at {Planner.Clock(day)}, but the runway is taken. They'll wait until {Planner.Clock(m.At % 1440)} unless you let them go first.", -1, at);
     }
