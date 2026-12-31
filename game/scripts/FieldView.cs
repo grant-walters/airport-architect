@@ -12,15 +12,13 @@ public partial class FieldView : Node3D
 {
     const float Cell = Grounds.Cell;
     Paving paving = null!; Daylight day = null!; LightPoints lamps = null!;
-    BoxBatch still = null!, ghost = null!, moving = null!, trees = null!;
-    ThingBatch cars = null!; PeopleView people = null!;
+    public PlanView Plan = null!;
+    ThingBatch cars = null!, things = null!, sites = null!; Scatter country = null!, grass = null!, wires = null!; PeopleView people = null!;
     readonly Crowd crowd = new(new NavGrid(1, 1), 400);
     readonly Dictionary<long, int> who = []; readonly Dictionary<int, (Color shirt, bool bag)> looks = [];
     readonly Dictionary<int, PlaneView> planes = [];
-    readonly List<Node3D> placed = [];
-    readonly Dictionary<string, MultiMeshInstance3D> many = []; readonly Dictionary<string, List<Transform3D>> spots = [];
     readonly Dictionary<object, (Vector3 was, Vector3 now, float yaw0, float yaw1)> smooth = [];
-    Label3D sign = null!;
+    Label3D sign = null!, roadside = null!; long stage = -1;
     int shown = -1; long tick = -1; bool first = true;
     static readonly Color[] CarColors = [new("d8dadb"), new("22262a"), new("8b1e24"), new("35506b"), new("6c7378"), new("f0efe9"), new("4a6b4a"), new("b58a3a")];
     public float Night => day.Night;
@@ -30,11 +28,13 @@ public partial class FieldView : Node3D
 
     public override void _Ready()
     {
+        Plan = new PlanView(); AddChild(Plan);
         paving = new Paving { Inner = 6, Outer = 3 }; AddChild(paving);
         day = new Daylight(); AddChild(day); lamps = LightPoints.Make(this);
-        still = BoxBatch.Make(this); trees = BoxBatch.Make(this); moving = BoxBatch.Make(this); ghost = BoxBatch.Make(this, glow: true);
-        cars = ThingBatch.Make(this); people = new PeopleView(400) { Look = i => looks.TryGetValue(i, out var l) ? (l.shirt, false, l.bag) : (Colors.White, false, false) }; AddChild(people);
+         cars = ThingBatch.Make(this); things = ThingBatch.Make(this); sites = ThingBatch.Make(this); country = new Scatter(300); AddChild(country); grass = new Scatter(90, 330, false); AddChild(grass); wires = new Scatter(90, 170, false); AddChild(wires);
+        people = new PeopleView(400) { HardHat = i => builders.Contains(i), Look = i => looks.TryGetValue(i, out var l) ? (l.shirt, false, l.bag) : (Colors.White, false, false) }; AddChild(people);
         sign = new Label3D { PixelSize = 0.016f, FontSize = 90, OutlineSize = 0, Modulate = new("fff3d0"), Shaded = false, DoubleSided = false }; AddChild(sign);
+        roadside = new Label3D { PixelSize = 0.006f, FontSize = 90, OutlineSize = 0, Modulate = new("fff3d0"), Shaded = true, DoubleSided = false }; AddChild(roadside);
         sign.AddChild(new MeshInstance3D { Mesh = new BoxMesh(), MaterialOverride = new StandardMaterial3D { AlbedoColor = new("35586a") } });
     }
 
@@ -43,7 +43,7 @@ public partial class FieldView : Node3D
     void Rebuild(Aerodrome a)
     {
         var g = a.Ground; Color chalk = new("efeadb", 0.75f), white = new("e2e2da"), track = new("6e5236", 0.30f), yellow = new("cf9f22");
-        paving.Begin(); still.Begin(); foreach (var s in spots.Values) s.Clear();
+        paving.Begin(); things.Begin();
         void Tile(Surface s, int c, float inset = 0) { var m = Grounds.Mid(c); float h = Cell / 2 - inset; paving.Fill(s, m.X - h, m.Y - h, m.X + h, m.Y + h); }
         for (int c = 0; c < Grounds.Cells; c++)
         {
@@ -65,24 +65,18 @@ public partial class FieldView : Node3D
             }
         }
         foreach (var s in g.Strips) DrawStrip(s, chalk, white, track);
-        foreach (var n in placed) n.QueueFree(); placed.Clear();
         foreach (var t in g.Things) DrawThing(a, t, chalk);
-        foreach (var j in a.Jobs) DrawSite(a, j);
+        DrawFence(a);
         Put("sock", g.Strips.Count > 0 ? At(g.Strips[0].Section(0) + new V2(g.Strips[0].Upright ? -24 : 10, g.Strips[0].Upright ? 10 : -26)) : new(0, 0, -200), new(0, -1));
-        still.End();
-        foreach (var (name, list) in spots)
-        {
-            if (!many.TryGetValue(name, out var m)) { many[name] = m = new MultiMeshInstance3D { Multimesh = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = FieldModels.Get(name) } }; AddChild(m); }
-            m.Multimesh.InstanceCount = list.Count; for (int i = 0; i < list.Count; i++) m.Multimesh.SetInstanceTransform(i, list[i]);
-        }
-        if (first) { paving.End(); DrawTrees(a); first = false; } else paving.EndSoon();
+        things.End(); stage = -1;
+        if (first) { paving.Country(Land, RoadZ); DrawCountry(); paving.End(); first = false; } else paving.EndSoon();
         var shed = a.Shed; sign.Text = a.FullName; sign.PixelSize = MathF.Min(0.016f, 10.6f / MathF.Max(1, ThemeDB.FallbackFont.GetStringSize(sign.Text, fontSize: 90).X)); var size = ThemeDB.FallbackFont.GetStringSize(sign.Text, fontSize: 90) * sign.PixelSize;
         // Over the porch, facing the way the shed does.
         sign.Position = At(shed.Center + shed.Front * 4.05f, 3.6f); sign.Rotation = new(0, Yaw(shed.Front) + MathF.PI, 0); var board = sign.GetChild<MeshInstance3D>(0); board.Scale = new(size.X + 0.7f, size.Y * 0.95f, 0.1f); board.Position = new(0, 0, -0.09f);
     }
 
     static float Yaw(V2 face) => MathF.Atan2(-face.X, -face.Y);
-    void Put(string mesh, Vector3 at, V2 face) { if (!spots.TryGetValue(mesh, out var l)) spots[mesh] = l = []; l.Add(new(new Basis(Vector3.Up, Yaw(face)), at)); }
+    void Put(string model, Vector3 at, V2 face) => things.Add(model, at, To(face));
 
     void DrawStrip(Strip s, Color chalk, Color white, Color track)
     {
@@ -128,39 +122,115 @@ public partial class FieldView : Node3D
         }
     }
 
-    /// <summary>A fenced building site, with the frame going up as the work goes on.</summary>
+    /// <summary>Building sites. Redrawn when one moves on to its next stage, which is far more often than the ground changes.</summary>
+    void DrawSites(Aerodrome a)
+    {
+        long now = shown; foreach (var j in a.Jobs) now = now * 31 + j.Id * 7 + Stage(j) + j.Done * 5;
+        if (now == stage) return; stage = now;
+        sites.Begin(); foreach (var j in a.Jobs) DrawSite(a, j); sites.End();
+        long cut = shown; foreach (var j in a.Jobs) if (Covered(j)) cut = cut * 31 + j.Id;
+        if (cut != mownFor) { mownFor = cut; DrawGrass(a); }
+    }
+    long mownFor = -1;
+    static bool Covered(Work j) => j.Started && j.Thing is not null && (j.Kind is JobKind.Build or JobKind.Move);
+    static int Stage(Work j) => !j.Started ? 0 : j.Progress < 0.3f ? 1 : j.Progress < 0.65f ? 2 : 3;
+
+    /// <summary>Pegs where something is planned. Once builders start there is a fence, and the frame goes up as the work goes on.</summary>
     void DrawSite(Aerodrome a, Work j)
     {
-        void Post(V2 p, float h = 1.1f, string c = "f08a24") => still.Add(At(p, h / 2), new(0.1f, h, 0.1f), new(c));
+        void Peg(V2 p, float turn = 0) => sites.Add("stake", At(p), new(MathF.Sin(p.X + turn), MathF.Cos(p.Y + turn)));
         if (j.Thing is { } t && j.Kind is JobKind.Build or JobKind.Move or JobKind.Remove)
         {
-            var o = Grounds.Corner(t.X, t.Y); float w = t.W * Cell, h = t.H * Cell;
-            for (float k = 0.3f; k <= w; k += (w - 0.6f) / 4) { Post(o + new V2(k, 0.3f)); Post(o + new V2(k, h - 0.3f)); }
-            for (float k = 0.3f; k <= h; k += (h - 0.6f) / 4) { Post(o + new V2(0.3f, k)); Post(o + new V2(w - 0.3f, k)); }
-            foreach (float y in new[] { 0.5f, 0.95f }) { still.Add(At(o + new V2(w / 2, 0.3f), y), new(w - 0.6f, 0.06f, 0.03f), new("ff9d3c")); still.Add(At(o + new V2(w / 2, h - 0.3f), y), new(w - 0.6f, 0.06f, 0.03f), new("ff9d3c")); still.Add(At(o + new V2(0.3f, h / 2), y), new(0.03f, 0.06f, h - 0.6f), new("ff9d3c")); still.Add(At(o + new V2(w - 0.3f, h / 2), y), new(0.03f, 0.06f, h - 0.6f), new("ff9d3c")); }
-            still.Add(At(o + new V2(w * 0.78f, h * 0.2f), 0.3f), new(2.2f, 0.6f, 1.1f), new("c79a5b"));
+            var f = t.Front; var r = new V2(-f.Y, f.X); float wide = t.Def.W * Cell / 2 - 0.35f, deep = t.Def.H * Cell / 2 - 0.35f; var c = t.Center; int at = Stage(j);
+            if (at == 0) { foreach (float x in new[] { -wide, wide }) foreach (float z in new[] { -deep, deep }) Peg(c + r * x + f * z); return; }
+            int across = Math.Max(1, (int)(wide / 2.2f)), down = Math.Max(1, (int)(deep / 2.2f)); float w = wide * 2 / across, d = deep * 2 / down;
+            for (int i = 0; i < across; i++) { float x = -wide + (i + 0.5f) * w; sites.Add("barrier", At(c + r * x - f * deep), To(f)); if (across < 3 ? i == 0 : i == 0 || i == across - 1) sites.Add("barrier", At(c + r * x + f * deep), To(f)); }      // open at the front, where the builders walk in
+            for (int i = 0; i < down; i++) { float z = -deep + (i + 0.5f) * d; foreach (float s in new[] { -wide, wide }) sites.Add("barrier", At(c + r * s + f * z), To(r)); }
+            if (j.Kind == JobKind.Remove) return;
+            if (t.Kind == ThingKind.Hangar) { sites.Add("frame" + at, At(c), To(f)); return; }
+            bool small = t.Def.W * t.Def.H == 1; sites.Add("supplies", At(c + (small ? r * -0.3f - f * 1.8f : r * 3.4f - f * 5.2f)), To(f)); if (!small) sites.Add("rubble", At(c - r * 4 + f * 2.5f), To(f));
         }
-        else foreach (int c in j.Tiles.Skip(j.Done))
-        { var m = Grounds.Mid(c); foreach (var k in new[] { new V2(-4.1f, -4.1f), new V2(4.1f, 4.1f) }) { Post(m + k, 0.7f); still.Add(At(m + k, 0.72f), new(0.3f, 0.2f, 0.04f), new("ffd23c")); } }
-        if (j.After is { } s && j.Kind is JobKind.NewStrip or JobKind.Extend)
-            for (int i = 0; i < s.Length; i++) { if (a.Ground.Strips.Exists(o => o.Id == s.Id && o.Covers(Grounds.CellOf(s.Section(i)).x, Grounds.CellOf(s.Section(i)).y))) continue; var side = new V2(-s.Along.Y, s.Along.X) * (s.Wide * Cell / 2); foreach (float k in new[] { -1f, 1f }) { Post(s.Section(i) + side * k, 0.7f); still.Add(At(s.Section(i) + side * k, 0.72f), new(0.3f, 0.2f, 0.04f), new("ffd23c")); } }
+        else foreach (int c in j.Tiles.Skip(j.Done)) { var m = Grounds.Mid(c); Peg(m + new V2(-4.1f, -4.1f)); Peg(m + new V2(4.1f, 4.1f)); }
+        if (j.After is { } s2 && j.Kind is JobKind.NewStrip or JobKind.Extend)
+            for (int i = 0; i < s2.Length; i++)
+            {
+                var (x, y) = Grounds.CellOf(s2.Section(i)); if (a.Ground.Strips.Exists(o => o.Id == s2.Id && o.Covers(x, y))) continue;
+                var side = new V2(-s2.Along.Y, s2.Along.X) * (s2.Wide * Cell / 2); Peg(s2.Section(i) + side); Peg(s2.Section(i) - side);
+            }
     }
 
-    void DrawTrees(Aerodrome a)
+    // ---- The land around it ----
+
+    static readonly float RoadZ = Grounds.Mid(Grounds.At(0, Grounds.PublicRoad)).Y;
+    /// <summary>What belongs to the airfield: everything up to the public road.</summary>
+    static readonly Rect2 Land = new(Grounds.X0, Grounds.Y0, Grounds.W * Cell, Grounds.PublicRoad * Cell);
+
+    /// <summary>A fence around the land, open where a lane reaches the road. The first lane gets a sign.</summary>
+    void DrawFence(Aerodrome a)
     {
-        trees.Begin(); var rng = new Random(11);
-        void Tree(float x, float z)
+        var g = a.Ground; float south = Land.End.Y - 0.4f; int lane = -1;
+        for (int x = 0; x < Grounds.W; x++)
         {
-            float h = 4.5f + rng.NextSingle() * 5.5f; var leaf = new Color("2f4a26").Lerp(new Color("66732f"), rng.NextSingle()); float turn = rng.NextSingle() * 1.5f, c = MathF.Cos(turn), s = MathF.Sin(turn);
-            trees.Add(new(x, h * 0.2f, z), new(0.45f, h * 0.4f, 0.45f), new("4a3a2a"), c, s); trees.Add(new(x, h * 0.5f, z), new(h * 0.5f, h * 0.4f, h * 0.5f), leaf, c, s); trees.Add(new(x, h * 0.76f, z), new(h * 0.34f, h * 0.36f, h * 0.34f), leaf.Lightened(0.06f), s, c);
+            float at = Grounds.X0 + (x + 0.5f) * Cell; things.Add("fence", new(at, 0, Land.Position.Y), new(0, -1));
+            if (g[Grounds.At(x, Grounds.PublicRoad - 1)] == Cover.Road) { if (lane < 0) lane = x; } else things.Add("fence", new(at, 0, south), new(0, 1));
         }
-        float road = Grounds.Mid(Grounds.At(0, Grounds.PublicRoad)).Y;
-        for (int i = 0; i < 420; i++) Tree(-420 + rng.NextSingle() * 1160, road + 14 + rng.NextSingle() * rng.NextSingle() * 170);
-        for (int i = 0; i < 240; i++) Tree(-520 + rng.NextSingle() * 1400, -262 - rng.NextSingle() * 130);
-        for (int i = 0; i < 110; i++) { Tree(-460 - rng.NextSingle() * 90, -250 + rng.NextSingle() * 320); Tree(765 + rng.NextSingle() * 90, -250 + rng.NextSingle() * 320); }
-        // A few houses along the road, so the lane leads somewhere
-        for (int i = 0; i < 9; i++) { float x = -380 + i * 128 + rng.NextSingle() * 40, z = road + 24 + rng.NextSingle() * 8; trees.Add(new(x, 2, z), new(11, 4, 8), new Color("d9d2c2").Lerp(new("a8b4b8"), rng.NextSingle())); trees.Add(new(x, 4.5f, z), new(12, 1, 9), new("5d4640")); trees.Add(new(x, 5.3f, z), new(12, 0.8f, 5), new("6b5048")); }
-        trees.End();
+        for (int y = 0; y < Grounds.PublicRoad; y++) { float at = Grounds.Y0 + (y + 0.5f) * Cell; things.Add("fence", new(Land.Position.X, 0, at), new(-1, 0)); things.Add("fence", new(Land.End.X, 0, at), new(1, 0)); }
+        roadside.Visible = lane >= 0; if (lane < 0) return;
+        float sign = Grounds.X0 + (lane + 0.5f) * Cell - 8.2f; things.Add("welcome", new(sign, 0, south + 0.55f), new(0, 1));
+        roadside.Text = a.FullName; roadside.PixelSize = MathF.Min(0.006f, 3.3f / MathF.Max(1, ThemeDB.FallbackFont.GetStringSize(a.FullName, fontSize: 90).X)); roadside.Position = new(sign, 1.75f, south + 0.62f);
+    }
+
+    /// <summary>Tufts and flowers wherever nothing was built. Short grass beside runways and taxiways.</summary>
+    void DrawGrass(Aerodrome a)
+    {
+        var g = a.Ground;
+        var taken = new bool[Grounds.Cells];
+        for (int c = 0; c < Grounds.Cells; c++) if (g[c] != Cover.Grass) taken[c] = true;
+        foreach (var t in g.Things) foreach (int c in t.Cells()) taken[c] = true;
+        foreach (var j in a.Jobs) if (Covered(j)) foreach (int c in j.Thing!.Cells()) taken[c] = true;
+        foreach (var s in g.Strips) for (int i = 0; i < s.Length; i++) foreach (int c in s.SectionCells(i)) taken[c] = true;
+        bool Near(int x, int y) { for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) if (Grounds.In(x + dx, y + dy) && taken[Grounds.At(x + dx, y + dy)]) return true; return false; }
+        Color[] petals = [new("f4f1e6"), new("f0cf4a"), new("f4f1e6"), new("c98bc0"), new("e2674a")];
+        grass.Begin();
+        for (int y = 0; y < Grounds.PublicRoad; y++) for (int x = 0; x < Grounds.W; x++)
+        {
+            int c = Grounds.At(x, y); if (taken[c]) continue;
+            var rng = new Random(c * 7919 + 3); bool mown = Near(x, y); var o = Grounds.Corner(x, y);     // always the same for a tile, so nothing jumps when you build
+            float lush = 0.5f + 0.5f * MathF.Sin(x * 0.43f + MathF.Sin(y * 0.61f) * 2) * MathF.Cos(y * 0.37f + x * 0.11f);
+            int n = mown ? rng.Next(2) : 2 + (int)(lush * 5);
+            for (int i = 0; i < n; i++) grass.Add("tuft", o.X + rng.NextSingle() * Cell, o.Y + rng.NextSingle() * Cell, rng.NextSingle() * 6, mown ? 0.6f : 0.8f + rng.NextSingle() * 0.7f, new Color("ffffff").Lerp(new("c9d6a0"), rng.NextSingle()));
+            if (lush > 0.72f && rng.Next(3) > 0) { var p = petals[(x / 6 + y / 5) % petals.Length]; for (int i = 0; i < 3; i++) grass.Add("flowers", o.X + rng.NextSingle() * Cell, o.Y + rng.NextSingle() * Cell, rng.NextSingle() * 6, 1, p); }
+        }
+        grass.End();
+    }
+
+    readonly List<(Vector3 at, float strength)> homes = [];
+    /// <summary>Farms, hedges, woods and power poles beyond the fence. Drawn once.</summary>
+    void DrawCountry()
+    {
+        var rng = new Random(11); country.Begin(); wires.Begin(); float F() => rng.NextSingle();
+        string[] kinds = ["tree1", "tree1", "tree1", "tree2", "tree3"];
+        void Tree(float x, float z, string? kind = null, float size = 1) { if (MathF.Abs(z - RoadZ) < 9 || Land.Grow(5).HasPoint(new(x, z)) || homes.Exists(h => new Vector2(h.at.X - x, h.at.Z - z).Length() < 13)) return; country.Add(kind ?? kinds[rng.Next(5)], x, z, F() * 6.3f, size * (0.75f + F() * 0.5f), new Color("ffffff").Lerp(new("ffe3a8"), F() * F()).Darkened(F() * 0.2f), 0.85f + F() * 0.35f); }
+        void Bush(float x, float z) => Tree(x, z, "bush", 1.3f);
+        void Wood(float x, float z, float w, float d, int n, string? kind = null) { for (int i = 0; i < n; i++) { float a = F() * Mathf.Tau, r = MathF.Sqrt(F()); Tree(x + MathF.Cos(a) * r * w, z + MathF.Sin(a) * r * d, F() < 0.7f ? kind : null); } }
+        Color[] walls = [new("e9e3d2"), new("b9c7c9"), new("d8c39a"), new("c9d1bd"), new("efece4"), new("b98f77")];
+        // Homes along the road, each with a drive, a hedge and a few trees
+        for (int i = 0; i < 11; i++)
+        {
+            float x = -470 + i * 118 + F() * 34, z = RoadZ + 27 + F() * 9; if (MathF.Abs(x - 32) < 24) x += 40;
+            homes.Add((new(x, 0, z), 1)); country.Add(i % 3 == 1 ? "house2" : "house1", x, z, (F() - 0.5f) * 0.12f, 1, walls[i % walls.Length]);
+            for (int k = 0; k < 7; k++) { float s = k < 4 ? -1 : 1; Tree(x + s * (15 + F() * 12), z - 6 + F() * 26); }
+            for (int k = 0; k < 9; k++) Bush(x - 17 + k * 4.2f, z + 21 + F()); for (int k = 0; k < 5; k++) { Bush(x - 18, z + k * 4.2f); Bush(x + 20, z + k * 4.2f); }
+        }
+        foreach (var (x, z, yaw) in new[] { (-300f, 172f, 0.3f), (255f, 178f, -0.2f), (640f, 168f, 1.2f), (-120f, -330f, 0.1f), (560f, -345f, 0.5f) }) { homes.Add((new(x, 0, z), 0)); homes.Add((new(x + 12, 0, z), 0)); country.Add("barn", x, z, yaw, 1); }
+        // Hedges along the edges of the fields that the ground shader draws, thinner far away
+        for (float x = Land.End.X - 190 * 11; x < Land.End.X + 190 * 5; x += 190) for (float z = -1000; z < 900; z += 7) { float far = MathF.Max(MathF.Abs(x - 150) - 600, MathF.Abs(z + 80) - 260); if (F() * 500 < far - 60 || F() < 0.35f) continue; if (z > RoadZ - 10 && z < RoadZ + 62) continue; if (F() < 0.3f) Tree(x + F() * 3, z); else Bush(x + F() * 3, z); }
+        for (float z = Land.Position.Y - 130 * 6; z < Land.Position.Y + 130 * 8; z += 130) for (float x = -1300; x < 1700; x += 7) { float far = MathF.Max(MathF.Abs(x - 150) - 600, MathF.Abs(z + 80) - 260); if (F() * 500 < far - 60 || F() < 0.35f) continue; if (z > RoadZ - 30 && z < RoadZ + 62) continue; if (F() < 0.28f) Tree(x, z + F() * 3); else Bush(x, z + F() * 3); }
+        // Woods, always with their feet outside the fence
+        foreach (var (x, z, w, d, n, k) in new[] { (-330f, -285f, 95f, 30f, 95, "tree1"), (20f, -276f, 60f, 20f, 45, "tree3"), (330f, -290f, 120f, 34f, 120, "tree1"), (690f, -280f, 60f, 26f, 45, "tree2"), (-500f, -60f, 38f, 120f, 90, "tree3"), (805f, -90f, 38f, 100f, 80, "tree1"), (70f, 200f, 85f, 38f, 85, "tree1"), (450f, 215f, 70f, 40f, 70, "tree3"), (-600f, -420f, 160f, 80f, 150, "tree3"), (300f, -560f, 260f, 80f, 200, "tree1"), (1050f, -250f, 140f, 120f, 150, "tree1"), (900f, 300f, 160f, 90f, 130, "tree1"), (-350f, 380f, 200f, 70f, 150, "tree1"), (-850f, 60f, 120f, 160f, 120, "tree1") }) Wood(x, z, w, d, n, k);
+        for (int i = 0; i < 46; i++) { float x = -430 + i * 26 + F() * 14, z = RoadZ + 80 + F() * 34; if (!homes.Exists(h => new Vector2(h.at.X - x, h.at.Z - z).Length() < 20)) country.Add("bale", x, z, F() * 6, 1.15f); }
+        for (float x = -980; x < 1300; x += 45) { country.Add("pole", x, RoadZ + 6.2f, 0, 1); wires.Add("wires", x, RoadZ + 6.2f, 0, 1); }
+        country.End(); wires.End();
     }
 
     // ---- Everything that moves, every frame ----
@@ -168,8 +238,9 @@ public partial class FieldView : Node3D
     public void Draw(Aerodrome a, float alpha, float dt, Vector3 camera, int selected)
     {
         field = a; if (shown != a.GroundVersion) { shown = a.GroundVersion; Rebuild(a); }
+        DrawSites(a);
         day.SetTime(a.Minute); bool step = tick != a.Ticks; tick = a.Ticks;
-        lamps.Begin(); moving.Begin(); cars.Begin();
+        lamps.Begin(); cars.Begin();
         (Vector3 at, float yaw) Between(object key, Vector3 p, float heading)
         {
             if (!smooth.TryGetValue(key, out var s) || s.now.DistanceSquaredTo(p) > 900) s = (p, p, heading, heading);
@@ -191,25 +262,22 @@ public partial class FieldView : Node3D
         // Trucks and cars
         foreach (var t in a.Trucks)
         {
-            var (at, h) = Between(t, At(t.Pos), t.Heading); Trucks(at, h);
+            var (at, h) = Between(t, At(t.Pos), t.Heading); cars.Add("truck", at, new(MathF.Cos(h), MathF.Sin(h)), null, 1, true, t.State != BuilderState.Idle);
             if (t.State == BuilderState.Working) { bool blink = a.Ticks / 6 % 2 == 0; if (blink) lamps.Add(at + new Vector3(0, 2.3f, 0), new("ffae2e"), 1.3f, 2.5f); }
         }
         foreach (var c in a.Cars) { var (at, h) = Between(c, At(c.Pos, 0.02f), c.Heading); cars.Add(ThingBatch.Car(c.Paint), at, new(MathF.Cos(h), MathF.Sin(h)), CarColors[c.Paint % CarColors.Length], 1, true, c.State != CarState.Parked && Night > 0.2f); }
-        DrawTrucks(); cars.End(); moving.End();
+        cars.End();
         if (step) People(a);
         people.Draw(crowd, alpha, camera, dt, a.Ticks);
         // Lit windows and the pump lamp at night
-        if (Night > 0.1f) foreach (var t in a.Ground.Things) if (t.Kind is ThingKind.Shed or ThingKind.Hangar or ThingKind.Pump) lamps.Add(At(t.Center + t.Front * (t.Kind == ThingKind.Shed ? 2.4f : t.Kind == ThingKind.Hangar ? 8 : 0), t.Kind == ThingKind.Hangar ? 6.8f : 2.4f), new("ffd9a0"), 1.6f * Night, 1.6f);
+        if (Night > 0.1f) foreach (var t in a.Ground.Things)
+        {
+            var (ahead, side, up) = t.Kind switch { ThingKind.Shed => (2.1f, 0f, 2.5f), ThingKind.Hangar => (9.25f, 0f, 5.75f), ThingKind.Pump => (-0.3f, 6.2f, 2.6f), _ => (0f, 0f, 0f) };
+            if (up > 0) lamps.Add(At(t.Center + t.Front * ahead + new V2(-t.Front.Y, t.Front.X) * side, up), new("ffd9a0"), 1.6f * Night, 1.6f);
+        }
+        if (Night > 0.1f) foreach (var (at, k) in homes) if (k > 0) lamps.Add(at + new Vector3(1.2f, 2.6f, -4.6f), new("ffcf8a"), 1.4f * Night, 2);
         lamps.End();
         if (smooth.Count > 200) smooth.Clear();
-    }
-
-    readonly List<Transform3D> trucks = []; MultiMeshInstance3D? truckMesh;
-    void Trucks(Vector3 at, float h) => trucks.Add(new(new Basis(Vector3.Up, MathF.Atan2(-MathF.Cos(h), -MathF.Sin(h))), at));
-    void DrawTrucks()
-    {
-        if (truckMesh is null) { truckMesh = new MultiMeshInstance3D { Multimesh = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = FieldModels.Get("truck"), InstanceCount = FieldTuning.MaxTrucks } }; AddChild(truckMesh); }
-        truckMesh.Multimesh.VisibleInstanceCount = trucks.Count; for (int i = 0; i < trucks.Count; i++) truckMesh.Multimesh.SetInstanceTransform(i, trucks[i]); trucks.Clear();
     }
 
     /// <summary>Dirt thrown up behind a fast plane.</summary>
@@ -258,30 +326,11 @@ public partial class FieldView : Node3D
         }
         foreach (var (key, i) in who.ToList()) if (!seen.Contains(key)) { crowd.Remove(i); who.Remove(key); }
     }
-    readonly Dictionary<(int, int), V2> lastWork = [];
+    readonly Dictionary<(int, int), V2> lastWork = []; readonly HashSet<int> builders = [];
 
     void Person(long key, V2 at, float pace, V2 face, Color shirt, bool bag)
     {
-        seen.Add(key); if (!who.TryGetValue(key, out int i)) { i = crowd.Add(at, 1); if (i < 0) return; who[key] = i; }
+        seen.Add(key); if (!who.TryGetValue(key, out int i)) { i = crowd.Add(at, 1); if (i < 0) return; who[key] = i; } if (key < 0) builders.Add(i); else builders.Remove(i);
         crowd.PrevX[i] = crowd.X[i]; crowd.PrevY[i] = crowd.Y[i]; crowd.X[i] = at.X; crowd.Y[i] = at.Y; crowd.FaceX[i] = face.X; crowd.FaceY[i] = face.Y; crowd.Pace[i] = pace; looks[i] = (shirt, bag);
-    }
-
-    // ---- Previews while building ----
-
-    public void GhostBegin() => ghost.Begin();
-    public void GhostEnd() => ghost.End();
-    public void GhostBox(V2 center, float w, float h, Color c, float height = 0.12f) => ghost.Add(At(center, 0.1f + height / 2), new(w, height, h), c);
-    public void GhostTile(int c, Color k) => GhostBox(Grounds.Mid(c), Cell - 0.3f, Cell - 0.3f, k);
-    public void GhostThing(Thing t, bool ok)
-    {
-        var c = ok ? new Color(0.4f, 0.95f, 0.6f, 0.42f) : new Color(1, 0.35f, 0.3f, 0.45f);
-        GhostBox(t.Center, t.W * Cell - 0.3f, t.H * Cell - 0.3f, c); if (t.Kind is ThingKind.Hangar or ThingKind.Shed) GhostBox(t.Center, t.W * Cell - 1.4f, t.H * Cell - 1.4f, c with { A = 0.2f }, 5);
-        if (t.Def.Needs.Length > 0) foreach (int f in t.FrontCells()) GhostTile(f, new(1, 0.85f, 0.35f, 0.4f));      // where its open side looks
-    }
-    /// <summary>A line round something chosen.</summary>
-    public void GhostOutline(V2 center, float w, float h)
-    {
-        var c = new Color(1, 0.85f, 0.35f, 0.9f);
-        GhostBox(center - new V2(0, h / 2), w, 0.3f, c); GhostBox(center + new V2(0, h / 2), w, 0.3f, c); GhostBox(center - new V2(w / 2, 0), 0.3f, h, c); GhostBox(center + new V2(w / 2, 0), 0.3f, h, c);
     }
 }

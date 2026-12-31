@@ -22,7 +22,7 @@ public partial class ThingBatch : Node3D
     public static ThingBatch Make(Node parent, bool shadows = true) { var b = new ThingBatch { shadows = shadows }; parent.AddChild(b); return b; }
     public static bool Has(string name) => ResourceLoader.Exists($"res://models/things/{name}.glb");
 
-    static Mesh Load(string name)
+    internal static Mesh Load(string name)
     {
         if (meshes.TryGetValue(name, out var m)) return m;
         var scene = GD.Load<PackedScene>($"res://models/things/{name}.glb").Instantiate();

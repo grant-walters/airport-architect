@@ -21,7 +21,7 @@ public partial class FieldScreen : Node3D
     public FieldTool Tool; public ThingKind Kind; public int Rot;
     /// <summary>What is chosen: a plane, a thing, a truck or a runway, by id.</summary>
     public int Chosen; int moving, asked;
-    public string Message = "", Hint = ""; public double MessageUntil; public bool HintBad, MessageBad;
+    public string Message = ""; public double MessageUntil; public bool MessageBad;
     Vector2I? dragFrom; bool elbow;
     readonly List<(Label3D label, double born)> floating = [];
 
@@ -47,6 +47,14 @@ public partial class FieldScreen : Node3D
     {
         var l = new Label3D { Text = "+" + Ui.Money(sum), FontSize = 64, PixelSize = 0.0009f, FixedSize = true, Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, NoDepthTest = true, OutlineSize = 14, Modulate = Ui.Good, OutlineModulate = new("0b1218"), Position = new(at.X, 5, at.Y) };
         AddChild(l); floating.Add((l, Time.GetTicksMsec() / 1000.0));
+    }
+
+    /// <summary>Dust where something was just finished.</summary>
+    readonly Dictionary<int, Work> ordered = [];
+    void Finished()
+    {
+        foreach (var j in ordered.Values) if (!A.Jobs.Contains(j) && j.HoursLeft <= 0 && j.Thing is { } t && j.Kind != JobKind.Desk) View.Plan.Burst(t.Center, t.W * Grounds.Cell / 2);
+        ordered.Clear(); foreach (var j in A.Jobs) ordered[j.Id] = j;
     }
 
     // ---- The clock ----
@@ -84,15 +92,41 @@ public partial class FieldScreen : Node3D
         View.Draw(A, (float)Math.Clamp(carry / Tuning.Tick, 0, 1), sdt, Camera.Cam.GlobalPosition, Chosen);
         double now = Time.GetTicksMsec() / 1000.0;
         for (int i = floating.Count - 1; i >= 0; i--) { var (l, born) = floating[i]; float k = (float)(now - born) / 2.2f; if (k >= 1) { l.QueueFree(); floating.RemoveAt(i); continue; } l.Position += Vector3.Up * (float)delta * 5; l.Modulate = Ui.Good with { A = 1 - k * k }; }
-        DrawGhost();
+        Finished(); DrawPlans();
     }
 
     // ---- Tools ----
 
-    public void Pick(FieldTool t, ThingKind k = default) { Tool = t; Kind = k; moving = 0; dragFrom = null; Hint = ""; if (t != FieldTool.Select) Chosen = 0; if (t is FieldTool.Thing) Rot = k == ThingKind.CarPark ? 2 : 0; }
+    /// <summary>What the note at the mouse says: the main line, why or what to know, and which keys help.</summary>
+    public string Hint = "", HintMore = "", HintKeys = ""; public Fit HintFit; public bool HintPlain;
+    /// <summary>Short texts shown at places on the field while planning, such as the length of a runway.</summary>
+    public readonly List<(Vector3 at, string text, Fit fit)> Tags = [];
+    public bool Building => Tool != FieldTool.Select;
+    /// <summary>The player turned it by hand, so it no longer turns itself toward taxiways.</summary>
+    bool turned; Thing? anchor; V2 pressedAt; int hovered; (int version, int tiles, int first, int last, double minutes) landing; double landingNow; int landingVersion = -1;
+
+    public void Pick(FieldTool t, ThingKind k = default)
+    {
+        Tool = t; Kind = k; moving = 0; dragFrom = null; anchor = null; Hint = ""; turned = false; if (t != FieldTool.Select) { Chosen = 0; hud.Close(); }
+        if (t == FieldTool.Thing) Rot = k == ThingKind.CarPark ? 2 : 0;
+    }
 
     V2 Mouse() { var g = Camera.Ground(GetViewport().GetMousePosition()); return new(g.X, g.Y); }
     Vector2I Cell() { var (x, y) = Grounds.CellOf(Mouse()); return new(x, y); }
+
+    /// <summary>The building under the mouse, counting its walls and roof and not only its floor.</summary>
+    Thing? Pointed()
+    {
+        var mouse = GetViewport().GetMousePosition(); var from = Camera.Cam.ProjectRayOrigin(mouse); var dir = Camera.Cam.ProjectRayNormal(mouse); Thing? best = null; float near = float.MaxValue;
+        foreach (var t in A.Ground.Things)
+        {
+            var c = Grounds.Corner(t.X, t.Y); float high = t.Kind switch { ThingKind.Hangar => 7, ThingKind.Shed => 4.5f, ThingKind.Pump => 2.5f, _ => 0.2f }, inset = t.Kind == ThingKind.Hangar ? 1.5f : 0.3f;
+            Vector3 lo = new(c.X + inset, 0, c.Y + inset), hi = new(c.X + t.W * Grounds.Cell - inset, high, c.Y + t.H * Grounds.Cell - inset); float a = 0, b = float.MaxValue;
+            for (int i = 0; i < 3; i++) { float d = Mathf.Abs(dir[i]) < 1e-6f ? 1e-6f : dir[i], p = (lo[i] - from[i]) / d, q = (hi[i] - from[i]) / d; a = MathF.Max(a, MathF.Min(p, q)); b = MathF.Min(b, MathF.Max(p, q)); }
+            if (a <= b && a < near) { near = a; best = t; }
+        }
+        return best;
+    }
 
     /// <summary>Tiles along an L from a to b. R bends it the other way.</summary>
     IEnumerable<int> Bend(Vector2I a, Vector2I b)
@@ -101,9 +135,34 @@ public partial class FieldScreen : Node3D
         IEnumerable<Vector2I> Leg(Vector2I p, Vector2I q) { var d = (q - p).Sign(); for (var c = p; ; c += d) { yield return c; if (c == q) yield break; } }
         foreach (var c in Leg(a, corner).Concat(Leg(corner, b))) if (Grounds.In(c.X, c.Y)) yield return Grounds.At(c.X, c.Y);
     }
-    IEnumerable<int> Box(Vector2I a, Vector2I b) { for (int y = Math.Min(a.Y, b.Y); y <= Math.Max(a.Y, b.Y); y++) for (int x = Math.Min(a.X, b.X); x <= Math.Max(a.X, b.X); x++) if (Grounds.In(x, y)) yield return Grounds.At(x, y); }
+    static IEnumerable<int> Box(Vector2I a, Vector2I b) { for (int y = Math.Min(a.Y, b.Y); y <= Math.Max(a.Y, b.Y); y++) for (int x = Math.Min(a.X, b.X); x <= Math.Max(a.X, b.X); x++) if (Grounds.In(x, y)) yield return Grounds.At(x, y); }
 
-    Thing GhostThing(ThingKind k, V2 at, int rot) { var t = new Thing { Kind = k, Rot = rot }; var (x, y) = Grounds.CellOf(at - new V2((t.W - 1) / 2f, (t.H - 1) / 2f) * Grounds.Cell); t.X = x; t.Y = y; return t; }
+    static Thing Put(ThingKind k, V2 at, int rot) { var t = new Thing { Kind = k, Rot = rot }; var (x, y) = Grounds.CellOf(at - new V2((t.W - 1) / 2f, (t.H - 1) / 2f) * Grounds.Cell); t.X = x; t.Y = y; return t; }
+
+    /// <summary>
+    /// The place nearest the mouse. If it doesn't touch what it needs there, but would a tile away or turned round, it jumps to
+    /// that place. Turning it by hand stops it from turning by itself.
+    /// </summary>
+    Thing Snap(ThingKind k, int ignore = 0)
+    {
+        var at = Mouse(); var plain = Put(k, at, Rot); bool Fine(Thing t) => A.CantPlace(t, ignore) is null && A.WillReach(t); if (plain.Def.Needs.Length == 0 || Fine(plain)) return plain;
+        Thing? best = null; float least = Grounds.Cell * 1.7f;
+        for (int turn = 0; turn < (turned ? 1 : 4); turn++) for (int dx = -1; dx <= 1; dx++) for (int dy = -1; dy <= 1; dy++)
+        {
+            var t = Put(k, at, (Rot + turn) & 3); t.X += dx; t.Y += dy; float far = V2.Distance(t.Center, at) + (turn > 0 ? 3 : 0);
+            if (far < least && Fine(t)) { least = far; best = t; }
+        }
+        return best ?? plain;
+    }
+
+    /// <summary>A row of the same thing, from the first one toward the mouse.</summary>
+    List<Thing> InRow(Thing first)
+    {
+        var d = Mouse() - pressedAt; bool flat = MathF.Abs(d.X) / first.W >= MathF.Abs(d.Y) / first.H; int size = flat ? first.W : first.H, n = Math.Min(12, (int)(MathF.Abs(flat ? d.X : d.Y) / (size * Grounds.Cell) + 0.5f)), step = MathF.Sign(flat ? d.X : d.Y) * size;
+        var list = new List<Thing>(); for (int i = 0; i <= n; i++) { var t = first.Copy(); if (flat) t.X += i * step; else t.Y += i * step; list.Add(t); }
+        return list;
+    }
+
     static Strip GhostStrip(Vector2I a, Vector2I b)
     {
         bool up = Math.Abs(b.Y - a.Y) > Math.Abs(b.X - a.X);
@@ -112,93 +171,183 @@ public partial class FieldScreen : Node3D
     /// <summary>Which runway end a drag pulls, and how far.</summary>
     (Strip? s, int by, bool atStart) Pull(Vector2I from, Vector2I to)
     {
-        var s = A.Ground.Strips.Where(s => s.Near(from.X, from.Y)).FirstOrDefault(); if (s is null) return (null, 0, false);
+        var s = A.Ground.Strips.Find(s => s.Near(from.X, from.Y)); if (s is null) return (null, 0, false);
         int along = s.Upright ? from.Y - s.Y : from.X - s.X, there = s.Upright ? to.Y - s.Y : to.X - s.X; bool start = along < s.Length / 2;
         return (s, start ? -there : there - s.Length + 1, start);
     }
     static string Fits(Strip s, bool paved)
     {
         var can = FieldPlane.All.Where(p => (!p.Paved || paved) && s.Length >= p.NeedsSections(paved)).Select(p => p.Type.Model).ToList();
-        return can.Count == 0 ? "Too short for any plane" : "Long enough for: " + string.Join(", ", can);
+        return can.Count == 0 ? "too short for any plane" : "long enough for the " + (can.Count == 1 ? can[0] : string.Join(", ", can[..^1]) + " and " + can[^1]);
+    }
+    /// <summary>How long this many builder hours take with the builders you have.</summary>
+    string Labor(float hours, int crew) { double h = hours / Math.Min(crew, A.Trucks.Count * FieldTuning.BuildersPerTruck); return h < 0.75 ? $"{Math.Max(10, Math.Round(h * 6) * 10):F0} minutes of work" : h < 1.5 ? "About an hour of work" : $"About {h:F0} hours of work"; }
+
+    void DrawPlans()
+    {
+        View.Plan.Begin(); Tags.Clear(); Hint = HintMore = HintKeys = ""; HintFit = Fit.Good; HintPlain = false; hovered = 0;
+        bool overUi = GetViewport().GuiGetHoveredControl() is not null; var m = Cell(); var from = dragFrom ?? m; var plan = View.Plan; bool here = dragFrom is not null || !overUi && Grounds.In(m.X, m.Y);     // a drag stays visible under the panels
+        plan.Orders(A); plan.Grid(Building, Mouse());
+        if (Chosen != 0) Around(Chosen, new(1, 0.85f, 0.35f, 0.95f));
+        if (!Building) { if (here && dragFrom is null && hud.Visible) Hover(); plan.End(); return; }
+        if (Tool == FieldTool.Thing || Tool == FieldTool.Move && moving != 0) plan.KeepClear(A);
+        if (!here) { plan.End(); return; }
+        void Say(string main, Fit fit, string more = "", string keys = "") { Hint = main; HintFit = fit; HintMore = more; HintKeys = keys; }
+        string Cost(float c) => c > A.Money ? $"{Ui.Money(c)}, but you have {Ui.Money(MathF.Max(0, A.Money))}" : c > 0 ? Ui.Money(c) : "Free"; bool Short(float c) => c > A.Money;
+        switch (Tool)
+        {
+            case FieldTool.DirtTaxiway or FieldTool.Taxiway or FieldTool.Road:
+                {
+                    var to = Surface(); var way = Bend(from, m).ToList(); var (tiles, cost, why) = A.PlanSurface(way, to);
+                    foreach (int c in way) if (tiles.Contains(c)) plan.Tile(c, Short(cost) ? Fit.Bad : Fit.Good); else if (A.Ground[c] == Cover.Grass && A.Ground.StripAt(c % Grounds.W, c / Grounds.W) is null) plan.Tile(c, Fit.Bad);
+                    if (tiles.Count == 0) { Say(why ?? "", Fit.Bad); break; }
+                    Say(Cost(cost), Short(cost) ? Fit.Bad : why is null ? Fit.Good : Fit.Warn, $"{tiles.Count} {(tiles.Count == 1 ? "tile" : "tiles")}. {Labor(tiles.Count * Aerodrome.TileHours(to), 2 + tiles.Count / 6)}" + (why is null ? "" : $"\nSome tiles are left out. {why}") + (to == Cover.Road || dragFrom is null ? "" : Sooner(tiles)), dragFrom is null ? "Drag to draw" : "R bends it the other way");
+                    break;
+                }
+            case FieldTool.Thing:
+                {
+                    var row = anchor is null ? [Snap(Kind)] : InRow(anchor); float left = A.Money, sum = 0; int fine = 0; string? why = null; bool reach = true;
+                    foreach (var t in row) { var no = A.CantPlace(t); bool can = no is null && left >= t.Def.Cost, touches = A.WillReach(t); why ??= no; plan.Thing(t, !can ? Fit.Bad : touches ? Fit.Good : Fit.Warn); if (no is null) sum += t.Def.Cost; if (can) { left -= t.Def.Cost; fine++; reach &= touches; } }
+                    var one = row[0]; string keys = anchor is null ? "R turns it. Drag for a row" : "";
+                    if (fine == 0) { Say(why ?? Cost(one.Def.Cost), Fit.Bad, "", keys); break; }
+                    Say(row.Count == 1 ? Cost(one.Def.Cost) : $"{fine} for {Ui.Money(fine * one.Def.Cost)}", reach ? Fit.Good : Fit.Warn, Labor(one.Def.Hours * fine, one.Def.Crew) + (fine < row.Count ? why is null ? $"\nYou can't afford more than {fine}" : $"\n{row.Count - fine} won't fit. {why}" : "") + (reach ? "" : $"\nIts arrow must point at a {one.Def.Needs}, or nobody can use it"), keys); break;
+                }
+            case FieldTool.Move when moving == 0:
+                if (Pointed() is { } o) { hovered = o.Id; Around(o.Id, PlanView.Tint(Fit.Good)); Say($"Move the {o.Def.Name.ToLowerInvariant()}", Fit.Good, "Free, and takes builders half as long as building it"); } else Say("Click a building to pick it up", Fit.Good); break;
+            case FieldTool.Move:
+                {
+                    if (A.Ground.Find(moving) is not { } old) { moving = 0; break; }
+                    var t = Snap(old.Kind, moving); var why = A.CantPlace(t, moving); bool reach = A.WillReach(t); Around(moving, PlanView.Tint(Fit.Ordered)); plan.Thing(t, why is not null ? Fit.Bad : reach ? Fit.Good : Fit.Warn);
+                    Say(why ?? "Move it here", why is not null ? Fit.Bad : reach ? Fit.Good : Fit.Warn, (why is null ? Labor(MathF.Max(0.5f, t.Def.Hours / 2), t.Def.Crew) : "") + (why is null && !reach ? $"\nIts arrow must point at a {t.Def.Needs}, or nobody can use it" : ""), "R turns it. Esc puts it back"); break;
+                }
+            case FieldTool.Runway:
+                {
+                    var s = GhostStrip(from, m); s.Paved = new byte[s.Length]; var why = dragFrom is null ? null : A.CantStrip(s); float cost = Aerodrome.StripCost(s); var fit = why is not null || Short(cost) ? Fit.Bad : Fit.Good;
+                    for (int i = 0; i < s.Length; i++) foreach (int c in s.SectionCells(i)) if (c >= 0 && c < Grounds.Cells) plan.Tile(c, fit);
+                    if (dragFrom is null) { Say("Drag out a runway", Fit.Good, $"At least {FieldPlane.All.Min(p => p.NeedsSections(false)) * Grounds.Cell:F0} metres, in a straight line"); break; }
+                    Tags.Add((At3((s.Section(0) + s.Section(s.Length - 1)) / 2), $"{s.Length * Grounds.Cell:F0} m", fit)); Say(why ?? Cost(cost), fit, $"{s.Length * Grounds.Cell:F0} metres of dirt, {Fits(s, false)}"); break;
+                }
+            case FieldTool.Lengthen:
+                {
+                    var (s, by, start) = Pull(from, m);
+                    if (s is null || dragFrom is null)
+                    {
+                        foreach (var e in A.Ground.Strips) foreach (int i in new[] { 0, e.Length - 1 }) foreach (int c in e.SectionCells(i)) plan.Tile(c, Fit.Good);
+                        Say(s is null ? "Drag from a green runway end" : "Drag away from the runway", Fit.Good, "New ground is dirt. Pave it afterwards"); break;
+                    }
+                    var why = by <= 0 ? "Drag away from the runway" : A.CantLengthen(s, by, start); float cost = Math.Max(0, by) * s.Wide * FieldTuning.DirtRunwayCost; var fit = why is not null || Short(cost) ? Fit.Bad : Fit.Good; if (by <= 0) { Say(why!, Fit.Warn); break; }
+                    var l = Aerodrome.Longer(s, by, start); for (int i = 0; i < by; i++) foreach (int c in l.SectionCells(start ? i : l.Length - 1 - i)) if (c >= 0 && c < Grounds.Cells) plan.Tile(c, fit);
+                    Tags.Add((At3(l.Section(start ? by / 2 : l.Length - 1 - by / 2)), $"+{by * Grounds.Cell:F0} m", fit)); Say(why ?? Cost(cost), fit, $"{l.Length * Grounds.Cell:F0} metres in all. Once paved, {Fits(l, true)}"); break;
+                }
+            case FieldTool.Remove:
+                {
+                    if (dragFrom is null && Pointed() is { } old) { hovered = old.Id; var why = A.CantRemove(old); Around(old.Id, PlanView.Tint(Fit.Bad)); Say(why ?? $"Take away the {old.Def.Name.ToLowerInvariant()}", why is null ? Fit.Good : Fit.Bad, why is null ? $"You get {Ui.Money(old.Def.Cost * FieldTuning.SellShare)} back" : ""); break; }
+                    var box = Box(from, m).ToList(); var gone = box.Where(c => A.Ground[c] != Cover.Grass && c / Grounds.W < Grounds.PublicRoad).ToList(); var job = Called(from, m); foreach (int c in box) plan.Tile(c, Fit.Bad, gone.Contains(c) ? 1 : 0.4f);
+                    if (job is not null) Say($"Call off: {A.JobTitle(job)}", Fit.Good, $"You get {Ui.Money(MathF.Round(job.Cost * (1 - job.Progress)))} back"); else if (gone.Count > 0) Say($"Clear {gone.Count} {(gone.Count == 1 ? "tile" : "tiles")}", Fit.Good, "Taxiways and roads pay nothing back"); else Say("Click a building, or drag over taxiways", Fit.Good, "Blue plans can be called off too"); break;
+                }
+        }
+        plan.End();
+    }
+    static Vector3 At3(V2 p, float y = 1) => new(p.X, y, p.Y);
+
+    /// <summary>What a new taxiway does for the runway. Worked out again only when the drag changes.</summary>
+    string Sooner(List<int> tiles)
+    {
+        if (landingVersion != A.GroundVersion) { landingVersion = A.GroundVersion; landingNow = A.LandingMinutes(); }
+        if ((landing.version, landing.tiles, landing.first, landing.last) != (A.GroundVersion, tiles.Count, tiles[0], tiles[^1])) landing = (A.GroundVersion, tiles.Count, tiles[0], tiles[^1], A.LandingMinutes(tiles));
+        return landing.minutes < landingNow ? $"\nEach landing would hold the runway {landing.minutes:F0} minutes instead of {landingNow:F0}" : "";
     }
 
-    void DrawGhost()
+    void Around(int id, Color c)
     {
-        View.GhostBegin(); Hint = ""; HintBad = false;
-        bool overUi = GetViewport().GuiGetHoveredControl() is not null; var m = Cell(); var from = dragFrom ?? m;
-        Color good = new(0.4f, 0.95f, 0.6f, 0.42f), bad = new(1, 0.35f, 0.3f, 0.45f);
-        if (Chosen != 0)
-        {
-            if (A.Ground.Find(Chosen) is { } t) View.GhostOutline(t.Center, t.W * Grounds.Cell, t.H * Grounds.Cell);
-            else if (A.Crafts.Find(c => c.Id == Chosen) is { Height: < 3 } c) View.GhostOutline(c.Pos, c.Plane == "guzzy-127" ? 13 : 18, 13);
-            else if (A.Trucks.Find(c => c.Id == Chosen) is { } k) View.GhostOutline(k.Pos, 7, 7);
-            else if (A.Ground.Strips.Find(s => s.Id == Chosen) is { } s) View.GhostOutline((s.Section(0) + s.Section(s.Length - 1)) / 2, s.W * Grounds.Cell, s.H * Grounds.Cell);
-        }
-        void Price(string? why, float cost, string more = "") { HintBad = why is not null || cost > A.Money; Hint = why ?? (cost > A.Money ? $"{Ui.Money(cost)}, and you have {Ui.Money(MathF.Max(0, A.Money))}" : cost > 0 ? Ui.Money(cost) : "Free") + more; }
-        if (!overUi && Tool != FieldTool.Select && (Grounds.In(m.X, m.Y) || dragFrom is not null))
-            switch (Tool)
-            {
-                case FieldTool.DirtTaxiway or FieldTool.Taxiway or FieldTool.Road:
-                    { var to = Surface(); var (tiles, cost, why) = A.PlanSurface(Bend(from, m), to); foreach (int c in tiles) View.GhostTile(c, good); if (why is not null) foreach (int c in Bend(from, m)) if (!tiles.Contains(c) && A.Ground[c] == Cover.Grass) View.GhostTile(c, bad); Price(tiles.Count == 0 ? why : null, cost, tiles.Count > 0 ? $"   {tiles.Count} tiles{(why is not null ? $". {why}" : "")}{(dragFrom is not null ? "   R bends it the other way" : "")}" : ""); break; }
-                case FieldTool.Thing: { var t = GhostThing(Kind, Mouse(), Rot); var why = A.CantPlace(t); View.GhostThing(t, why is null && t.Def.Cost <= A.Money); Price(why, t.Def.Cost, "   R turns it" + (why is null && A.Ground.Lacks(t) is not null ? $"\nIts open side doesn't touch a {t.Def.Needs} yet" : "")); break; }
-                case FieldTool.Move when moving == 0: Hint = A.Ground.ThingAt(m.X, m.Y) is { } o ? $"Click to pick up: {o.Def.Name}" : "Click something to move it. It's free, but builders need time"; break;
-                case FieldTool.Move: { var o2 = A.Ground.Find(moving); if (o2 is null) { moving = 0; break; } var t = GhostThing(o2.Kind, Mouse(), Rot); var why = A.CantPlace(t, moving); View.GhostThing(t, why is null); Price(why, 0, "   R turns it"); break; }
-                case FieldTool.Runway: { var s = GhostStrip(from, m); s.Paved = new byte[s.Length]; var why = A.CantStrip(s); for (int i = 0; i < s.Length; i++) foreach (int c in s.SectionCells(i)) if (c >= 0 && c < Grounds.Cells) View.GhostTile(c, why is null ? good : bad); Price(why, Aerodrome.StripCost(s), $"\n{s.Length * Grounds.Cell:F0} metres of dirt. {Fits(s, false)}"); break; }
-                case FieldTool.Lengthen:
-                    { var (s, by, start) = Pull(from, m); if (s is null) { Hint = "Drag from the end of a runway, away from it"; break; } if (dragFrom is null) { Hint = "Drag away from the runway"; break; } var why = A.CantLengthen(s, by, start); if (by > 0) { var l = Aerodrome.Longer(s, by, start); for (int i = 0; i < by; i++) foreach (int c in l.SectionCells(start ? i : l.Length - 1 - i)) if (c >= 0 && c < Grounds.Cells) View.GhostTile(c, why is null ? good : bad); Price(why, by * s.Wide * FieldTuning.DirtRunwayCost, $"\n{l.Length * Grounds.Cell:F0} metres in all. Once paved: {Fits(l, true).ToLowerInvariant()}"); } else { Hint = why ?? ""; HintBad = true; } break; }
-                case FieldTool.Remove: { if (dragFrom is null && A.Ground.ThingAt(m.X, m.Y) is { } old) { View.GhostThing(old, false); var why = A.CantRemove(old); HintBad = why is not null; Hint = why ?? $"Take away the {old.Def.Name.ToLowerInvariant()}. Returns {Ui.Money(old.Def.Cost * FieldTuning.SellShare)}"; } else { foreach (int c in Box(from, m)) View.GhostTile(c, bad); Hint = "Clears taxiways and roads, and calls off work"; } break; }
-            }
-        View.GhostEnd();
+        if (A.Ground.Find(id) is { } t) View.Plan.Outline(t.Center, t.W * Grounds.Cell, t.H * Grounds.Cell, c, 0.5f);
+        else if (A.Crafts.Find(x => x.Id == id) is { Height: < 3, State: not (CraftState.Away or CraftState.Circling) } p) View.Plan.Outline(p.Pos, p.Plane == "guzzy-127" ? 13 : 18, 13, c);
+        else if (A.Trucks.Find(x => x.Id == id) is { } k) View.Plan.Outline(k.Pos, 8, 8, c);
+        else if (A.Ground.Strips.Find(x => x.Id == id) is { } s) View.Plan.Outline((s.Section(0) + s.Section(s.Length - 1)) / 2, s.W * Grounds.Cell, s.H * Grounds.Cell, c, 0.7f);
     }
+
+    /// <summary>What a click would choose.</summary>
+    int Under()
+    {
+        var at = Mouse(); var m = Cell();
+        if (A.Crafts.Where(c => c.State is not (CraftState.Away or CraftState.Circling) && c.Height < 3 && V2.Distance(c.Pos, at) < 7 && A.Ground.Find(c.At)?.Kind != ThingKind.Hangar).MinBy(c => V2.Distance(c.Pos, at)) is { } craft) return craft.Id;
+        if (A.Trucks.Find(t => V2.Distance(t.Pos, at) < 4) is { } truck) return truck.Id;
+        return Pointed()?.Id ?? A.Ground.StripAt(m.X, m.Y)?.Id ?? 0;
+    }
+    void Hover()
+    {
+        int id = Under(); hovered = id; if (id == 0 || id == Chosen) return;
+        Around(id, new(1, 1, 1, 0.55f)); HintPlain = true;
+        if (A.Crafts.Find(c => c.Id == id) is { } c) { Hint = A.Pilots.Find(p => p.Id == c.Pilot)?.Name ?? A.Trips.Find(t => t.Id == c.Trip)?.Name ?? "Visitor"; HintMore = A.Describe(c); }
+        else if (A.Trucks.Find(t => t.Id == id) is { } k) { Hint = "Builder truck"; HintMore = A.Describe(k); }
+        else if (A.Ground.Find(id) is { } t) { Hint = t.Def.Name; HintMore = A.Ground.Lacks(t) ?? (A.Pilots.Find(p => p.Id == t.Pilot) is { } p ? $"Leased to {p.Name}" : t.Parks ? "Free" : ""); }
+        else if (A.Ground.Strips.Find(s => s.Id == id) is { } s) { Hint = s.Name; HintMore = "Click to pave it or close it"; }
+    }
+
     Cover Surface() => Tool switch { FieldTool.DirtTaxiway => Cover.DirtTaxiway, FieldTool.Taxiway => Cover.Taxiway, _ => Cover.Road };
+
+    /// <summary>Ordered work that this box touches.</summary>
+    Work? Called(Vector2I a, Vector2I b) => A.Jobs.Find(j => Box(a, b).Any(c => j.Tiles.Skip(j.Done).Contains(c) || j.Kind != JobKind.Remove && j.Thing?.Covers(c % Grounds.W, c / Grounds.W) == true || j.Kind != JobKind.Pave && j.After?.Covers(c % Grounds.W, c / Grounds.W) == true && !A.Ground.Strips.Exists(s => s.Covers(c % Grounds.W, c / Grounds.W))));
 
     void Commit(Vector2I a, Vector2I b)
     {
         switch (Tool)
         {
             case FieldTool.DirtTaxiway or FieldTool.Taxiway or FieldTool.Road: Did(A.OrderSurface(Bend(a, b), Surface())); break;
-            case FieldTool.Thing: { var t = GhostThing(Kind, Mouse(), Rot); Did(A.OrderThing(Kind, t.X, t.Y, Rot)); break; }
-            case FieldTool.Move when moving == 0: if (A.Ground.ThingAt(b.X, b.Y) is { } o) { moving = o.Id; Rot = o.Rot; } else Say("Click something you have built."); break;
-            case FieldTool.Move: { var t = GhostThing(A.Ground.Find(moving)!.Kind, Mouse(), Rot); if (Did(A.OrderMove(moving, t.X, t.Y, Rot))) moving = 0; break; }
-            case FieldTool.Runway: Did(A.OrderStrip(GhostStrip(a, b))); break;
+            case FieldTool.Thing:
+                {
+                    var row = anchor is null ? [Snap(Kind)] : InRow(anchor); anchor = null; int n = 0; string? why = null; foreach (var t in row) { var no = A.OrderThing(Kind, t.X, t.Y, t.Rot); if (no is null) n++; else why ??= no; }
+                    Did(n == 0 ? why : null); if (n > 0) { Rot = row[0].Rot; if (n > 1) Say($"{n} ordered."); } break;
+                }
+            case FieldTool.Move when moving == 0: if (Pointed() is { } o) { moving = o.Id; Rot = o.Rot; turned = false; } else Say("Click something you have built."); break;
+            case FieldTool.Move: { var t = Snap(A.Ground.Find(moving)!.Kind, moving); if (Did(A.OrderMove(moving, t.X, t.Y, t.Rot))) moving = 0; break; }
+            case FieldTool.Runway: if (a == b) Say("Drag to draw a runway."); else Did(A.OrderStrip(GhostStrip(a, b))); break;
             case FieldTool.Lengthen: { var (s, by, start) = Pull(a, b); if (s is null) Say("Drag from the end of a runway."); else Did(A.OrderLonger(s, by, start)); break; }
             case FieldTool.Remove:
-                if (a == b && A.Ground.ThingAt(b.X, b.Y) is { } gone) { Did(A.OrderRemove(gone)); break; }
-                if (A.Jobs.Find(j => Box(a, b).Any(c => j.Tiles.Skip(j.Done).Contains(c) || j.Thing?.Covers(c % Grounds.W, c / Grounds.W) == true || j.Kind != JobKind.Pave && j.After?.Covers(c % Grounds.W, c / Grounds.W) == true && !A.Ground.Strips.Exists(s => s.Covers(c % Grounds.W, c / Grounds.W)))) is { } job) { A.Withdraw(job); Say("Called off. What wasn't built yet is paid back."); break; }
+                if (a == b && Pointed() is { } gone) { Did(A.OrderRemove(gone)); break; }
+                if (Called(a, b) is { } job) { float back = MathF.Round(job.Cost * (1 - job.Progress)); A.Withdraw(job); Say($"Called off. You got {Ui.Money(back)} back."); hud.Refresh(); break; }
                 Did(A.OrderClear(Box(a, b))); break;
         }
     }
 
     void Click()
     {
-        var at = Mouse(); var m = Cell(); Chosen = 0;
-        if (A.Crafts.Where(c => c.State is not (CraftState.Away or CraftState.Circling) && V2.Distance(c.Pos, at) < 8).MinBy(c => V2.Distance(c.Pos, at)) is { } craft) Chosen = craft.Id;
-        else if (A.Trucks.Find(t => V2.Distance(t.Pos, at) < 4) is { } truck) Chosen = truck.Id;
-        else if (A.Parties.Find(p => p.State is PartyState.ToPlane or PartyState.Leaving && V2.Distance(p.Pos, at) < 4) is { } party) Say(A.Describe(party));
-        else if (A.Ground.ThingAt(m.X, m.Y) is { } t) Chosen = t.Id;
-        else if (A.Ground.StripAt(m.X, m.Y) is { } s) { Chosen = s.Id; hud.OpenRunway(s); }
+        Chosen = Under();
+        if (Chosen == 0 && A.Parties.Find(p => (p.State is PartyState.ToPlane or PartyState.Leaving) && V2.Distance(p.Pos, Mouse()) < 4) is { } party) Say(A.Describe(party));
+        if (A.Ground.Strips.Find(s => s.Id == Chosen) is { } s) hud.OpenRunway(s); else hud.CloseRunway();
         hud.Refresh();
     }
 
+    float rightMoved;
     public override void _UnhandledInput(InputEvent e)
     {
         if (e is InputEventMouseButton { ButtonIndex: MouseButton.Left } b)
         {
-            if (b.Pressed) { dragFrom = Cell(); if (Tool == FieldTool.Select) { dragFrom = null; Click(); } }
-            else if (dragFrom is { } from) { dragFrom = null; Commit(from, Cell()); }
+            if (b.Pressed) { if (Tool == FieldTool.Select) Click(); else { dragFrom = Cell(); anchor = Tool == FieldTool.Thing ? Snap(Kind) : null; pressedAt = Mouse(); } }
+            else if (dragFrom is { } from) { Commit(from, Cell()); dragFrom = null; anchor = null; }
         }
+        // A right click puts the tool away. Dragging with the right button moves the camera.
+        if (e is InputEventMouseMotion move && move.ButtonMask.HasFlag(MouseButtonMask.Right)) rightMoved += move.Relative.Length();
+        if (e is InputEventMouseButton { ButtonIndex: MouseButton.Right } r) { if (r.Pressed) rightMoved = 0; else if (rightMoved < 6) Back(); }
         if (e is InputEventKey { Pressed: true, Echo: false } k)
             switch (k.Keycode)
             {
                 case Key.Space: Paused = !Paused; break;
                 case >= Key.Key1 and <= Key.Key6: SetSpeed(GameScreen.Speeds[k.Keycode - Key.Key1].speed); break;
-                case Key.R: Rot = (Rot + 1) & 3; elbow = !elbow; break;
+                case Key.R: Rot = (Rot + 1) & 3; elbow = !elbow; turned = true; break;
                 case Key.M: Pick(FieldTool.Move); break;
                 case Key.X: Pick(FieldTool.Remove); break;
+                case Key.B: hud.NextCategory(); break;
                 case Key.H: hud.Visible = !hud.Visible; break;
-                case Key.Escape: if (dragFrom is not null) dragFrom = null; else if (Tool != FieldTool.Select) Pick(FieldTool.Select); else if (!hud.Close()) hud.Open(FieldWindow.Menu); break;
+                case Key.Escape: if (!Back() && !hud.Close()) hud.Open(FieldWindow.Menu); break;
                 case Key.Z when k.CtrlPressed: if (A.Jobs.FindLast(j => !j.Started) is { } last) { A.Withdraw(last); Say($"Called off: {A.JobTitle(last)}."); } break;
             }
+    }
+    /// <summary>One step back: drop what is held, then the tool, then the choice.</summary>
+    bool Back()
+    {
+        if (dragFrom is not null) { dragFrom = null; anchor = null; } else if (moving != 0) moving = 0; else if (Building) { Pick(FieldTool.Select); hud.OpenCategory(""); } else if (Chosen != 0) { Chosen = 0; hud.CloseRunway(); hud.Refresh(); } else return false;
+        return true;
     }
 
     // ---- Hands-free runs for tests and screenshots ----
@@ -214,6 +363,7 @@ public partial class FieldScreen : Node3D
         if (a.TryGetValue("until", out var time) && time.Split(':') is [var h, var mm]) until = Math.Max(0, Math.Ceiling((until - Aerodrome.StartMinute) / 1440)) * 1440 + int.Parse(h) * 60 + int.Parse(mm);
         while (A.Now < until) { A.Step(); if (!a.ContainsKey("alone")) player.Think(); }
         if (a.TryGetValue("wait", out var state)) for (int i = 0; i < 60000 && !A.Crafts.Exists(c => c.State.ToString().Equals(state, StringComparison.OrdinalIgnoreCase) && (state != "landing" || c.Height is > 0 and < 5)); i++) { A.Step(); if (!a.ContainsKey("alone")) player.Think(); }
+        if (a.TryGetValue("site", out var part)) for (int i = 0; i < 60000 && !A.Jobs.Exists(j => j.Thing?.Kind == ThingKind.Hangar && j.Started && j.Progress >= float.Parse(part)); i++) { A.Step(); if (!a.ContainsKey("alone")) player.Think(); }      // --site 0.5 runs until a hangar is half built
         foreach (var (l, _) in floating) l.QueueFree(); floating.Clear();
         if (a.TryGetValue("view", out var view)) { var v = view.Split(',').Select(float.Parse).ToArray(); Camera.Set(new(v[0], 0, v[1]), v[2], v[3], v[4]); }
         if (a.ContainsKey("nohud")) hud.Visible = false;
@@ -222,8 +372,9 @@ public partial class FieldScreen : Node3D
         if (a.TryGetValue("tool", out var use))
         {   // --tool DirtTaxiway,10,-105,199,-132 drags from one place to another and holds
             var at = use.Split(','); if (Enum.TryParse<FieldTool>(at[0], out var t)) Pick(t); else Pick(FieldTool.Thing, Enum.Parse<ThingKind>(at[0]));
-            await Frames(3); Point(OnScreen(float.Parse(at[1]), float.Parse(at[2]))); if (at.Length > 3) { await Frames(1); dragFrom = Cell(); Point(OnScreen(float.Parse(at[3]), float.Parse(at[4]))); }
+            await Frames(3); Point(OnScreen(float.Parse(at[1]), float.Parse(at[2]))); if (at.Length > 3) { await Frames(1); dragFrom = Cell(); if (Tool == FieldTool.Thing) { anchor = Snap(Kind); pressedAt = Mouse(); } Point(OnScreen(float.Parse(at[3]), float.Parse(at[4]))); }
         }
+        if (a.ContainsKey("commit") && dragFrom is { } start) { Commit(start, Cell()); dragFrom = null; anchor = null; }
         if (a.TryGetValue("select", out var kind)) Chosen = A.Ground.Things.First(t => t.Kind == Enum.Parse<ThingKind>(kind, true)).Id;
         hud.Refresh(); if (a.ContainsKey("save")) Save();
         if (a.TryGetValue("run", out var length))
@@ -242,7 +393,7 @@ public partial class FieldScreen : Node3D
     {
         void Press(Vector2 p, bool down) => Input.ParseInputEvent(new InputEventMouseButton { Position = p, GlobalPosition = p, ButtonIndex = MouseButton.Left, Pressed = down });
         async System.Threading.Tasks.Task Drag(Vector2 a, Vector2 b) { Point(a); await Frames(2); Press(a, true); await Frames(2); Point(b); await Frames(2); Press(b, false); await Frames(3); }
-        Button Find(string text) => hud.FindChildren("*", "Button", true, false).OfType<Button>().FirstOrDefault(q => q.Text.StartsWith(text) && q.IsVisibleInTree() && !q.Disabled) ?? throw new Exception($"There is no button \"{text}\".");
+        Button Find(string text) => hud.FindChildren("*", "Button", true, false).OfType<Button>().FirstOrDefault(q => (q.Text.StartsWith(text) || q.Name == text.Replace(" ", "")) && q.IsVisibleInTree() && !q.Disabled) ?? throw new Exception($"There is no button \"{text}\".");
         async System.Threading.Tasks.Task Click(string text, bool last = false) { hud.Refresh(); await Frames(3); var p = (last ? hud.FindChildren("*", "Button", true, false).OfType<Button>().Last(q => q.Text == text && q.IsVisibleInTree()) : Find(text)).GetGlobalRect().GetCenter() * GetViewport().GetScreenTransform().Scale; await Drag(p, p); }
         Vector2 Tile(int x, int y) { var p = Grounds.Mid(Grounds.At(x, y)); return OnScreen(p.X, p.Y); }
         RenderingServer.RenderLoopEnabled = false; GetViewport().Disable3D = true; int fails = 0;
@@ -254,7 +405,10 @@ public partial class FieldScreen : Node3D
             Camera.Set(new(80, 0, -100), 0, 65, 260); await Frames(3);
             await Click("Taxiways"); await Click("Dirt taxiway"); Expect(Tool == FieldTool.DirtTaxiway, "pick the taxiway tool");
             await Drag(Tile(50, 15), Tile(71, 12)); Expect(A.Jobs.Count == 1 && A.Jobs[0].Tiles.Count == 25 && A.Money < 6000, "drag a taxiway with a bend");
-            await Click("Buildings"); await Click("Small hangar"); await Drag(Tile(50, 17), Tile(50, 17)); Expect(A.Jobs.Count == 2, "order a hangar");
+            await Click("Buildings"); await Click("Small hangar"); await Drag(Tile(50, 18), Tile(50, 18)); Expect(A.Jobs.Count == 2 && A.WillReach(A.Jobs[1].Thing!), "order a hangar, which snaps to the planned taxiway");
+            await Click("Tie-down"); await Drag(Tile(58, 17), Tile(62, 17)); Expect(A.Jobs.Count == 5, "drag a row of three tie-downs");
+            for (int i = 0; i < 3; i++) { Input.ParseInputEvent(new InputEventKey { Keycode = Key.Z, CtrlPressed = true, Pressed = true }); await Frames(2); } Expect(A.Jobs.Count == 2, "Ctrl+Z calls them off");
+            foreach (bool down in new[] { true, false }) { Input.ParseInputEvent(new InputEventMouseButton { Position = Tile(80, 25), GlobalPosition = Tile(80, 25), ButtonIndex = MouseButton.Right, Pressed = down }); await Frames(2); } Expect(Tool == FieldTool.Select, "a right click puts the tool away");
             await Click("Builders"); await Click("Do this first", true); Expect(A.Jobs[0].Kind == JobKind.Build, "put it first in the queue"); await Click("Call it off"); Expect(A.Jobs.Count == 1, "call it off"); await Click("Close");
             await Click("Select"); await Click("10×"); await Frames(20); Expect(A.Ticks > 0 && !Paused && Speed == 10, "time runs"); await Click("Pause"); Expect(Paused, "pause");
             var t = Visitor()!; await Frames(30); await Click("Approve"); Expect(t.State == TripState.Booked || A.Trips.Any(x => x.State == TripState.Booked), "approve a landing");
@@ -263,7 +417,7 @@ public partial class FieldScreen : Node3D
             await Click("Schedule"); await Click("Close"); await Click("Money"); await Click("Close"); await Click("Office"); await Click("Build a front desk"); Expect(A.Jobs.Exists(j => j.Kind == JobKind.Desk), "order the front desk"); await Click("Close");
             Camera.Set(new(120, 0, -140), 0, 60, 120); await Frames(3); await Drag(Tile(62, 10), Tile(62, 10)); await Click("Close it now"); Expect(A.Ground.Strips[0].Closed == Closure.Open, "closing shows who it hits first"); await Click("Yes, close"); Expect(A.Ground.Strips[0].ClosedAt(A.Now), "close the runway");
             await Click("Open it again"); Expect(!A.Ground.Strips[0].ClosedAt(A.Now), "open it again"); A.Money += 20_000; await Frames(30); await Click("Pave it at night"); await Click("Yes, pave"); Expect(A.Jobs.Exists(j => j.Kind == JobKind.Pave), "pave at night"); await Click("Close");
-            await Click("Runways"); await Click("Make a runway longer"); Expect(Tool == FieldTool.Lengthen, "pick the lengthening tool"); await Click("Select");
+            await Click("Runways"); await Click("Longer runway"); Expect(Tool == FieldTool.Lengthen, "pick the lengthening tool"); await Click("Select");
             while (A.Day == 1) A.Step(); A.Trips.RemoveAll(x => x.State == TripState.Asking); while (!A.Quiet) A.Step(); await Frames(2); await Click("100×"); Expect(Speed == 100, "a faster speed at night");
             while (A.Quiet) A.Step(); await Frames(3); Expect(Speed == 10, "which drops back when someone is up");
             await Click("Pause"); Save(); var again = Aerodrome.Load(Saves.ReadAirport(slot, false)); Expect(again.Save() == A.Save(), "save and load");

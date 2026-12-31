@@ -1,6 +1,6 @@
 """Draws airline paint schemes. Each airline gets three pictures in game/liveries/<id>/ and an entry in liveries.json.
 
-    pip install resvg-py fonttools pillow && python art/liveries.py [folder with fonts]
+    pip install resvg-py fonttools pillow && python art/liveries.py [folder with fonts] [name ...]
 
 body.png   side view of the body, nose at the left, roof at the top. It is stretched to fit any plane.
 tail.png   square, laid on the fin with the nose at the left. Mirrored on the other side.
@@ -168,8 +168,16 @@ def private(main, second, base='#f5f5f1'):
     return dict(body=body(b), tail=fin(t), title=None, nacelle=base, winglet=main, belly=base, wing=base, at=[0, 0, 0])
 
 
+def painted(main, line, base):
+    """No airline: an older plane painted all over, with a single sweep along the side and tips in the second color."""
+    b = rect(0, 0, 1000, 100, base) + path('M0 52 L60 50 C240 60 420 63 560 60 C760 55 880 44 1000 38 L1000 100 L0 100Z', main) + path('M0 48 L60 46 C240 56 420 59 560 56 C760 51 880 40 1000 34 L1000 38 C880 44 760 55 560 60 C420 63 240 60 60 50 L0 52Z', line)
+    t = rect(0, 0, 512, 512, main) + path('M-20 330 C160 330 330 250 532 120 L532 190 C340 310 170 392 -20 392Z', base) + path('M-20 408 C170 408 350 326 532 208 L532 228 C350 346 170 428 -20 428Z', line)
+    return dict(body=body(b), tail=fin(t), title=None, nacelle=main, winglet=main, belly=main, wing=base, at=[0, 0, 0])
+
+
 ALL = {'pluto-airways': pluto, 'calcifier-international': calcifier, 'spike-air': spike, 'bodie-holidays': bodie, 'scout-cargo': scout, 'buddy-air': buddy, 'maggie-air': maggie,
-       'local-pilots': lambda: private('#1f4e8c', '#c9a44c'), 'local-pilots-2': lambda: private('#a32a26', '#3a3f45'), 'local-pilots-3': lambda: private('#1f6b55', '#d98f2b', '#f3efe2')}
+       'local-pilots': lambda: private('#1f4e8c', '#c9a44c'), 'local-pilots-2': lambda: private('#a32a26', '#3a3f45'), 'local-pilots-3': lambda: private('#1f6b55', '#d98f2b', '#f3efe2'),
+       'local-pilots-4': lambda: painted('#e3a81f', '#23282d', '#f4ead0'), 'local-pilots-5': lambda: painted('#6fa3c0', '#8d2f2b', '#f3f3ee'), 'local-pilots-6': lambda: painted('#7a2f35', '#c9a44c', '#efe4cb')}
 SIZES = {'body': (2048, 256), 'tail': (512, 512), 'title': None}
 
 
@@ -178,6 +186,8 @@ def main():
     facts_file = OUT / 'liveries.json'
     facts = json.loads(facts_file.read_text()) if facts_file.exists() else {}
     for name, make in ALL.items():
+        if len(sys.argv) > 2 and name not in sys.argv[2:]:
+            continue
         folder = OUT / name
         folder.mkdir(parents=True, exist_ok=True)
         if FONTS:

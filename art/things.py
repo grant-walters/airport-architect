@@ -4,7 +4,9 @@
 
 Each is one mesh with one material, so the game can draw hundreds in one go.
 Vehicles face -Z with their middle at the origin. Furniture starts at its north-west corner, with the public side toward +Z.
-UV.x says what a surface is: 0 plain, 1 painted in the owner's color, 2 lit (screens and lamps), 3 glass, 4 lamp that is only bright at night.
+UV.x says what a surface is: 0 plain, 1 painted in the owner's color, 2 lit (screens and lamps), 3 glass, 4 lamp that is only bright at night,
+5 leaves and cloth that move in the wind (UV.y says how far), 6 a window with someone home at night,
+7 grass, which moves too and is lit like the ground it stands on.
 """
 import math
 import sys
@@ -17,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 from planekit import *
 
 OUT = Path(__file__).parent.parent / 'game' / 'models' / 'things'
-PLAIN, PAINT, LIT, WINDOW, LAMP = range(5)
+PLAIN, PAINT, LIT, WINDOW, LAMP, LEAF, HOME, GRASS = range(8)
 C = dict(white='#e9ebea', cream='#efe9dc', grey='#9aa4ab', steel='#b4bcc2', dark='#2b3036', navy='#1d3a52', blue='#2f6690', yellow='#e2ad2c', red='#b83226', wood='#b98a5a', oak='#8a6040', glass='#101a22',
          screen='#ffcf6b', green='#6fe39a', stop='#ff6350', warm='#ffd9a0', seat='#2d4a5e', orange='#d2603a', rubber='#1b1d20', sky='#9fd0ff', tile='#dbe5e8', teal='#5f8792')
 C = {k: lin(v) for k, v in C.items()}
@@ -367,7 +369,7 @@ def sign():
 ALL = [fuel_truck, bag_cart, tug, stairs, bus, fire_truck, car_sedan, car_suv, car_van, check_in, security, exit_lane, toilet, food, seats, gate, sort_room, claim, sign]
 
 
-def main():
+def main(ALL):
     OUT.mkdir(parents=True, exist_ok=True)
     for make in ALL:
         if len(sys.argv) > 1 and make.__name__ not in sys.argv[1:]:
@@ -381,4 +383,5 @@ def main():
         print(f'{make.__name__:12} {tris:5} triangles {path.stat().st_size // 1024:4} KB   size {np.round(np.ptp(v, axis=0), 2)}  from {np.round(v.min(0), 2)}')
 
 
-main()
+if __name__ == '__main__':
+    main(ALL)

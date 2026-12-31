@@ -57,6 +57,8 @@ public sealed partial class Aerodrome
     public List<DayBook> Books = [];
     public List<FieldNews> News = [];
     public List<(double at, bool visitor, int pilot, int first, int stay)> Coming = [];
+    /// <summary>When someone last asked for anything.</summary>
+    public double LastAsked;
     /// <summary>Goes up whenever the ground has to be drawn again.</summary>
     [JsonIgnore] public int GroundVersion;
 

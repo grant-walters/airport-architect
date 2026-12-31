@@ -80,7 +80,11 @@ The first campaign stage is its own simulation, in `sim/Field/`. It runs without
 | --- | --- |
 | `FieldScreen.cs` | The recreational airfield: clock, tools and the control test |
 | `FieldHud.cs` | Its panels |
-| `FieldView.cs`, `FieldModels.cs` | Draw it, and make its hangars, shed, pump and trucks |
+| `FieldView.cs` | Draws it: ground, buildings, building sites, planes, people, and the farmland around it |
+| `FieldModels.cs` | Hands out one model at a time, for previews and pictures |
+| `Scatter.cs` | Trees, grass and other things that never move, in squares so that what is far away or out of view costs little |
+| `PlanView.cs` | What is only planned: the grid, previews made from the real models, blueprints of ordered work, outlines |
+| `Pictures.cs` | Icons, and the pictures on the build menu, taken from the real models when the menu opens |
 | `GameScreen.cs` | Runs the day, building tools, undo |
 | `WorldView.cs` | Ground, building, vehicles, bags |
 | `PlaneView.cs` | Plane models, airline paint, and every small lamp |
@@ -98,21 +102,23 @@ People are one mesh with two levels of detail. They are sent to the graphics car
 
 ### Measured performance
 
-The goal is 60 frames a second with 10,000 people. The crowd test passed it on a Windows gaming desktop with a dedicated graphics card and 20 processor threads, at 2560 × 1369, on 30 December 2026. The exact build was not noted.
+The goal is 60 frames a second with 10,000 people. Build 6 passes it on a Windows gaming desktop with a dedicated graphics card and 20 processor threads, measured on 30 December 2026. The last two columns are from the same computer earlier that day, at 2560 × 1369, before the crowd was drawn in the way `docs/performance.md` describes. The window size of the build 6 run was not noted, so compare the two with care.
 
-| People | View | Average fps | Worst 1% fps | Crowd step |
-| --- | --- | --- | --- | --- |
-| 5,000 | Whole hall | 393 | 360 | 1.0 ms |
-| 5,000 | Close to a crowd | 295 | 270 | 1.0 ms |
-| 5,000 | Eye level | 325 | 150 | 0.9 ms |
-| 10,000 | Whole hall | 317 | 300 | 1.2 ms |
-| 10,000 | Close to a crowd | 199 | 150 | 1.2 ms |
-| 10,000 | Eye level | 214 | 210 | 1.2 ms |
-| 15,000 | Whole hall | 273 | 261 | 1.6 ms |
-| 15,000 | Close to a crowd | 188 | 180 | 1.6 ms |
-| 15,000 | Eye level | 210 | 200 | 1.7 ms |
+| People | View | Average fps | Worst 1% fps | Average before | Worst 1% before |
+| --- | --- | --- | --- | --- | --- |
+| 5,000 | Whole hall | 419 | 392 | 393 | 360 |
+| 5,000 | Close to a crowd | 319 | 300 | 295 | 270 |
+| 5,000 | Eye level | 346 | 330 | 325 | 150 |
+| 10,000 | Whole hall | 337 | 330 | 317 | 300 |
+| 10,000 | Close to a crowd | 228 | 216 | 199 | 150 |
+| 10,000 | Eye level | 250 | 240 | 214 | 210 |
+| 15,000 | Whole hall | 293 | 280 | 273 | 261 |
+| 15,000 | Close to a crowd | 185 | 176 | 188 | 180 |
+| 15,000 | Eye level | 198 | 190 | 210 | 200 |
 
-This is one test hall full of people. A full airport with planes, bags and vehicles at that size has not been measured.
+In build 6 one crowd step took 0.6 to 1.3 ms, and the game used about 1.3 GB of memory at its peak. The recreational airfield on day 6, at 10× speed, ran at 502 to 557 frames a second, 529 on average.
+
+The crowd test is one hall full of people. A full airport with planes, bags and vehicles at that size has not been measured.
 
 ## Running it without hands
 
@@ -124,7 +130,7 @@ godot --path game -- --play starter --until 06:50 --why MA118 --shot out.png
 
 `--play campaign` and `--play sandbox` start an airport. `--days 9` lets the automatic player run it for nine days first, `--fire engine --until fire` stages an emergency, `--save` and `--load test-campaign` try a save, and `--menu new` opens a title page.
 
-`--play field` starts the recreational airfield, and takes the same `--days`, `--until`, `--view`, `--panel` and `--tryui`. `--alone` leaves the automatic player out, `--wait landing` runs until a plane is doing that, and `--tool DirtTaxiway,10,-105,199,-132` holds a drag.
+`--play field` starts the recreational airfield, and takes the same `--days`, `--until`, `--view`, `--panel` and `--tryui`. `--alone` leaves the automatic player out, `--wait landing` runs until a plane is doing that, `--site 0.5` until a hangar is half built, and `--tool DirtTaxiway,10,-105,199,-132` holds a drag, which `--commit` lets go of.
 
 `--tryui` clicks through the building tools, or through a first campaign day, and says which work. `--view x,z,turn,tilt,distance` places the camera, `--overlay crowding` colors the floor, `--panel review` opens a window and `--crowdtest 12` runs the performance test with 12 seconds a step.
 
@@ -138,6 +144,7 @@ All of them are made by scripts, so a change is an edit and a rerun, not a new d
 | --- | --- |
 | `python art/planes.py` | A model for each plane in `game/models/planes/`, and `planes.json` with door, lamp and size facts |
 | `python art/things.py` | Vehicles, cars and furniture in `game/models/things/` |
+| `python art/field.py` | Everything on and around the small airfield: hangars and their half-built stages, office, pump, builder truck, fences, trees, homes and barns. Also in `game/models/things/` |
 | `python art/liveries.py` | Pictures for each airline in `game/liveries/<airline id>/`, and `liveries.json` with colors |
 
 Any airline fits any plane, because paint is placed by share of the body and not by model. To add an airline, give it a folder with `body.png` and `tail.png`, an optional `title.png`, and an entry in `liveries.json`. `aircraft.json` picks the model with `shape`.

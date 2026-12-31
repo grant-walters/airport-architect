@@ -8,7 +8,7 @@ Airport Architect is a game about designing and running an airport. You draw the
 
 ## Where it stands
 
-This is the **fifth playtest build**. It is early: expect plain shapes, rough edges and numbers that still need balancing. The name is a working title.
+This is the **sixth playtest build**. It is early: expect plain shapes, rough edges and numbers that still need balancing. The name is a working title.
 
 The campaign is being rebuilt from the start. Its first stage is a recreational airfield, and that is as far as it goes for now:
 
@@ -19,7 +19,7 @@ The campaign is being rebuilt from the start. Its first stage is a recreational 
 - Send builder trucks to each job. More builders finish sooner, and paving can wait for the night so the runway stays open
 - Hire someone for the front desk who answers the simple requests
 
-![A pilot asks for a time that is too close to a landing](docs/images/airfield-request.png)
+![Placing a hangar, with the build menu open](docs/images/airfield-building.png)
 
 The airline stages from the build before are still on the title screen. They will be reworked to follow on from the airfield:
 
@@ -68,6 +68,8 @@ Open `game/project.godot` in Godot and press F5. The game targets Windows and Li
 | Mouse wheel | Zoom, down to eye level |
 | Middle-drag, Q, E | Turn and tilt |
 | Space, 1 to 6 | Pause, then 1×, 2×, 4×, 10×, and 30× and 100× in quiet hours |
+| B | Go through the build menu |
+| Right click | Put a tool away |
 | M | Move something you have built |
 | R | Turn an object before placing it, or bend a taxiway the other way |
 | X | Remove tool |

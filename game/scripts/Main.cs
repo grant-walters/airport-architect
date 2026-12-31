@@ -45,6 +45,7 @@ public partial class Main : Node
     public async System.Threading.Tasks.Task Shoot(int frames)
     {
         for (int i = 0; i < frames; i++) await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        GD.Print($"{Performance.GetMonitor(Performance.Monitor.RenderTotalDrawCallsInFrame)} draw calls, {Performance.GetMonitor(Performance.Monitor.RenderTotalPrimitivesInFrame) / 1000:F0}k triangles with shadows");
         GetViewport().GetTexture().GetImage().SavePng(Args["shot"]);
         GetTree().Quit();
     }
@@ -68,7 +69,7 @@ public partial class Main : Node
 
     public void ShowMenu()
     {
-        var col = Page("Airport Architect", "Build 5, the recreational airfield. This game was created by AI.");
+        var col = Page("Airport Architect", "Build 6, the recreational airfield. This game was created by AI.");
         var saved = Saves.Airports();
         if (saved.Count > 0) { var last = saved[0]; Item(col, $"Continue {last.Name} ({last.Code}), day {last.Day}", "Your most recent airport", () => Load(last.Slot)); }
         Item(col, "New airport", "Start a campaign or a sandbox", ShowNew);

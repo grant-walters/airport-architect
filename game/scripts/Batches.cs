@@ -105,6 +105,8 @@ public partial class PeopleView : Node3D
     public float DetailDistance = 70;
     /// <summary>How someone looks. May only change when the version given to Draw does.</summary>
     public Func<int, (Color shirt, bool sit, bool bag)> Look = i => (Palette[i % Palette.Length], false, i % 3 == 0);
+    /// <summary>Who wears a hard hat. Nobody unless it is set.</summary>
+    public Func<int, bool>? HardHat;
 
     public static readonly Color[] Palette =
     [
@@ -267,7 +269,7 @@ public partial class PeopleView : Node3D
         d[o + 4] = 0; d[o + 5] = size; d[o + 6] = 0; d[o + 7] = 0.03f;
         d[o + 8] = -sin * size; d[o + 9] = 0; d[o + 10] = cos * size; d[o + 11] = c.Y[i];
         shirt = shirt.SrgbToLinear();
-        d[o + 12] = shirt.R; d[o + 13] = shirt.G; d[o + 14] = shirt.B; d[o + 15] = variation + (sit ? 1000 : 0) + (bag ? 2000 : 0);
+        d[o + 12] = shirt.R; d[o + 13] = shirt.G; d[o + 14] = shirt.B; d[o + 15] = variation + (sit ? 1000 : 0) + (bag ? 2000 : 0) + (HardHat?.Invoke(i) == true ? 4000 : 0);
         d[o + 16] = phase[i]; d[o + 17] = c.Pace[i]; d[o + 18] = c.PrevX[i] - c.X[i]; d[o + 19] = c.PrevY[i] - c.Y[i];
     }
 }

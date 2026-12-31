@@ -32,6 +32,9 @@ public partial class Paving : Node3D
         ground.SetShaderParameter("area", new Vector4(X0, Z0, W, H));
     }
 
+    /// <summary>Surrounds an airfield with farmland, and lets the public road run on to the horizon.</summary>
+    public void Country(Rect2 land, float road) { ground.SetShaderParameter("country", true); ground.SetShaderParameter("land", new Vector4(land.Position.X, land.Position.Y, land.End.X, land.End.Y)); ground.SetShaderParameter("road", road); }
+
     public void Begin() { foreach (var f in filled) Array.Clear(f); at.Clear(); colors.Clear(); order.Clear(); }
 
     /// <summary>Paves a rectangle. Pieces that touch become one surface.</summary>

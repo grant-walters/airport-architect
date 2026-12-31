@@ -51,12 +51,29 @@ public sealed partial class Aerodrome
             int x = c % Grounds.W, y = c / Grounds.W;
             if (t.X < 0 || t.Y < 0 || t.X + t.W > Grounds.W || t.Y + t.H > Grounds.H) return "That's outside your land.";
             if (y >= Grounds.PublicRoad) return "That land isn't yours.";
-            if (Ground.ThingAt(x, y) is { } o && o.Id != ignore) return $"There is already a {o.Def.Name.ToLowerInvariant()} here.";
+            if (Ground.ThingAt(x, y) is { } o && o.Id != ignore) return $"There is already {(o.Kind == ThingKind.Shed ? "an" : "a")} {o.Def.Name.ToLowerInvariant()} here.";
             if (Ground.Strips.Exists(s => s.Near(x, y))) return "Keep one tile clear beside the runway.";
             if (Ground[c] != Cover.Grass) return "Paving is in the way.";
             if (Claimed(x, y)) return "Builders are about to work here.";
         }
         return null;
+    }
+
+    /// <summary>Whether its open side touches what it needs, counting taxiways and roads that are ordered but not built yet.</summary>
+    public bool WillReach(Thing t) => t.Def.Needs switch
+    {
+        "taxiway" => t.FrontCells().Any(c => Ground.Taxiable(c) || Jobs.Exists(j => j.Kind == JobKind.Surface && j.To != Cover.Road && j.Tiles.Contains(c))),
+        "road" => t.FrontCells().Any(c => Ground[c] == Cover.Road || Jobs.Exists(j => j.Kind == JobKind.Surface && j.To == Cover.Road && j.Tiles.Contains(c))),
+        _ => true,
+    };
+
+    /// <summary>How long a typical landing keeps the runway, now or with these tiles added as taxiway. Changes nothing.</summary>
+    public double LandingMinutes(List<int>? added = null)
+    {
+        var was = added?.Select(c => Ground[c]).ToList(); if (added is not null) foreach (int c in added) Ground[c] = Cover.DirtTaxiway;
+        double m = RunwayMinutes(FieldPlane.All[0], true, Ground.Things.Find(t => t.Kind == ThingKind.TieDown && Ground.Lacks(t) is null));
+        if (added is not null) for (int i = 0; i < added.Count; i++) Ground[added[i]] = was![i];
+        return m;
     }
 
     /// <summary>The tiles of a drag that can become this surface.</summary>
@@ -134,8 +151,9 @@ public sealed partial class Aerodrome
     public string? OrderSurface(IEnumerable<int> cells, Cover to)
     {
         var (tiles, cost, why) = PlanSurface(cells, to); if (tiles.Count == 0) return why;
-        return Order(new Work { Kind = JobKind.Surface, Tiles = tiles, To = to, Cost = cost, Crew = Math.Min(8, 2 + tiles.Count / 6), Hours = tiles.Count * (to switch { Cover.DirtTaxiway => FieldTuning.DirtTaxiHours, Cover.Taxiway => FieldTuning.PavedTaxiHours, _ => FieldTuning.RoadHours }) });
+        return Order(new Work { Kind = JobKind.Surface, Tiles = tiles, To = to, Cost = cost, Crew = Math.Min(8, 2 + tiles.Count / 6), Hours = tiles.Count * TileHours(to) });
     }
+    public static float TileHours(Cover to) => to switch { Cover.DirtTaxiway => FieldTuning.DirtTaxiHours, Cover.Taxiway => FieldTuning.PavedTaxiHours, _ => FieldTuning.RoadHours };
     public string? OrderClear(IEnumerable<int> cells)
     {
         var list = cells.Distinct().Where(c => Ground[c] != Cover.Grass && c / Grounds.W < Grounds.PublicRoad && !Jobs.Exists(j => j.Tiles.Contains(c))).ToList();
@@ -296,6 +314,7 @@ public sealed partial class Aerodrome
             case JobKind.Pave: Ground.Strips.Find(s => s.Id == j.Strip)!.Closed = Closure.Open; break;
             case JobKind.Desk: Shed.Desk = true; break;
         }
+        busyTiles.ExceptWith(j.Tiles);      // finished, so planes may be timed over them
         foreach (var t in Trips.Where(t => t.State != TripState.Over)) Measure(t);
         string lacks = j.Kind == JobKind.Build && Ground.Lacks(j.Thing!) is { } l ? " " + l : "";
         Tell($"Finished: {JobTitle(j)}.{lacks}", lacks.Length > 0 ? -1 : 1, j.Kind == JobKind.Desk ? Shed.Center : SiteOfDone(j));

@@ -1,7 +1,7 @@
 shader_type spatial;
 // One mesh for every person. UV.x says which body part a vertex belongs to, UV.y how far it swings.
 // The game sends each person once a simulation step, and this fills in the frames between.
-// COLOR.rgb = shirt. COLOR.a = personal variation in thousandths, +1000 when sitting, +2000 with a suitcase.
+// COLOR.rgb = shirt. COLOR.a = personal variation in thousandths, +1000 when sitting, +2000 with a suitcase, +4000 in a hard hat.
 // INSTANCE_CUSTOM: x = step phase when sent, y = walking speed, zw = how far back they were a step ago.
 uniform float back = 0.0;    // 1 = show where they were a step ago, 0 = where they are now
 uniform float since = 0.0;   // simulated seconds since they were sent
@@ -16,7 +16,8 @@ void vertex() {
 	int part = int(UV.x + 0.5);
 	int packed = int(COLOR.a + 0.5);
 	float phase = INSTANCE_CUSTOM.x + INSTANCE_CUSTOM.y * 4.2 * since, walk = min(1.0, INSTANCE_CUSTOM.y / 1.4), r = float(packed % 1000) / 1000.0;
-	bool bag = packed >= 2000;
+	bool bag = packed / 2000 % 2 == 1, hat = packed >= 4000;
+	if (hat && part == 4) { VERTEX.xz *= 1.3; VERTEX.y = 1.665 + (VERTEX.y - 1.6) * 0.95; }
 	bool sit = packed / 1000 % 2 == 1;
 	float r2 = fract(r * 7.13), r3 = fract(r * 17.7);
 	if (part == 2) {          // legs swing from the hip
@@ -41,6 +42,7 @@ void vertex() {
 	if (part == 0 || part == 3) tint = COLOR.rgb;
 	else if (part == 1) tint = skin(r2);
 	else if (part == 2) tint = mix(vec3(0.05, 0.06, 0.09), vec3(0.33, 0.29, 0.24), r3 * r3);
+	else if (part == 4 && hat) tint = r3 > 0.3 ? vec3(0.85, 0.52, 0.03) : vec3(0.80);
 	else if (part == 4) tint = mix(vec3(0.02, 0.015, 0.01), vec3(0.42, 0.27, 0.12), r * r);
 	else tint = mix(vec3(0.05, 0.07, 0.1), vec3(0.6, 0.15, 0.12), r3);
 }

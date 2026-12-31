@@ -4,6 +4,9 @@ shader_type spatial;
 uniform sampler2D edges : filter_linear, repeat_disable;
 uniform sampler2D soil : filter_linear, repeat_disable;   // the same for bare earth and gravel, on airfields that have any
 uniform bool earthy = false;
+uniform bool country = false;      // farmland around the airfield, and a road that runs on past its ends
+uniform vec4 land = vec4(0.0);    // the airfield's own land: left, top, right, bottom
+uniform float road = 0.0;
 uniform vec4 area = vec4(0.0, 0.0, 1.0, 1.0);
 varying vec2 at;
 float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -18,6 +21,25 @@ void fragment() {
 	float big = n(at * 0.012) * 0.6 + n(at * 0.05) * 0.4, small = n(at * 0.9);
 	float mow = smoothstep(0.45, 0.55, fract(at.y / 18.0)) * 0.05;
 	vec3 c = mix(vec3(0.10, 0.17, 0.055), vec3(0.20, 0.23, 0.085), big) * (0.85 + small * 0.2 + mow);
+	if (country) {
+		// Long grass away from anything built, clumps, dry patches and clover
+		float clump = n(at * 0.22) * 0.55 + n(at * 0.55 + 7.0) * 0.45, tuft = mix(0.5, n(at * 3.1), clamp(1.6 - px * 3.0, 0.0, 1.0));
+		float blade = mix(0.5, n(at * vec2(19.0, 8.0)) * 0.5 + n(at * vec2(9.0, 27.0)) * 0.5, near);
+		c *= (0.80 + clump * 0.30 + (tuft - 0.5) * 0.34) * (0.72 + blade * 0.56);
+		c = mix(c, vec3(0.27, 0.235, 0.095), smoothstep(0.60, 0.85, n(at * 0.035 + 3.0) * 0.7 + clump * 0.3) * 0.55);
+		c = mix(c, vec3(0.075, 0.150, 0.045), smoothstep(0.62, 0.80, n(at * 0.06 - 9.0)) * 0.5);
+		// Fields with crops in rows
+		float out_ = max(max(land.x - at.x, at.x - land.z), max(land.y - at.y, at.y - road)) - 62.0;
+		if (out_ > -2.0) {
+			vec2 size = vec2(190.0, 130.0), f = (at - land.zy) / size, id = floor(f), q = (fract(f) - 0.5) * size;
+			float d = min(min(size.x * 0.5 - abs(q.x), size.y * 0.5 - abs(q.y)) - 5.0, min(out_, abs(at.y - road) - 12.0)) + (small - 0.5) * 1.5, pick = h(id), turn = h(id + 3.7);
+			vec3 crop = pick < 0.24 ? vec3(0.40, 0.31, 0.115) : pick < 0.44 ? vec3(0.085, 0.165, 0.045) : pick < 0.58 ? vec3(0.185, 0.125, 0.080) : pick < 0.76 ? vec3(0.245, 0.255, 0.085) : c;
+			float across = turn < 0.5 ? at.x : at.y, row = abs(fract(across / 2.4) - 0.5) * 2.0, wide_ = clamp(1.4 - px * 1.1, 0.0, 1.0);
+			float lane = smoothstep(0.90, 0.97, abs(fract(across / 21.0) - 0.5) * 2.0) * clamp(2.0 - px * 0.7, 0.0, 1.0);
+			if (pick < 0.76) crop *= (0.90 + big * 0.2) * (1.0 - (smoothstep(0.35, 0.75, row) - 0.4) * 0.30 * wide_) * (1.0 - lane * 0.22) * (0.94 + small * 0.12);
+			c = mix(c, crop, smoothstep(0.0, max(px, 0.8), d));
+		}
+	}
 	float rough = 1.0;
 	vec2 uv = (at - area.xy) / area.zw;
 	vec4 d = texture(edges, uv);
@@ -27,6 +49,10 @@ void fragment() {
 		float patch_ = n(at * 0.07) * 0.6 + n(at * 0.31) * 0.4, pebble = mix(0.5, n(at * 6.0) * 0.5 + n(at * 17.0) * 0.5, near);
 		vec3 dirt = mix(vec3(0.225, 0.150, 0.088), vec3(0.330, 0.240, 0.150), patch_) * (0.88 + pebble * 0.24);
 		vec3 stones = mix(vec3(0.200, 0.186, 0.165), vec3(0.290, 0.272, 0.240), patch_) * (0.78 + pebble * 0.44);
+		float worn = n(at * vec2(0.09, 0.7)) * 0.5 + n(at * vec2(0.7, 0.09)) * 0.5;
+		dirt *= 0.90 + worn * 0.22; dirt = mix(dirt, dirt * vec3(0.70, 0.68, 0.68), smoothstep(0.62, 0.80, n(at * 0.13 + 31.0)) * 0.55);      // damp hollows
+		dirt = mix(dirt, vec3(0.40, 0.36, 0.30), smoothstep(0.70, 0.86, n(at * 3.3) * 0.5 + pebble * 0.5) * 0.45 * near);                                                      // small stones
+		dirt = mix(dirt, vec3(0.17, 0.19, 0.070) * (0.8 + small * 0.4), smoothstep(0.57, 0.72, n(at * 0.42 + 5.0) * 0.6 + small * 0.4) * smoothstep(7.0, 1.0, s.x) * 0.75);   // weeds creeping in
 		c = mix(c, vec3(0.19, 0.17, 0.075) * (0.85 + small * 0.3), smoothstep(-3.0, 0.5, max(s.x, s.y) + rag) * 0.75);     // thin grass at the side
 		c = mix(c, stones, smoothstep(-soft, soft, s.y + rag * 0.45)); c = mix(c, dirt, smoothstep(-soft, soft, s.x + rag * 0.7));
 	}
@@ -59,6 +85,12 @@ void fragment() {
 		float white = clamp((0.45 - abs(d.x - 1.2)) / max(px, 0.02) + 0.5, 0.0, 1.0) * clamp(0.9 / px, 0.0, 1.0);
 		c = mix(c, mix(strip, vec3(0.70, 0.70, 0.67), white * 0.92), on.x);
 		rough = mix(1.0, 0.86, max(max(on.x, on.y), max(on.z, on.w)));
+	}
+	if (country && (uv.x <= 0.0 || uv.x >= 1.0)) {
+		float k = abs(at.y - road), a = max(px, 0.03);
+		c = mix(c, vec3(0.16, 0.13, 0.075), smoothstep(5.4, 3.4, k + (small - 0.5) * 1.4) * 0.6);
+		c = mix(c, vec3(0.062, 0.064, 0.068) * (0.9 + small * 0.2), clamp((3.4 - k) / a + 0.5, 0.0, 1.0));
+		c = mix(c, vec3(0.6), clamp((0.08 - k) / a + 0.5, 0.0, 1.0) * clamp(0.16 / px, 0.0, 1.0) * step(fract((at.x + 440.0) / 9.0 - 0.25), 0.49));
 	}
 	ALBEDO = c;
 	ROUGHNESS = rough; SPECULAR = mix(0.35, 0.1, step(0.99, rough));
