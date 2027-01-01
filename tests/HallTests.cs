@@ -26,8 +26,8 @@ public class HallTests
     public void Extending_a_room_opens_into_it_and_building_beside_it_does_not()
     {
         var h = new Hall(); h.Build(100, 100, 109, 105); h.Name("lounge", 100, 100); h.Lay("tile", 100, 100, 109, 105);
-        var wider = h.Copy(); Assert.Null(wider.Build(109, 102, 114, 105)); Assert.Single(wider.Rooms); Assert.Equal("lounge", wider.KindAt(114, 105)); Assert.Equal(0, wider.FloorAt(114, 105)); Assert.Equal(1, wider.FloorAt(109, 105));
-        var beside = h.Copy(); Assert.Null(beside.Build(114, 105, 109, 102)); Assert.Equal(2, beside.Rooms.Count); Assert.Equal("hall", beside.KindAt(114, 105)); Assert.Equal("lounge", beside.KindAt(109, 102)); Assert.True(beside.Wall(110, 103, 3));
+        var wider = h.Copy(); Assert.Null(wider.Build(109, 102, 114, 105)); Assert.Single(wider.Rooms); Assert.Equal("lounge", wider.KindAt(114, 105)); Assert.Equal(1, wider.FloorAt(114, 105)); Assert.Equal(4 * 5 * 30, Hall.Change(h, wider).cost); Assert.Equal(1, wider.FloorAt(109, 105));
+        var beside = h.Copy(); Assert.Null(beside.Build(114, 105, 109, 102)); Assert.Equal(2, beside.Rooms.Count); Assert.Equal("hall", beside.KindAt(114, 105)); Assert.Equal(0, beside.FloorAt(114, 105)); Assert.Equal("lounge", beside.KindAt(109, 102)); Assert.True(beside.Wall(110, 103, 3));
     }
 
     [Fact]
@@ -179,11 +179,35 @@ public class HallTests
     public void A_packed_room_is_worse_and_a_spacious_one_is_better()
     {
         var a = Field(); a.Ground.Things.Add(HallDesigns.Place(a.NextId++, 75, 23, 0, "seats", "kitchen", "quiet", "rooms")); a.GroundVersion++; var h = a.Terminal!.Hall!; Assert.Equal(3, a.Comfort); int lounge = h.Rooms.Find(r => r.Kind == "lounge")!.Id, holds = a.Report!.Holds[lounge]; Assert.Empty(a.Report.Spacious);
-        // The chairs would do, but there is no space left between them.
         Assert.True(a.Report.Chairs[lounge] >= holds); var t = Wait(a, lounge, holds); a.Step(); Assert.False(t.Packed); Assert.Equal("Normal", a.Fullness(lounge)); var u = Wait(a, lounge, 1); a.Step(); Assert.True(t.Packed && u.Packed); Assert.Equal("Packed", a.Fullness(lounge)); Assert.Equal(2, a.Felt(t)); Assert.Equal(3, a.Comfort);
         // One step for space, and never more than that.
         for (int more = 1; more <= 3; more += 2) { var wide = h.Copy(); var own = wide.Rooms.FindLast(r => r.Kind == "private")!; int x = wide.X + wide.W - 1, y = wide.Y; while (wide[x, y] != own.Id) { if (++y == wide.Y + wide.H) { y = wide.Y; x--; } } Assert.Null(wide.Build(x, y, x + more, y + 3)); var r = a.Judge(wide); Assert.Single(r.Spacious); Assert.True(wide.AreaOf(wide[x, y]) >= 20); }
         t.Packed = false; t.Spacious = true; Assert.Equal(4, a.Felt(t));
+    }
+
+    [Fact]
+    public void A_room_holds_no_more_than_its_space_however_many_chairs_it_has()
+    {
+        var a = Bent(); var h = a.Terminal!.Hall!; int id = h[690, 203]; for (int y = 202; y <= 204; y++) for (int x = 686; x < 692; x++) if (x != 688) Assert.Null(h.Put("armchair", x, y, 0)); a.GroundVersion++; var r = a.Report!; Assert.True(r.Chairs[id] > r.Holds[id]); Assert.Equal(h.AreaOf(id) / 5, r.Holds[id]);
+        // Packed, but everyone sits.
+        var t = Wait(a, id, r.Holds[id] + 1); a.Step(); Assert.True(t.Packed); Assert.False(t.NoSeat);
+    }
+
+    [Fact]
+    public void A_private_room_is_for_one_group()
+    {
+        var a = Field(); var made = HallDesigns.Place(a.NextId++, 75, 23, 0, "seats", "kitchen", "rooms"); var h = made.Hall!; var own = h.Rooms.Last(r => r.Kind == "private"); int x = h.X + h.W - 1, y = h.Y; while (h[x, y] != own.Id) if (++y == h.Y + h.H) { y = h.Y; x--; } Assert.Null(h.Build(x, y, x + 2, y + 3)); int wide = h[x, y], small = h.Rooms.First(r => r.Kind == "private" && r.Id != wide).Id, lounge = h.Rooms.Find(r => r.Kind == "lounge")!.Id;
+        a.Ground.Things.Add(made); a.GroundVersion++; Assert.Contains(wide, a.Report!.Spacious); int Next(int people) { var t = Wait(a, 0, people); var p = a.Parties[^1]; p.Room = a.RoomFor(p); return p.Room; }
+        Assert.Equal(wide, Next(2)); Assert.Equal(small, Next(2)); Assert.Equal(lounge, Next(2));
+        // When nothing has space for all, they go where most is left and not to the nicest room.
+        Wait(a, lounge, a.Report.Holds[lounge] - 2 - 3); Assert.Equal(lounge, Next(4)); var bare = h.Copy(); bare.LayRoom("concrete", x, y); Assert.Empty(a.Judge(bare).Spacious);
+    }
+
+    [Fact]
+    public void A_screen_with_a_door_inside_a_quiet_lounge_leads_nowhere_else()
+    {
+        var a = Field(); var h = HallDesigns.Place(0, 75, 23, 0, HallDesigns.Extras).Hall!; int q = h.Rooms.Find(r => r.Kind == "quiet")!.Id; for (int y = h.Y + 1; y < h.Y + h.H - 1; y++) for (int x = h.X + 2; x < h.X + h.W; x++) { var c = h.Copy(); int n = c.Fittings.Count; if (c[x, y] == q && c.Line(x, y, x + 1, y) is null && c.Put("door", x, y, 0) is null && c.Fittings.Count == n + 1) { Assert.Equal(4, a.Judge(c).Level); return; } }
+        Assert.Fail("no place for it");
     }
 
     [Fact]
@@ -198,8 +222,9 @@ public class HallTests
     public void Saves_without_walls_get_them()
     {
         var a = Field(); a.Ground.Things.Add(HallDesigns.Place(a.NextId++, 75, 23, 0, HallDesigns.Extras)); var h = a.Terminal!.Hall!; var was = h.Copy(); h.Walls = h.Floors = []; foreach (var f in h.Fittings) f.Kind = f.Kind switch { "concierge" => "desk", "buffet" => "drinks", var k => k };
-        // Plain floor had the number 1 for all of it, even in places that don't touch.
-        var b = Aerodrome.Load(a.Save()); var now = b.Terminal!.Hall!; Assert.Equal(4, b.BuiltComfort); Assert.Equal(was.Walls, now.Walls); Assert.Equal(was.Floors, now.Floors); Assert.Equal(was.Fittings.Select(f => f.Kind), now.Fittings.Select(f => f.Kind)); Assert.Equal((0f, 0f), (Hall.Change(was, now).cost, Hall.Change(was, now).hours));
+        // All plain floor had the number 1, even in places that don't touch, and a change was on order.
+        int hall = h.Rooms.Find(r => r.Kind == "hall")!.Id; for (int i = 0; i < h.Squares.Length; i++) if (h.Squares[i] == 1) h.Squares[i] = 200; else if (h.Squares[i] == hall) h.Squares[i] = 1; h.Rooms = [.. h.Rooms.Where(r => r.Id != hall).Select(r => r.Id == 1 ? r with { Id = 200 } : r)]; var plan = a.Terminal.Copy(); a.Jobs.Add(new Work { Id = a.NextId++, Kind = JobKind.Hall, Thing = plan, Cost = 10, Hours = 5, HoursLeft = 5 });
+        var b = Aerodrome.Load(a.Save().Replace("\"Version\":5", "\"Version\":4")); Assert.Equal(was.Walls, b.HallJob!.Thing!.Hall!.Walls); Assert.Equal(was.Floors, b.HallJob.Thing.Hall.Floors); var now = b.Terminal!.Hall!; Assert.Equal(4, b.BuiltComfort); Assert.Equal(was.Walls, now.Walls); Assert.Equal(was.Floors, now.Floors); Assert.Equal(was.Fittings.Select(f => f.Kind), now.Fittings.Select(f => f.Kind)); Assert.Equal((0f, 0f), (Hall.Change(was, now).cost, Hall.Change(was, now).hours));
     }
 
     [Fact]

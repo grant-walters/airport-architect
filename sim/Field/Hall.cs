@@ -122,12 +122,12 @@ public sealed class Hall
     // ---- Changing it. Each of these gives the reason if it can't be done, and may then leave a half-changed plan, so try it on a copy. ----
 
     /// <summary>
-    /// Adds a rectangle to the building. Started inside a room, it makes that room larger. Started outside, the new part is closed off from what was there.
+    /// Adds a rectangle to the building. Started inside a room, it makes that room larger and carries its floor on. Started outside, the new part is closed off from what was there.
     /// </summary>
     public string? Build(int x0, int y0, int x1, int y1)
     {
         int l = Math.Min(x0, x1), t = Math.Min(y0, y1), w = Math.Abs(x1 - x0) + 1, h = Math.Abs(y1 - y0) + 1, from = this[x0, y0]; if (l < 0 || t < 0) return "Outside your land."; if (from == 0 && (w < 2 || h < 2)) return "At least 2 m wide.";
-        Reach(l, t, l + w, t + h); int n = 0; for (int y = t; y < t + h; y++) for (int x = l; x < l + w; x++) if (this[x, y] == 0) { int i = Index(x, y); Squares[i] = New; Floors[i] = 0; Walls[i] = 0; n++; }
+        byte floor = (byte)FloorAt(x0, y0); Reach(l, t, l + w, t + h); int n = 0; for (int y = t; y < t + h; y++) for (int x = l; x < l + w; x++) if (this[x, y] == 0) { int i = Index(x, y); Squares[i] = New; Floors[i] = floor; Walls[i] = 0; n++; }
         if (n == 0) return "Already built.";
         for (int y = t; y <= t + h; y++) for (int x = l; x <= l + w; x++) foreach (int side in (ReadOnlySpan<int>)[0, 3])
         {
@@ -137,20 +137,22 @@ public sealed class Hall
     }
     int Index(int x, int y) => (y - Y) * W + x - X;
     void Set(int x, int y, int side, bool on) { int i = Index(x, y), bit = side == 0 ? 1 : 2; Walls[i] = (byte)(on ? Walls[i] | bit : Walls[i] & ~bit); }
+    /// <summary>Whether both sides of this edge are inside the building, so that an inner wall can stand there.</summary>
+    bool Between(int x, int y, int side) => this[x, y] != 0 && (side == 0 ? this[x, y - 1] : this[x - 1, y]) != 0;
     /// <summary>Puts up or takes down an inner wall. False if there can't be one, or nothing changes.</summary>
     bool Turn(int x, int y, int side, bool on) { if (this[x, y] == 0 || (side == 0 ? this[x, y - 1] : this[x - 1, y]) == 0 || Wall(x, y, side) == on) return false; Set(x, y, side, on); return true; }
 
     /// <summary>Puts up a straight wall between two corners of squares. What is outside the building is left out.</summary>
     public string? Line(int x0, int y0, int x1, int y1)
     {
-        bool flat = Math.Abs(x1 - x0) >= Math.Abs(y1 - y0); int n = 0; if (flat) for (int x = Math.Min(x0, x1); x < Math.Max(x0, x1); x++) n += Turn(x, y0, 0, true) ? 1 : 0; else for (int y = Math.Min(y0, y1); y < Math.Max(y0, y1); y++) n += Turn(x0, y, 3, true) ? 1 : 0;
-        return n > 0 ? Tidy() : "Walls go inside the building.";
+        bool any = false; bool flat = Math.Abs(x1 - x0) >= Math.Abs(y1 - y0); int n = 0; if (flat) for (int x = Math.Min(x0, x1); x < Math.Max(x0, x1); x++) { any |= Between(x, y0, 0); n += Turn(x, y0, 0, true) ? 1 : 0; } else for (int y = Math.Min(y0, y1); y < Math.Max(y0, y1); y++) { any |= Between(x0, y, 3); n += Turn(x0, y, 3, true) ? 1 : 0; }
+        return n > 0 ? Tidy() : any ? "There is a wall already." : "Walls go inside the building.";
     }
     /// <summary>Puts walls round a rectangle of squares.</summary>
     public string? Box(int x0, int y0, int x1, int y1)
     {
-        int l = Math.Min(x0, x1), t = Math.Min(y0, y1), r = Math.Max(x0, x1) + 1, b = Math.Max(y0, y1) + 1, n = 0; for (int x = l; x < r; x++) n += (Turn(x, t, 0, true) ? 1 : 0) + (Turn(x, b, 0, true) ? 1 : 0); for (int y = t; y < b; y++) n += (Turn(l, y, 3, true) ? 1 : 0) + (Turn(r, y, 3, true) ? 1 : 0);
-        return n > 0 ? Tidy() : "Walls go inside the building.";
+        int l = Math.Min(x0, x1), t = Math.Min(y0, y1), r = Math.Max(x0, x1) + 1, b = Math.Max(y0, y1) + 1, n = 0; bool any = Between(l, t, 0) || Between(l, t, 3) || Between(l, b, 0) || Between(r, t, 3); for (int x = l; x < r; x++) n += (Turn(x, t, 0, true) ? 1 : 0) + (Turn(x, b, 0, true) ? 1 : 0); for (int y = t; y < b; y++) n += (Turn(l, y, 3, true) ? 1 : 0) + (Turn(r, y, 3, true) ? 1 : 0);
+        return n > 0 ? Tidy() : any ? "There is a wall already." : "Walls go inside the building.";
     }
     /// <summary>Takes down the inner walls in and on a rectangle between two corners of squares, or on a line.</summary>
     public string? Clear(int x0, int y0, int x1, int y1)

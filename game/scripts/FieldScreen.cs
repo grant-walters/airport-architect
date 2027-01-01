@@ -259,7 +259,8 @@ public partial class FieldScreen : Node3D
                     foreach (var t in row) { var no = A.CantPlace(t); bool can = no is null && left >= t.Cost, touches = Reaches(t); why ??= no; plan.Hold(t, !can ? Fit.Bad : touches ? Fit.Good : Fit.Warn); if (no is null) sum += t.Cost; if (can) { left -= t.Cost; fine++; reach &= touches; } }
                     Tick(row.Count); var one = row[0]; string keys = anchor is null ? "R: rotate  ·  Drag: place a row" : "";
                     if (fine == 0) { Say(why ?? Cost(one.Cost), Fit.Bad, "", keys); break; }
-                    Say(row.Count == 1 ? Cost(one.Cost) : $"{fine} for {Ui.Money(fine * one.Cost)}", reach ? Fit.Good : Fit.Warn, Labor(one.Hours * fine, one.Def.Crew) + (fine < row.Count ? why is null ? $"\nEnough money for {fine}" : $"\n{row.Count - fine} won't fit. {why}" : "") + (reach ? "" : $"\n{Useless(one)}"), keys); break;
+                    var (away, far) = reach ? Away(row) : ("", false);
+                    Say(row.Count == 1 ? Cost(one.Cost) : $"{fine} for {Ui.Money(fine * one.Cost)}", reach && !far ? Fit.Good : Fit.Warn, Labor(one.Hours * fine, one.Def.Crew) + (fine < row.Count ? why is null ? $"\nEnough money for {fine}" : $"\n{row.Count - fine} won't fit. {why}" : "") + (reach ? "" : $"\n{Useless(one)}") + away, keys); break;
                 }
             case FieldTool.Move when moving == 0:
                 if (Pointed() is { } o) { hovered = o.Id; Around(o.Id, PlanView.Tint(Fit.Good)); Say($"Move the {o.Def.Name.ToLowerInvariant()}", Fit.Good, "Free"); } else Say("Click a building", Fit.Good); break;
@@ -267,7 +268,8 @@ public partial class FieldScreen : Node3D
                 {
                     if (A.Ground.Find(moving) is not { } old) { moving = 0; break; }
                     var t = Snap(old.Kind, moving); var why = A.CantPlace(t, moving); bool reach = Reaches(t); Around(moving, PlanView.Tint(Fit.Ordered)); plan.Hold(t, why is not null ? Fit.Bad : reach ? Fit.Good : Fit.Warn);
-                    Say(why ?? "Move it here", why is not null ? Fit.Bad : reach ? Fit.Good : Fit.Warn, (why is null ? Labor(MathF.Max(0.5f, t.Hours / 2), t.Def.Crew) : "") + (why is null && !reach ? $"\n{Useless(t)}" : ""), "R: rotate  ·  Esc: cancel"); break;
+                    var (away, far) = why is null && reach ? Away([t]) : ("", false);
+                    Say(why ?? "Move it here", why is not null ? Fit.Bad : reach && !far ? Fit.Good : Fit.Warn, (why is null ? Labor(MathF.Max(0.5f, t.Hours / 2), t.Def.Crew) : "") + (why is null && !reach ? $"\n{Useless(t)}" : "") + away, "R: rotate  ·  Esc: cancel"); break;
                 }
             case FieldTool.Runway or FieldTool.PavedRunway:
                 {
@@ -296,6 +298,15 @@ public partial class FieldScreen : Node3D
                 }
         }
         plan.End();
+    }
+    ((ThingKind, int, int, int, int, int, int) of, Reach? reach)? walked;
+    /// <summary>How far people walk and planes taxi from the farthest of these parking places, and whether that makes flights late. Worked out again only when they change.</summary>
+    (string text, bool far) Away(List<Thing> row)
+    {
+        var (a, b) = (row[0], row[^1]); if (!a.Parks) return ("", false); var key = (a.Kind, a.X, a.Y, a.Rot, b.X, b.Y, A.GroundVersion);
+        if (walked is not { } w || w.of != key) walked = w = (key, new[] { a, b }.Select(A.ReachOf).MaxBy(r => r?.Late ?? -1));
+        if (w.reach is not { } r) return ("", false); bool late = r.Late > FieldTuning.LateAfter, far = r.Late > FieldTuning.LateAfter / 2;      // with fuel to take on, half of that is soon too much
+        return ($"\n{(r.Walk > 0 ? $"Walk {r.Walk:F0} min  ·  " : "")}Taxi and takeoff {r.Taxi:F0} min{(late ? $"\nToo far out: flights leave {r.Late:F0} min late" : far ? "\nFar out: some flights may leave late" : "")}", far);
     }
     (Thing thing, int ground, string? closed)? looked;
     /// <summary>Why guests couldn't use a terminal there. Remembered while it stays in the hand.</summary>

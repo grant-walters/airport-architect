@@ -19,6 +19,8 @@ public partial class FieldScreen
     /// <summary>What is in the hand: nothing (pick things up), a tool ("build", "wall", "box", "clear", "erase"), or the name of a room, a floor or a piece of furniture.</summary>
     public string Piece = "";
     readonly Stack<Hall> undone = new(), past = new(); Hall? basis; (Hall? basis, Hall? order, Hall draft)? kept; Work? taken; int takenAt; (Hall? draft, string piece, Vector2I from, Vector2I to, Hall next, string? why) painted; Fitting? lifted; Hall? without; Vector2I? squareFrom; V2 squareAt; bool pulled; int pieceRot;
+    /// <summary>Whether the plan is an order that was taken back for a change.</summary>
+    public bool Reordering => taken is not null;
     public bool CanUndo => past.Count > 0; public bool CanRedo => undone.Count > 0; public bool Changed => Draft is { } d && Hall.Change(basis, d) is not (0, 0, 0);
     (Hall? hall, int ground, int jobs, HallReport? report) judged;
     /// <summary>What the plan would be good for.</summary>
@@ -71,7 +73,8 @@ public partial class FieldScreen
     Vector2I Square() { var (x, y) = Hall.SquareOf(Mouse()); return new(x, y); }
     /// <summary>The corner of squares nearest to the mouse, for walls.</summary>
     static Vector2I CornerAt(V2 at) => new((int)MathF.Round(at.X - Grounds.X0), (int)MathF.Round(at.Y - Grounds.Y0));
-    Vector2I Aim() => IsWall(Piece) ? CornerAt(Mouse()) : Square();
+    /// <summary>The square or corner at the mouse. A click that slips a little stays a click.</summary>
+    Vector2I Aim() => squareFrom is { } from && V2.Distance(Mouse(), squareAt) < 0.4f ? from : IsWall(Piece) ? CornerAt(Mouse()) : Square();
     /// <summary>The inner wall right under the mouse, as two corners.</summary>
     static (int x0, int y0, int x1, int y1)? WallNear(Hall h, V2 at)
     {
@@ -207,7 +210,7 @@ public partial class FieldScreen
         else if (d[m.X, m.Y] is > 0 and var room)
         {
             int area = d.AreaOf(room), seats = d.Fittings.Where(o => d.RoomOf(o) == room).Sum(o => o.Def.Seats), holds = Judged.Holds.GetValueOrDefault(room); Hint = HallPlan.Room(d.KindAt(m.X, m.Y)).Name; HintPlain = true;
-            HintMore = $"{area} m², {HallPlan.Now.Floors[d.FloorAt(m.X, m.Y)].Name.ToLowerInvariant()}" + (seats == 0 || HallPlan.Room(d.KindAt(m.X, m.Y)).Space == 0 ? "" : holds == 0 ? ", can't be reached" : holds < seats ? $"\n{seats} seats, space for {holds}" : $"\n{seats} seats") + (Judged.Spacious.Contains(room) ? "\nSpacious: +1 comfort" : "");
+            HintMore = $"{area} m², {HallPlan.Now.Floors[d.FloorAt(m.X, m.Y)].Name.ToLowerInvariant()}" + (seats == 0 || HallPlan.Room(d.KindAt(m.X, m.Y)).Space == 0 ? "" : holds == 0 ? Judged.Needs.Count > 0 && area < HallPlan.Room(d.KindAt(m.X, m.Y)).Space ? ", too small" : ", can't be reached" : holds < seats ? $"\n{seats} seats, space for {holds}" : $"\n{seats} seats") + (Judged.Spacious.Contains(room) ? "\nSpacious" : "");
         }
         plan.End();
 
@@ -226,14 +229,14 @@ public partial class FieldScreen
         {
             var own = HallView.Plates(d!, (i, j) => d![i, j] == r.Id).MaxBy(p => Math.Min(p.w, p.d) * 100 + p.w * p.d); if (Math.Min(own.w, own.d) < 2) continue;
             if (n == names.Count) { var l = new Label3D { Font = Ui.Strong, FontSize = 42, PixelSize = 0.00052f, FixedSize = true, Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, NoDepthTest = true, OutlineSize = 14, OutlineModulate = new(0.04f, 0.07f, 0.09f, 0.85f) }; AddChild(l); names.Add(l); }
-            var c = Hall.Corner(own.x, own.y) + new V2(own.w, own.d) / 2; var label = names[n++]; int holds = Judged.Holds.GetValueOrDefault(r.Id); label.Visible = true; label.Text = r.Def.Name + (holds > 0 ? $"\n{holds} guests" : ""); label.Modulate = r.Kind == "hall" ? Ui.Soft : Colors.White; label.Position = new(c.X, 0.4f, c.Y);
+            var c = Hall.Corner(own.x, own.y) + new V2(own.w, own.d) / 2; var label = names[n++]; int holds = Judged.Holds.GetValueOrDefault(r.Id); label.Visible = true; label.Text = own.w < 7 ? r.Def.Name.Replace(' ', '\n') : r.Def.Name + (holds > 0 ? $"\n{holds} guests" : ""); label.Modulate = r.Kind == "hall" ? Ui.Soft : Colors.White; label.Position = new(c.X, 0.4f, c.Y);
         }
         for (int i = n; i < names.Count; i++) names[i].Visible = false;
     }
 
     void DesignPress()
     {
-        var at = Mouse(); squareFrom = Aim(); squareAt = at; pulled = false; View.Plan.Fine.Press(Flat(at)); Sounds.Play(Sound.Tick, 0.8f);
+        var at = Mouse(); squareFrom = null; squareFrom = Aim(); squareAt = at; pulled = false; View.Plan.Fine.Press(Flat(at)); Sounds.Play(Sound.Tick, 0.8f);
         if (Piece.Length == 0 && lifted is null)
         {
             if (PieceAt(Draft!, at) is not { } f) { squareFrom = null; return; }

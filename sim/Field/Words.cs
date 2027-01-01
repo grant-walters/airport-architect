@@ -52,7 +52,7 @@ public sealed partial class Aerodrome
             int n = Waiting.Count(p => !p.Jet && p.WantsHangar == hangar); if (n == 0) continue; string what = hangar ? "hangar" : "tie-down"; bool free = FreeHomes.Any(h => h.Kind == (hangar ? ThingKind.Hangar : ThingKind.TieDown));
             list.Add(new($"{n} {(n == 1 ? "pilot wants" : "pilots want")} to lease a {what}{(free ? ". One is free." : ".")}", null, 0, false));
         }
-        JetAlerts(list);
+        JetAlerts(list); FarAlerts(list);
         if (Money < 0) list.Add(new($"In debt: ${-Money:N0}. You can't build.", null));
         return list;
     }

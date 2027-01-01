@@ -120,7 +120,7 @@ public sealed partial class Aerodrome
     /// <summary>What the guests of a visiting jet spent in the terminal. Nothing if they had to stand.</summary>
     float LoungeBill(Trip t) => !t.Jet || t.NoSeat || !TerminalOpen ? 0 : MathF.Round(ComfortPlan.Now.Spend[Felt(t)] * t.People * (1 + LookBonus) * (t.Spacious && Comfort == ComfortPlan.Top ? 1 + HallPlan.Now.SpaciousSpend : 1));
     /// <summary>The comfort one group found: a level more in a spacious room of their own, and one less in a packed one.</summary>
-    public int Felt(Trip t) => Math.Clamp(Comfort + (t.Spacious ? 1 : 0) - (t.Packed ? 1 : 0), 0, ComfortPlan.Top);
+    public int Felt(Trip t) => Comfort == 0 ? 0 : Math.Clamp(Comfort + (t.Spacious ? 1 : 0) - (t.Packed ? 1 : 0), 0, ComfortPlan.Top);
     /// <summary>How many guests wait in a room.</summary>
     public int GuestsIn(int room) => Parties.Where(p => p.State == PartyState.Lounge && p.Room == room).Sum(p => p.Size);
     /// <summary>"Packed", "Normal" or "Roomy", for a room where guests wait.</summary>

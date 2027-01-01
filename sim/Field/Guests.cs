@@ -59,15 +59,18 @@ public sealed partial class Aerodrome
 
     /// <summary>
     /// Which room a group waits in. Guests who expect the best like a room of their own, others leave those free. If no room has space for all of them,
-    /// they take the one with the most seats left.
+    /// they take the one with the most seats left. A private room is for one group, so others only join them there when nothing else has space.
     /// </summary>
-    int RoomFor(Party p)
+    public int RoomFor(Party p)
     {
         if (Report is not { } r || Terminal?.Hall is not { } h || r.Holds.Count == 0) return 0; int expects = Trips.Find(t => t.Id == p.Trip)?.Type.Expects ?? 0;
         string[] likes = expects >= 4 ? ["private", "quiet", "lounge"] : expects == 3 ? ["quiet", "lounge", "private"] : ["lounge", "quiet", "private"];
-        int Left(int room) => r.Holds[room] - Parties.Where(o => o != p && o.Room == room && o.State is PartyState.Lounge or PartyState.Entering && o != p && o.Room == room).Sum(o => o.Size);
-        return r.Holds.Keys.OrderBy(k => Left(k) >= p.Size ? Array.IndexOf(likes, h.Room(k)!.Kind) : 9).ThenByDescending(k => r.Spacious.Contains(k)).ThenByDescending(Left).ThenBy(k => k).First();
+        int Left(int room) => r.Holds[room] - Parties.Where(o => o != p && o.Room == room && o.State is (PartyState.Lounge or PartyState.Entering)).Sum(o => o.Size);
+        int Rank(int k) => Left(k) < p.Size ? 9 : h.Room(k)!.Kind == "private" && NotAlone(p, k) ? 8 : Array.IndexOf(likes, h.Room(k)!.Kind);
+        return r.Holds.Keys.OrderBy(Rank).ThenByDescending(k => Left(k) >= p.Size && r.Spacious.Contains(k)).ThenByDescending(Left).ThenBy(k => k).First();
     }
+
+    bool NotAlone(Party p, int room) => Parties.Exists(o => o != p && o.Room == room && o.State is (PartyState.Lounge or PartyState.Entering));
 
     /// <summary>At the foot of the steps, on the plane's left.</summary>
     static Vector2 BesideDoor(Craft c) { var f = new Vector2(MathF.Cos(c.Heading), MathF.Sin(c.Heading)); return c.Pos + new Vector2(f.Y, -f.X) * 3.2f + f * (c.Type.Size == 2 ? 9 : c.Type.Jet ? 3.4f : -2.3f); }
@@ -133,8 +136,8 @@ public sealed partial class Aerodrome
     /// <summary>A group takes its place in a room: that is when one notices how large it is, and when the carpet gets dirty.</summary>
     void Settle(Party p, Thing home)
     {
-        if (Report?.Spacious.Contains(p.Room) == true && Trips.Find(t => t.Id == p.Trip) is { } t) t.Spacious = true; if (home.Hall is not { } h || Report is not { Map: { } m }) return;
-        var (x, y) = Hall.SquareOf(SpotIn(home, p.Room)); Cleaning += HallPlan.Now.Floors[h.FloorAt(x, y)].Clean * p.Size;
+        if (Report?.Spacious.Contains(p.Room) == true && !NotAlone(p, p.Room) && Trips.Find(t => t.Id == p.Trip) is { } t) t.Spacious = true; if (home.Hall is not { } h) return;
+        float sum = 0; int n = 0; for (int i = 0; i < h.Squares.Length; i++) if (h.Squares[i] == p.Room) { sum += HallPlan.Now.Floors[h.Floors[i]].Clean; n++; } if (n > 0) Cleaning += sum / n * p.Size;
     }
 
     /// <summary>Guests go out once the plane is fueled and it is nearly time.</summary>

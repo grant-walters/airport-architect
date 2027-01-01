@@ -44,7 +44,7 @@ Attacks and other threats are planned as serious events, seen from above and wit
 
 Floors will have no fixed limit. Departures and arrivals are areas like any other, so they can be stacked once floors are unlocked. The challenge is making each easy to reach.
 
-Private terminals are the first place where players draw rooms. They drag out a lounge, a kitchen, a quiet lounge or private rooms, put doors in the walls and furnish them. Each comfort level is a short list of what guests expect, and any shape that has it counts. A terminal is meant to grow part by part over the whole campaign and not to be replaced at each stage, so extending it never closes it.
+Private terminals are the first place where players design a building. They pay for its size, divide it with free walls, say what each closed-off part is for, choose floors and furnish it. Bigger rooms hold more guests and a packed one is less comfortable, but size alone never keeps adding comfort: a private room has one step, from enough space to spacious. Each comfort level is a short list of what guests expect, and any shape that has it counts. A terminal is meant to grow part by part over the whole campaign and not to be replaced at each stage, so extending it never closes it.
 
 Decoration gives only a small comfort edge. Deep decoration tools come late in development.
 

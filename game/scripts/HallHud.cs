@@ -37,7 +37,7 @@ public partial class FieldHud
         switch (name)
         {
             case "Building":
-                Pick("build", "Building", $"${p.BuildingCost} / m²", "Outside walls, a roof and bare concrete. Start inside a room to extend that room."); items.AddChild(new VSeparator());
+                Pick("build", "Building", $"${p.BuildingCost} / m²", "Outside walls, a roof and bare concrete. Start inside a room to extend it, floor included."); items.AddChild(new VSeparator());
                 Pick("wall", "Wall", "Free", "Drag a straight line inside the building. Doors go in walls."); Pick("box", "Walled room", "Free", "Four walls at once."); Pick("clear", "Remove walls", "Free", "Rooms that open up to each other become one."); items.AddChild(new VSeparator()); Fittings(true); break;
             case "Rooms": foreach (var r in p.Rooms.OrderBy(r => r.Id switch { "lounge" => 0, "hall" => 9, _ => 2 })) Pick(r.Id, r.Name, "", r.Help); break;
             case "Floors": foreach (var f in p.Floors) Pick(f.Id, f.Name, f.Cost > 0 ? $"${f.Cost:F0} / m²" : "Free", f.Help); break;
@@ -66,7 +66,7 @@ public partial class FieldHud
             var no = A.CantBuild(d); bool poor = cost > A.Money; var build = Ui.Main(Ui.Button(cost > 0 ? $"Build {Ui.Money(cost)}" : "Build", g.BuildDesign)); build.Name = "BuildDesign"; build.CustomMinimumSize = new(150, 36); build.Disabled = no is not null || poor; build.TooltipText = no ?? (poor ? $"You have {Ui.Money(MathF.Max(0, A.Money))}" : !r.Usable ? "Guests can't use it yet" : "");
             var reset = Ui.Button("Reset", g.ResetDesign); reset.Disabled = !g.Changed; reset.TooltipText = A.Terminal is null ? "Clear the plan" : "Undo all changes"; v.AddChild(new Control { CustomMinimumSize = new(0, 2) }); v.AddChild(Row(build, reset, Ui.Button("Close", () => g.EndDesign()))); if (poor) v.AddChild(Wide($"Not enough money: {Ui.Money(cost - A.Money)} short", 14, Ui.Bad, 326));
         }
-        else v.AddChild(Row(Ui.Button("Ready-made", ReadyMade), Ui.Button("Close", () => g.EndDesign())));
+        else v.AddChild(g.Reordering ? Ui.Button("Close", () => g.EndDesign()) : Row(Ui.Button("Ready-made", ReadyMade), Ui.Button("Close", () => g.EndDesign())));
         right.AddChild(Card(v)); right.AddChild(new HSeparator());
     }
     void ReadyMade() { g.EndDesign(false); OpenCategory("Private jets"); g.Pick(FieldTool.Thing, ThingKind.Terminal); }

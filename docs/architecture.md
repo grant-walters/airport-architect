@@ -73,6 +73,7 @@ The first campaign stage is its own simulation, in `sim/Field/`. It runs without
 | `Words.cs` | Turns it into sentences |
 | `FieldPlayer.cs` | Plays it by itself, for tests and balancing |
 | `Scenarios.cs` | Ready-made starts, listed under New airport. Each is made by code, so it can't go out of date. Add an entry to add one |
+| `Delays.cs` | Why a flight was late: the walk, the taxiing, fuel or a queue. Also how far a parking place is from people and runway, before it is built |
 | `PlayLog.cs` | Notes what the player does, see below |
 | `data/field-planes.json`, `data/field-things.json`, `data/pilots.json` | Planes, buildings and pilots |
 
@@ -105,13 +106,17 @@ Without a terminal, guests can only use the shed. Then only the plane that expec
 
 #### Private terminals
 
-Players draw their own terminal. `Hall` stores it as squares of one metre: each is outside, plain floor, or part of a room. Walls are never stored. There is one wherever two squares differ, so moving a wall is the same as drawing a room larger. Doors are holes in a wall and furniture stands on squares (`Fitting`).
+Players draw their own terminal. They pay for the building by its size and for its floors, and divide it for free. `Hall` stores squares of one metre in three lists: which room each square belongs to (0 is outside), which inner walls stand on its north and west side, and which floor lies on it. The outside wall is never stored: it is wherever a square has nothing beside it. Doors are holes in a wall and furniture stands on squares (`Fitting`).
+
+After every change of shape `Hall.Tidy` finds the rooms again, by filling each part that walls close off. Doors count as closed. A room cut in two becomes two of its kind, and where rooms become one the largest that has a name keeps it. A part without a name is a hallway.
+
+A room holds as many guests as it has both seats and space for. A group in a fuller room finds one comfort level less, and a group alone in a spacious private room one more (`Felt` in `Comfort.cs`). That is the only thing extra size does.
 
 `HallMap.Judge` reads a plan and says which comfort level it reaches, what the next one needs, how many guests each room holds and whether anybody can use it at all. The designer calls it for a plan and the simulation for the real building, so the checklist can't promise something else than what guests find. Seats only count when people can reach them, and every seated guest needs some floor.
 
 Changing a terminal is one job (`JobKind.Hall`) that holds the whole new plan. `Hall.Change` compares both plans: only what is new costs money, what goes pays half back, and moving furniture only takes work. The terminal stays in use until the builders are done. An airport can have one terminal for now, but nothing about its size or shape is fixed, so it can grow part by part.
 
-Guests walk to their room over the same squares. Saves from before this had a fixed list of rooms, which `ShapeTerminals` turns into the ready-made terminal with the same rooms.
+Guests walk to their room over the same squares. Older saves are converted in `ShapeTerminals`. The oldest had a fixed list of rooms and get the ready-made terminal with the same ones. Later ones had shapes but no stored walls or floors, and get a wall wherever two rooms met and the usual floor in each (`Hall.Modernize`).
 
 #### Who goes first on a taxiway
 
@@ -217,7 +222,7 @@ godot --path game -- --play starter --until 06:50 --why MA118 --shot out.png
 
 `--play` also takes the name of a scenario: `executive`, `terminal` or `busy`. `--play field` starts the recreational airfield, and takes the same `--days`, `--until`, `--view`, `--panel` and `--tryui`. `--alone` leaves the automatic player out, `--wait landing` runs until a plane is doing that, `--site 0.5` until a hangar is half built, `--site 0.5,Terminal` until a terminal is, and `--tool DirtTaxiway,10,-105,199,-132` holds a drag, which `--commit` lets go of.
 
-`--play executive` starts straight in the executive stage and takes the same options. `--impatient` waits for a jet that wants to leave while the runway is taken, and `--guests` for people in the terminal. `--design lounge,140,-40,152,-31/door,146,-40` opens the terminal designer and draws, each step from one place in metres to another, and `--holding on` keeps the last drag going. `--select Terminal --near 0,55,42` looks at the terminal: which way, how steep and how far.
+`--play executive` starts straight in the executive stage and takes the same options. `--impatient` waits for a jet that wants to leave while the runway is taken, and `--guests` for people in the terminal. `--design build,140,-40,152,-31/lounge,146,-35/door,146,-40` opens the terminal designer and draws, each step from one place in metres to another, and `--holding on` keeps the last drag going. `--select Terminal --near 0,55,42` looks at the terminal: which way, how steep and how far.
 
 `--tryui` clicks through the building tools, or through a first campaign day, and says which work. `--view x,z,turn,tilt,distance` places the camera, `--overlay crowding` colors the floor, `--panel review` opens a window and `--crowdtest 12` runs the performance test with 12 seconds a step.
 
