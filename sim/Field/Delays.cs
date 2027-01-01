@@ -6,8 +6,10 @@ public sealed partial class Trip
 {
     /// <summary>When everyone was aboard, when the plane set off for the runway and when it got there, for this takeoff. 0 is not yet. And how long the walk to the plane took.</summary>
     public double Ready, SetOff, AtRunway, Walked;
-    /// <summary>Minutes this flight has stood still past its time, for each reason.</summary>
-    public Dictionary<string, double> Waits = [];
+    /// <summary>How much later than usual the people could be sent, because the plane wasn't back or ready yet, and when that was last so.</summary>
+    public double SentLate, BusyUntil;
+    /// <summary>Minutes this flight has stood still past its time, for each reason, and the time it was due then. A new time starts a new count. Stood is the part of it on the way to the runway.</summary>
+    public Dictionary<string, double> Waits = []; public double WaitsFor, Stood;
 }
 
 public sealed partial class Party
@@ -33,23 +35,26 @@ public sealed partial class Aerodrome
     /// <summary>Notes what a plane stands still for. Called after every try to move on.</summary>
     void NoteWait(Craft c)
     {
-        if (c.Why.Length == 0 || Trips.Find(t => t.Id == c.Trip && t.State == TripState.Booked) is not { Next: { } m } t || Now < m.At - (m.Landing ? 0 : 3) || !m.Landing && t.Ready == 0) return;
-        t.Waits[c.Why] = t.Waits.GetValueOrDefault(c.Why) + 5 * Minutes;
+        bool onWay = c.State == CraftState.Taxiing && c.Speed < 0.3f; const string Others = "letting others pass";
+        if (!onWay && c.Why.Length == 0 || Trips.Find(t => t.Id == c.Trip && t.State == TripState.Booked) is not { Next: { } m } t || Now < m.At - (m.Landing ? 0 : 3) || !m.Landing && t.Ready == 0 || onWay && (m.Landing || t.SetOff == 0 || t.AtRunway > 0)) return;
+        if (t.WaitsFor != m.At) { t.Waits.Clear(); t.Stood = 0; t.WaitsFor = m.At; } if (onWay) t.Stood += 5 * Minutes;
+        string why = onWay || c.Why.StartsWith("letting ") ? Others : c.Why; t.Waits[why] = t.Waits.GetValueOrDefault(why) + 5 * Minutes;
     }
 
     /// <summary>What kept this flight longest, or null if nothing stands out. Asked at the moment it lands or takes off.</summary>
     Blamed? Blame(Trip t, Slot m)
     {
         var list = new List<(double minutes, Blamed cause)>(); var spot = Ground.Find(t.Spot); string place = spot is null ? "the plane" : PlaceName(spot); void Add(double minutes, string kind, string text, Vector2? at = null) => list.Add((minutes, new(kind, text, at)));
-        foreach (var (why, n) in t.Waits) Add(n, "wait", $"Waited {n:F0} min: {why}.");
+        bool counts = t.WaitsFor == m.At; double onWay = counts ? t.Stood : 0; if (counts) foreach (var (why, n) in t.Waits) Add(n, "wait", $"Waited {n:F0} min: {why}.");
         if (!m.Landing && t.Ready > 0 && t.SetOff > 0)
         {
             if (t.Jet) Add(m.At - t.Wanted, "slot", $"Waited {m.At - t.Wanted:F0} min for a runway slot.");
-            double due = m.At - 3, stood = t.Waits.Values.Sum();
-            if (t.Walked >= 10) Add(t.Ready - due, "walk", $"Walk to {place}: {t.Walked:F0} min.", spot?.Center); else Add(t.Ready - due, "people", "The people arrived late.");
-            double held = t.AtRunway > 0 && m.From > t.AtRunway ? m.From - t.AtRunway : 0, taxi = Now - t.SetOff - held;
+            double due = m.At - 3, stood = counts ? t.Waits.Values.Sum() : 0, walk = t.Ready - due - t.SentLate;
+            Add(Math.Min(t.SentLate, t.Ready - due), "before", $"The plane wasn't {(t.Visitor ? "parked" : "back")} in time.");
+            if (t.Walked >= 10) Add(walk, "walk", $"Walk to {place}: {t.Walked:F0} min.", spot?.Center); else Add(walk, "people", "The people arrived late.");
+            double held = t.AtRunway > 0 && m.From > t.AtRunway ? m.From - t.AtRunway : 0, taxi = Now - t.SetOff - held - onWay;
             Add(taxi - 9, "taxi", $"Taxi from {place}: {taxi:F0} min.", spot?.Center);      // nine minutes, with the takeoff itself, is nobody's fault
-            Add(t.SetOff - Math.Max(t.Ready, due) - Math.Max(0, stood - held), "fuel", "Fueling took a while.");
+            Add(t.SetOff - Math.Max(t.Ready, due) - Math.Max(0, stood - held - onWay), "fuel", "Fueling took a while.");
         }
         var worst = list.OrderByDescending(x => x.minutes).FirstOrDefault(); return worst.minutes >= 3 ? worst.cause : null;
     }
@@ -59,7 +64,7 @@ public sealed partial class Aerodrome
         if (Blame(t, m) is not { } c) return ("", null); if (c.Kind is "walk" or "taxi" && c.Where is { } at) { Far.RemoveAll(f => f.At < Now - 1440); Far.Add(new(Now, t.Spot, at, c.Kind)); }
         return (" " + c.Text, c.Where);
     }
-    static void Forget(Trip t) { t.Ready = t.SetOff = t.AtRunway = t.Walked = 0; t.Waits.Clear(); }
+    static void Forget(Trip t) { t.Ready = t.SetOff = t.AtRunway = t.Walked = t.SentLate = t.Stood = t.WaitsFor = 0; t.Waits.Clear(); }
 
     /// <summary>Places that are too far out, as one notice for each kind of trouble.</summary>
     void FarAlerts(List<Alert> list)
@@ -75,8 +80,8 @@ public sealed partial class Aerodrome
     public Reach? ReachOf(Thing spot)
     {
         var plane = spot.Kind switch { ThingKind.TieDown or ThingKind.Hangar => "guzzy-127", ThingKind.JetStand or ThingKind.JetHangar => "bybelcraft-jack-air", ThingKind.LargeStand => "waltstream-w560", _ => "" }; if (plane.Length == 0) return null;
-        var p = FieldPlane.Get(plane); if (Ground.Strips.Find(s => s.CantUse(p) is null) is not { } strip || TakeoffRoute(strip, p, spot) is null) return null;
-        double taxi = WorkOutMinutes(p, false, spot).takes + 3, walk = 0, late = 0;
+        var p = FieldPlane.Get(plane); double Way(Strip s) => s.CantUse(p) is not null || TakeoffRoute(s, p, spot) is null ? double.MaxValue : WorkOutMinutes(p, false, spot, s).takes + 3;
+        double taxi = Ground.Strips.Select(Way).DefaultIfEmpty(double.MaxValue).Min(),  walk = 0, late = 0; if (taxi == double.MaxValue) return null;
         if (p.Size == 0)
         {   // visitors come out of the shed, and those who lease a hangar come by car
             var park = spot.Kind == ThingKind.Hangar ? Ground.Things.Find(t => t.Kind == ThingKind.CarPark && Ground.Lacks(t) is null) : null; double early = park is null ? VisitorEarly : FieldTuning.ShowUpLatest, drive = 0;
