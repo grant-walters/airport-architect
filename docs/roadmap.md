@@ -8,6 +8,7 @@ Each step should end with a version that is playable and worth keeping. If the p
 | 1. Small airport | Private airfield and regional stages, money, grants, airline offers, fire station, basic sandbox | Built and playtested once. Being reworked after it |
 | 1b. Recreational airfield | A smaller, livelier start: a dirt strip, landing requests through the day, hangars and tie-downs, runways drawn in tiles, builders who take time | Played once. Scheduling and taxiing rebuilt from what the playtest showed |
 | 1c. Executive airport | Private planes, a lounge, runway lights, closing part of a runway. Then the airline stages are moved onto the same foundation | First draft built, not played yet |
+| Trial: time ranges | Visitors name a range instead of a time, and booked visits can slide. Separate from the normal game. See `range-trial.md` | Built, not played yet |
 | 2. Busy airport | Multiple floors, piers and bridges, basement belts, tag sorting, vehicle depots, weather for the airline stages, basic threats | |
 | 3. International | Passport control, second runway, serious attacks, flight map | |
 | 4. Hub | Connections, trains, automated baggage, full campaign | |

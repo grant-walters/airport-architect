@@ -21,6 +21,8 @@ The campaign is being rebuilt from the start. Its first stage is a recreational 
 
 This branch also has a **first draft of the executive stage**, which nobody has played yet. Private jets come if the terminal is comfortable enough for them, and leave when their guests are ready. You draw that terminal yourself: drag out the building, divide it with walls, name the rooms, choose floors and furnish it. Start it from New airport, under Scenarios, or reach it from the airfield.
 
+It also has a **trial of booking inside time ranges**: pilots give a range instead of a time, and you slide visits around to fit more in. It is under Scenarios too, and may or may not become part of the game. See [docs/range-trial.md](docs/range-trial.md).
+
 Each airfield keeps a small log of how you play, in a file beside its save on your own computer. The game never sends it anywhere.
 
 ![Placing a hangar, with the build menu open](docs/images/airfield-building.png)

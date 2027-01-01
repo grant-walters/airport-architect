@@ -17,7 +17,7 @@ namespace AirportGame;
 public partial class Main : Node
 {
     public static Dictionary<string, string> Args = [];
-    public const string Version = "build 11";
+    public const string Version = "build 11, time range trial 1";
     Node? screen;
 
     public override void _Ready()
@@ -91,7 +91,7 @@ public partial class Main : Node
 
     public void ShowMenu()
     {
-        var col = Page("Airport Architect", $"{char.ToUpper(Version[0])}{Version[1..]}, with terminals you draw yourself and a draft of the executive stage. This game was created by AI.");
+        var col = Page("Airport Architect", $"{char.ToUpper(Version[0])}{Version[1..]}, with a trial of scheduling by time ranges under New airport, Scenarios. This game was created by AI.");
         var saved = Saves.Airports();
         if (saved.Count > 0) { var last = saved[0]; Item(col, $"Continue {last.Name} ({last.Code}), day {last.Day}", "Your most recent airport", () => Load(last.Slot)); }
         Item(col, "New airport", "Start a campaign or a sandbox", ShowNew);

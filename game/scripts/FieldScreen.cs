@@ -44,7 +44,7 @@ public partial class FieldScreen : Node3D
         var stand = A.Ground.Things.Find(t => t.Kind == ThingKind.JetStand); var park = (stand ?? A.Ground.Things.Find(t => t.Kind == ThingKind.TieDown))?.Center ?? default; Camera.Set(new(park.X + (stand is not null ? 0 : A.Stage >= 2 ? 110 : 45), 0, park.Y - 8), 0, 47, A.Stage >= 2 ? 190 : 150);
         hud = new FieldHud(this); AddChild(hud);
         A.Paid = (at, sum) => { if (IsInsideTree()) Float(at, sum); };
-        asked = A.Trips.Count > 0 ? A.Trips.Max(t => t.Id) : 0; troubles = A.JetTrouble; impatient.UnionWith(A.Impatient.Select(t => t.Id));
+        asked = A.Trips.Count > 0 ? A.Trips.Max(t => t.Id) : 0; troubles = A.JetTrouble; broken = A.PlanBroken; impatient.UnionWith(A.Impatient.Select(t => t.Id));
         if (A.Ticks == 0 && !Main.Args.ContainsKey("nohud")) hud.Open(FieldWindow.Welcome);
         if (Main.Args.Count > 1) Automate();
     }
@@ -83,8 +83,18 @@ public partial class FieldScreen : Node3D
     {
         if (A.JetTrouble != troubles) { troubles = A.JetTrouble; Slow(NoticeSeconds); }
         foreach (var t in A.Impatient) if (impatient.Add(t.Id)) Slow();
+        if (A.Ranges) MindPlan();
         if (Resume == 0) { hold = 0; return; } if (!Paused) hold -= delta;
-        if (SlowForRequests && (hold > 0 || A.Asking.Any() || A.Impatient.Any())) return; Speed = steady = Resume; Resume = 0; hold = 0;
+        if (SlowForRequests && (hold > 0 || A.Asking.Any(Pressing) || A.Impatient.Any())) return; Speed = steady = Resume; Resume = 0; hold = 0;
+    }
+
+    /// <summary>Somebody who needs an answer soon. Requests for tomorrow don't hold up the clock until the evening.</summary>
+    bool Pressing(Trip t) => !t.Planned || t.Deadline < A.Now + RangeTuning.RemindBefore;
+    int broken, reminded;
+    void MindPlan()
+    {
+        if (A.PlanBroken != broken) { broken = A.PlanBroken; Sounds.Play(Sound.Refuse); Slow(NoticeSeconds); }
+        if (reminded != A.Day && A.Ticks > 0 && A.Asking.Count(t => t.Planned && Pressing(t)) is > 0 and var n) { reminded = A.Day; Say($"{n} planned {(n == 1 ? "request leaves" : "requests leave")} at {Planner.Clock(A.Asking.First(t => t.Planned).Deadline % 1440)}."); Slow(NoticeSeconds); }
     }
 
     public void Save() => Saves.WriteAirport(slot, Whole());
@@ -104,7 +114,7 @@ public partial class FieldScreen : Node3D
                 if (A.Trips.Count > 0 && A.Trips[^1] is { State: TripState.Asking } t && t.Id > asked)
                 {
                     asked = t.Id; Sounds.Request();
-                    Slow();
+                    if (!t.Planned) Slow();
                 }
                 if (Speed == 100 && !A.Quiet) { Speed = steady; carry = 0; }
                 if (A.Day != day) { day = A.Day; Save(); Saves.KeepPrevious(slot); hud.DayOver(); }
@@ -456,7 +466,7 @@ public partial class FieldScreen : Node3D
         var a = Main.Args; hud.Close(); if (a.ContainsKey("storms")) A.Thunderstorms = true;      // --storms on allows thunderstorms, which are off otherwise
         if (a.ContainsKey("tryui")) { await TryUi(); return; }
         if (a.ContainsKey("beam")) A.Ground.Strips[0].Beam = true;      // --beam on starts with a landing beam, and --careless on approves everything
-        Action think; if (A.Stage >= 2) { var p = new ExecutivePlayer(A, !a.ContainsKey("careless")); think = p.Think; } else { var p = new FieldPlayer(A, !a.ContainsKey("careless")); think = p.Think; } double until = 0;
+        Action think; if (A.Stage >= 2) { var p = new ExecutivePlayer(A, !a.ContainsKey("careless")); think = p.Think; } else if (A.Ranges) { var p = new RangePlayer(A, RangeStyle.StarOrGap); think = p.Think; } else { var p = new FieldPlayer(A, !a.ContainsKey("careless")); think = p.Think; } double until = 0;
         if (a.TryGetValue("days", out var days)) until = int.Parse(days) * 1440 + Aerodrome.StartMinute;
         if (a.TryGetValue("until", out var time) && time.Split(':') is [var h, var mm]) until = Math.Max(0, Math.Ceiling((until - Aerodrome.StartMinute) / 1440)) * 1440 + int.Parse(h) * 60 + int.Parse(mm);
         while (A.Now < until) { A.Step(); if (!a.ContainsKey("alone")) think(); }
@@ -470,6 +480,7 @@ public partial class FieldScreen : Node3D
         foreach (var (l, _) in floating) l.QueueFree(); floating.Clear();
         if (a.TryGetValue("view", out var view)) { var v = view.Split(',').Select(float.Parse).ToArray(); Camera.Set(new(v[0], 0, v[1]), v[2], v[3], v[4]); }
         if (a.ContainsKey("nohud")) hud.Visible = false;
+        if (a.TryGetValue("board", out var onto)) await ShowBoard(onto);      // --board on opens the plan of the trial, --board push holds a visit so that others slide aside
         if (a.TryGetValue("category", out var cat)) hud.OpenCategory(cat);
         if (a.TryGetValue("panel", out var panel)) { var w = Enum.Parse<FieldWindow>(panel, true); if (w == FieldWindow.Runway) hud.OpenRunway(A.Ground.Strips[0]); else hud.Open(w); }
         if (a.TryGetValue("trytime", out var later)) hud.Try(A.Asking.FirstOrDefault() ?? A.Trips.First(t => t.State == TripState.Booked && t.Next is { Started: false } m && m.At > A.Now + 60), int.Parse(later));      // --trytime 40 tries a flight 40 minutes later in the schedule
@@ -518,6 +529,7 @@ public partial class FieldScreen : Node3D
         {
             await Frames(5); Expect(Paused && A.Ticks == 0, "it starts paused");
             if (A.Stage >= 2) { await TryJets(Drag, x => Click(x), Tile, Expect); throw new OperationCanceledException(); }
+            if (A.Ranges) { await TryBoard(Drag, x => Click(x), Press, Expect); throw new OperationCanceledException(); }
             Camera.Set(new(80, 0, -100), 0, 65, 260); await Frames(3);
             await Click("Taxiways"); await Click("Dirt taxiway"); Expect(Tool == FieldTool.DirtTaxiway, "pick the taxiway tool");
             await Draw((50, 15), (60, 15), (60, 13), (60, 15), (71, 15), (71, 12)); Expect(A.Jobs.Count == 1 && A.Jobs[0].Tiles.Count == 25 && A.Money < 6000, "a taxiway follows the mouse, and dragging back undoes a part");
