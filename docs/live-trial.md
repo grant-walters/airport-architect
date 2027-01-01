@@ -1,6 +1,13 @@
 # Trial: directing planes live
 
-Status: version 2. Audited by someone other than its author, changed after that, built and measured with automatic players. Nobody has judged yet whether it is fun. It is a separate trial, not part of the normal game.
+Status: **parked** on 2027-01-01, not merged into the game. It was played once, and the verdict was: promising idea, wrong mechanic. Directing planes may return later as a separate mode, played on your own airports or prebuilt ones. Everything below describes version 2 as it was built and measured.
+
+**What the play test showed**
+- Clearing every landing felt like the winning habit. An automatic player with that habit caused about 50 go-arounds a day instead of 2 and earned 8 to 10% less, but the game never showed that cost.
+- Judging whether the runway would be free in time was guesswork, the screen held too much at once, and the dashed lines between planes were unclear.
+- Directing planes in flight was the appealing part.
+
+**What a second idea showed.** In a small browser test, players bend the line a plane flies along, so that it lands sooner, later or from the other end of the runway. In automatic play this had no simple rule that always wins, but only from about 15 flights an hour, three times what this airfield gets in its busiest hour. Doing it well needs enough depth to be a game of its own, hence a separate mode.
 
 **Try it:** New airport > Scenarios > "Trial: direct planes live". "The same field, with a timetable" is the same airfield, pilots and money run the usual way, to compare. Or `godot --path game -- --play live`. Numbers are in `sim/Field/LiveTuning.cs`, the rules in `sim/Field/Live.cs`.
 
