@@ -11,6 +11,8 @@ public sealed record Scenario(string Id, string Name, string About, Func<string,
         new("executive", "Executive stage", "A paved runway, based pilots and a front desk, on the day private jets begin to call.", Aerodrome.NewExecutive),
         new("terminal", "First private terminal", "Jet stands, fuel, a road and money in the bank. Only the private terminal is missing.", FirstTerminal),
         new("busy", "Busy executive airport", "Six days in, with a good terminal and jets every day. Large stands and luxury come next.", Busy),
+        new("live", "Trial: direct planes live", "A busy small airfield without a timetable. Planes turn up, and you say who lands and who takes off.", LiveTrial),
+        new("timetable", "The same field, with a timetable", "For comparing: the same airfield, pilots and money, run the usual way with booked times.", Timetable),
     ];
     public static Scenario? Get(string id) => Array.Find(All, s => s.Id == id);
 
@@ -32,5 +34,16 @@ public sealed record Scenario(string Id, string Name, string About, Func<string,
         for (double until = 5 * 1440 + Aerodrome.StartMinute; a.Now < until;) { a.Step(); player.Think(); }
         a.Money = MathF.Max(a.Money, ExecutiveTuning.BusyStartMoney);
         return a;
+    }
+
+    static Aerodrome LiveTrial(string name, string code, int seed, string title) => SmallField(name, code, seed, title, true);
+    static Aerodrome Timetable(string name, string code, int seed, string title) => SmallField(name, code, seed, title, false);
+
+    /// <summary>The first stage a few days in: six based pilots, two ways off a dirt runway, and money for a few improvements. The sky is clear, so the two ways of playing can be compared.</summary>
+    static Aerodrome SmallField(string name, string code, int seed, string title, bool live)
+    {
+        var a = Aerodrome.New(name, code, seed, title); var g = a.Ground; a.Live = live; a.ClearSkies = true;
+        for (int x = 50; x <= 71; x++) g[Grounds.At(x, 15)] = Cover.DirtTaxiway; for (int y = 12; y <= 14; y++) g[Grounds.At(71, y)] = Cover.DirtTaxiway;
+        a.StartTrial(); a.GroundVersion++; return a;
     }
 }

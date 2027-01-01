@@ -3,13 +3,13 @@ using System.Text.Json.Serialization;
 
 namespace AirportSim;
 
-public enum CraftState { Away, Circling, Landing, Taxiing, Parked, Pumping, Holding, TakingOff }
+public enum CraftState { Away, Circling, Landing, Taxiing, Parked, Pumping, Holding, TakingOff, Circuit, Touching }
 
 /// <summary>A promise to stop short of a stretch of taxiway until another plane is through. Numbers count along the route of the plane that waits.</summary>
 public sealed class GiveWay { public int To, At, Until; }
 
 /// <summary>One plane.</summary>
-public sealed class Craft
+public sealed partial class Craft
 {
     public int Id, Pilot, Trip, Paint; public string Plane = "guzzy-127"; public CraftState State;
     public Vector2 Pos; public float Heading, Height, Speed;
@@ -96,8 +96,8 @@ public sealed partial class Aerodrome
         return FindRoute(Doors(from), n => IsSection(n) && (n - FirstSection) / SectionsEach == k && IndexOf(n) <= last);
     }
 
-    static float ApproachSeconds(FieldPlane p) => FieldTuning.Approach / p.Speed;
-    static double ApproachMinutes(FieldPlane p) => ApproachSeconds(p) / Tuning.SecondsPerGameMinute;
+    float ApproachSeconds(FieldPlane p) => Landings0 / p.Speed;
+    double ApproachMinutes(FieldPlane p) => ApproachSeconds(p) / Tuning.SecondsPerGameMinute;
 
     /// <summary>Game minutes a landing or takeoff keeps the runway, before and after its time, from the shape of the taxiways.</summary>
     (double lead, double takes) RunwayMinutes(FieldPlane p, bool landing, Thing? spot)
@@ -256,6 +256,7 @@ public sealed partial class Aerodrome
             foreach (var c in Crafts.Where(c => c.State == CraftState.Circling).OrderBy(c => c.WaitFrom).ToList()) { TryLand(c); if (c.State == CraftState.Circling) NoteWait(c); }
             foreach (var c in Crafts.Where(c => c.State is CraftState.Parked or CraftState.Pumping).ToList()) { TryLeave(c); NoteWait(c); }
         }
+        if (Ticks % 5 == 0) StepLive();
         foreach (var c in Crafts) StepCraft(c);
         Crafts.RemoveAll(c => c.State == CraftState.Away && c.Pilot == 0 && Trips.Find(t => t.Id == c.Trip) is not { State: TripState.Booked });
     }
@@ -309,13 +310,13 @@ public sealed partial class Aerodrome
 
     void Land(Craft c, Strip s, List<int> r, Thing to)
     {
-        var along = s.Along; var start = s.Start + along * (FieldTuning.TouchdownSection * Grounds.Cell - FieldTuning.Approach);
+        var along = s.Along; var start = s.Start + along * (FieldTuning.TouchdownSection * Grounds.Cell - Landings0);
         var pts = new List<Vector2> { start }; int off = r.FindIndex(n => !IsSection(n)); if (off < 0) off = r.Count;
         var stop = PointOf(r[0]);
         if (off > 1 && r[1] < r[0]) { TurnRound(pts, stop, along); c.Mark = 1; pts.Add(PointOf(r[off - 1])); }
         else { c.Mark = 0; pts.Add(PointOf(r[off - 1])); }
         AddRoute(pts, r, off); pts.Add(DoorPoint(to, c)); pts.Add(ParkPoint(to, c));
-        c.State = CraftState.Landing; c.Strip = s.Id; if (Trips.Find(t => t.Id == c.Trip)?.Next is { } now) { now.From = Now; now.Strip = s.Id; } c.Pos = start; c.Heading = Angle(along); c.Speed = c.Type.Speed; c.Height = FieldTuning.Approach * 0.055f;
+        c.State = CraftState.Landing; c.Strip = s.Id; if (Trips.Find(t => t.Id == c.Trip)?.Next is { } now) { now.From = Now; now.Strip = s.Id; } c.Pos = start; c.Heading = Angle(along); c.Speed = c.Type.Speed; c.Height = Landings0 * 0.055f;
         // The landing roll ends at the turn, or where it leaves the runway.
         float roll = Vector2.Dot((c.Mark == 1 ? stop - along * 10 : PointOf(r[off - 1])) - start, along);
         Follow(c, pts, Widen(r, null, to), to.Id, 7); c.RollTo = start + along * roll; c.WaitFrom = 0; c.Why = "";
@@ -380,7 +381,8 @@ public sealed partial class Aerodrome
             }
             if (Now < m.At - 3) return;
             if (m.Started is false) c.WaitFrom = m.At;
-            TryTakeOff(c, t, m, at); return;
+            if (Live && !MayTaxi(c, at)) return;
+            TryTakeOff(c, t, m, at); if (c.State == CraftState.Taxiing) c.Told = Told.Nothing; return;
         }
         // Done at the pump, or a lease moved it: go to its own place.
         var home = Ground.Find(c.Pilot != 0 ? Pilots.Find(p => p.Id == c.Pilot)?.Home ?? 0 : t?.Spot ?? 0);
@@ -451,8 +453,9 @@ public sealed partial class Aerodrome
             if (Now < sky.From + FieldTuning.TurnBackWithin) { c.Why = $"the {sky.Word} is too much for it, and others are in its way back"; return; }
         }
         if (s is null || s.ClosedAt(Now)) { c.Why = "the runway is closed"; return; }
-        if (TooDark(s)) { c.Why = "it got too dark to take off, so it waits here for the morning"; return; }
+        if (TooDark(s) && !Live) { c.Why = "it got too dark to take off, so it waits here for the morning"; return; }      // directed live, whoever is in line already still goes in the last light
         if (c.Strip != s.Id && !StripFree(s)) { c.Why = "the runway is busy"; return; }
+        if (Live) { if (c.Told != Told.Go) { c.Why = c.Told == Told.Wait ? "you told it to wait" : c.Asks ? "it wants to know who goes first" : "letting other planes go first"; return; } c.Told = Told.Nothing; c.Asks = false; }
         c.Strip = s.Id; if (Trips.Find(t => t.Id == c.Trip)?.Next is { } now) { now.From = Now; now.Strip = s.Id; } c.Why = ""; c.Lets.Clear(); var along = s.Along; var pts = new List<Vector2> { c.Pos };
         var on = c.Route.Skip(c.Hold + 1).ToList(); var begin = PointOf(on[^1]);
         pts.Add(PointOf(on[0]));
@@ -479,6 +482,8 @@ public sealed partial class Aerodrome
             case CraftState.Landing: StepLanding(c); break;
             case CraftState.Taxiing: StepTaxi(c); break;
             case CraftState.TakingOff: StepTakeOff(c); break;
+            case CraftState.Circuit: StepCircuit(c); break;
+            case CraftState.Touching: StepTouch(c); break;
         }
         while (c.Moves && c.Along + 1 < c.Route.Count && Vector2.DistanceSquared(PointOf(c.Route[c.Along + 1]), c.Pos) < Vector2.DistanceSquared(PointOf(c.Route[c.Along]), c.Pos)) c.Along++;
     }
@@ -521,6 +526,7 @@ public sealed partial class Aerodrome
     }
     void Score(Trip t, Slot m)
     {
+        if (Live && Crafts.Find(c => c.Id == t.Craft) is { } flown) { ScoreLive(t, m, flown); return; }
         if (t.Jet) { JudgeJet(t, m); return; }
         double late = Now - m.At - (m.Landing ? 0 : 6); int benches = Math.Min(FieldTuning.UsefulBenches, Ground.Things.Count(b => b.Kind == ThingKind.Bench));
         if (m.SpotWait > FieldTuning.SpotPatience)

@@ -6,7 +6,7 @@ using Godot;
 
 namespace AirportGame;
 
-public enum FieldWindow { None, Welcome, Help, Menu, Schedule, Pilots, Builders, Office, Money, Runway, Next, Guests }
+public enum FieldWindow { None, Welcome, Help, Menu, Schedule, Pilots, Builders, Office, Money, Runway, Next, Guests, Results }
 
 /// <summary>All panels of the recreational airfield. Panels are built once and only their texts change, so a button never moves under the mouse.</summary>
 public partial class FieldHud : CanvasLayer
@@ -54,6 +54,7 @@ public partial class FieldHud : CanvasLayer
         windowBox = Panel(Control.LayoutPreset.Center, 0, 0, 0, 0); windowBox.GrowHorizontal = windowBox.GrowVertical = Control.GrowDirection.Both; window = Column(700); windowBox.AddChild(window); windowBox.Visible = false;
         message = Ui.Text("", 16); messageBox = Panel(Control.LayoutPreset.CenterTop, 0, 124, 0, 0); messageBox.GrowHorizontal = Control.GrowDirection.Both; messageBox.MouseFilter = Control.MouseFilterEnum.Ignore; messageBox.AddChild(message); messageBox.Visible = false;
         peek = Ui.Text("", 14); peekBox = new PanelContainer { MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false }; peekBox.AddThemeStyleboxOverride("panel", Ui.Theme.GetStylebox("panel", "TooltipPanel")); peekBox.AddChild(peek); root.AddChild(peekBox);
+        if (A.Live) MakeLive();
         news = A.News.LastOrDefault(); shownMoney = A.Money; Refresh();
     }
     static VBoxContainer Column(int width) { var v = new VBoxContainer { CustomMinimumSize = new(width, 0) }; v.AddThemeConstantOverride("separation", 6); return v; }
@@ -134,8 +135,9 @@ public partial class FieldHud : CanvasLayer
         UpdateDesign(); if (category.Length > 0) { var card = tips.Keys.FirstOrDefault(b => b.IsHovered()) ?? tools.Skip(always).FirstOrDefault(x => g.Tool == x.t && (x.t != FieldTool.Thing || x.k == g.Kind)).b; string text = card is null ? aboutNothing : tips[card]; if (about.Text != text) about.Text = text; }
         foreach (var (w, b) in doors) b.SetPressedNoSignal(open == w);
         var under = GetViewport().GuiGetHoveredControl(); hoverRequest = cards.FirstOrDefault(c => IsInstanceValid(c.card) && Over(c.card, under)).t; if (open == FieldWindow.Schedule && hoverRequest is not null) Pointed = hoverRequest; else if (under is not (FieldChart or SoftButton)) Pointed = null;
-        string info = under is FieldChart fc ? fc.Under(fc.GetLocalMousePosition()) : under is TodayStrip ts ? ts.Under(ts.GetLocalMousePosition()) : "";
+        string info = under is FieldChart fc ? fc.Under(fc.GetLocalMousePosition()) : under is TodayStrip ts ? ts.Under(ts.GetLocalMousePosition()) : under is CircuitBoard cb ? cb.Under(cb.GetLocalMousePosition()) : "";
         if (peekBox.Visible = info.Length > 0) { if (peek.Text != info) { peek.Text = info; peekBox.ResetSize(); } var at = root.GetLocalMousePosition() + new Vector2(16, 20); if (at.Y + peekBox.Size.Y > root.Size.Y - 8) at.Y -= peekBox.Size.Y + 34; peekBox.Position = new(MathF.Min(at.X, root.Size.X - peekBox.Size.X - 8), at.Y); }
+        if (board is not null) { board.Position = new(356, 72); board.Size = new(root.Size.X - 356 - 404, CircuitBoard.Tall); }
         today.Position = new(356, 72); today.Size = new(root.Size.X - 356 - 404, 42); today.Look = hoverRequest ?? Pointed ?? (open == FieldWindow.Schedule ? Picked : null);
         timer -= delta; if (timer <= 0) { timer = 0.3; Refresh(); }
         chart?.QueueRedraw();
@@ -197,9 +199,9 @@ public partial class FieldHud : CanvasLayer
     static string PlaneName(string id) => AircraftType.Get(id).Name;
     void FillRight()
     {
-        var asking = A.Asking.OrderBy(t => t.Deadline).ToList(); string key = $"{DesignKey()}{g.Chosen} {ChosenKey()} " + string.Join(',', asking.Select(t => t.Id)) + "!" + string.Join(',', A.Impatient.Select(t => $"{t.Id} {t.Next!.At}"));
+        var asking = A.Asking.OrderBy(t => t.Deadline).ToList(); string key = $"{LiveKey()}{DesignKey()}{g.Chosen} {ChosenKey()} " + string.Join(',', asking.Select(t => t.Id)) + "!" + string.Join(',', A.Impatient.Select(t => $"{t.Id} {t.Next!.At}"));
         if (key == rightKey) return;
-        rightKey = key; cards.Clear(); Ui.Clear(right); rightLive.Clear(); FillDesign(); FillChosen(); FillImpatient();
+        rightKey = key; cards.Clear(); Ui.Clear(right); rightLive.Clear(); FillDesign(); FillLive(); FillChosen(); FillImpatient();
         if (g.Designing && asking.Count == 0) return;
         var count = Ui.Text(asking.Count == 0 ? "No requests" : asking.Count == 1 ? "1 request" : $"{asking.Count} requests", 18, asking.Count == 0 ? Ui.Soft : Ui.Gold); count.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         var bell = Cross(() => { Sounds.RequestPop = !Sounds.RequestPop; rightKey = ""; Refresh(); }, "RequestSound"); bell.Icon = Pictures.Icon(Sounds.RequestPop ? "bell" : "muted"); bell.AddThemeConstantOverride("icon_max_width", 17); bell.Modulate = new(1, 1, 1, Sounds.RequestPop ? 0.85f : 0.5f); bell.TooltipText = Sounds.RequestPop ? "Request sound: on" : "Request sound: off";
@@ -219,7 +221,7 @@ public partial class FieldHud : CanvasLayer
         v.AddChild(Wide($"{Ui.Money(A.Worth(t))}  ·  landing {Ui.Money(t.Type.LandingFee)}{(t.WantsFuel ? $", fuel {Ui.Money(t.Type.FuelProfit)}" : "")}{(t.Visitor && t.Nights > 0 ? $", parking {Ui.Money(t.Nights * Aerodrome.NightFee(t))}" : "")}", 14, Ui.Good, 326));
         var clash = Wide("", 14, Ui.Bad, 326); v.AddChild(clash);
         var yes = Ui.Main(Ui.Button("Approve", () => { if (g.Did(A.Approve(t))) g.Say($"{t.Name} is booked."); })); var other = Ui.Button("Reschedule", () => PickTimeFor(t)); var no = Ui.Button("Decline", () => { A.Decline(t); Refresh(); });
-        var acts = new HFlowContainer(); foreach (var b in new[] { yes, other, no }) acts.AddChild(b); v.AddChild(acts);
+        var acts = new HFlowContainer(); other.Visible = !A.Live; foreach (var b in new[] { yes, other, no }) acts.AddChild(b); v.AddChild(acts);
         void Update()
         {
             if (t.State != TripState.Asking) return;
@@ -239,7 +241,7 @@ public partial class FieldHud : CanvasLayer
         {
             var t = A.Trips.Find(t => t.Id == c.Trip); var p = A.Pilots.Find(p => p.Id == c.Pilot);
             v.AddChild(Ui.Text(p?.Name ?? t?.Name ?? "Visitor", 18, Ui.Head)); v.AddChild(Wide($"{PlaneName(c.Plane)}  ·  {(p is null ? "visitor" : "local")}", 14, Ui.Soft, 326)); v.AddChild(Live(rightLive, () => A.Describe(c), 15, Ui.White, true, 326));
-            if (p is not null) v.AddChild(Wide(p.Habits, 14, Ui.Soft, 326));
+            if (p is not null) v.AddChild(Wide(p.Habits, 14, Ui.Soft, 326)); LiveButtons(v, c);
         }
         else if (A.Trucks.Find(t => t.Id == g.Chosen) is { } truck) { v.AddChild(Ui.Text("Builder truck", 18, Ui.Head)); v.AddChild(Live(rightLive, () => A.Describe(truck), 15, Ui.White, true, 326)); v.AddChild(Wide($"{FieldTuning.BuildersPerTruck} builders  ·  ${FieldTuning.BuildersPerTruck * FieldTuning.BuilderWage:N0}/day", 14, Ui.Soft, 326)); }
         else if (A.FuelTrucks.Find(t => t.Id == g.Chosen) is { } fuel) { v.AddChild(Ui.Text("Fuel truck", 18, Ui.Head)); v.AddChild(Live(rightLive, () => A.Describe(fuel), 15, Ui.White, true, 326)); }
@@ -283,8 +285,8 @@ public partial class FieldHud : CanvasLayer
         windowKey = key; Ui.Clear(window); windowLive.Clear(); chart = null; detail = flights = null; window.CustomMinimumSize = new(open == FieldWindow.Schedule ? Wide2 : Wd, 0);
         switch (open)
         {
-            case FieldWindow.Welcome: if (A.Stage >= 2) JetWelcome(); else Welcome(); break; case FieldWindow.Help: Help(); break; case FieldWindow.Menu: Menu(); break; case FieldWindow.Schedule: Schedule(); break; case FieldWindow.Pilots: Pilots(); break;
-            case FieldWindow.Builders: Builders(); break; case FieldWindow.Office: Office(); break; case FieldWindow.Money: Money(); break; case FieldWindow.Runway: Runway(); break; case FieldWindow.Next: Next(); break; case FieldWindow.Guests: Guests(); break;
+            case FieldWindow.Welcome: if (A.Stage >= 2) JetWelcome(); else if (A.Live) LiveWelcome(); else Welcome(); break; case FieldWindow.Help: Help(); break; case FieldWindow.Menu: Menu(); break; case FieldWindow.Schedule: Schedule(); break; case FieldWindow.Pilots: Pilots(); break;
+            case FieldWindow.Builders: Builders(); break; case FieldWindow.Office: Office(); break; case FieldWindow.Money: Money(); break; case FieldWindow.Runway: Runway(); break; case FieldWindow.Next: Next(); break; case FieldWindow.Guests: Guests(); break; case FieldWindow.Results: Results(); break;
         }
         windowBox.ResetSize(); Callable.From(() =>
         {   // the runway window keeps to the bottom, so the runway stays in view
@@ -304,7 +306,7 @@ public partial class FieldHud : CanvasLayer
 
     void Welcome()
     {
-        Head(A.FullName, "You run a small airfield with a dirt runway, 4 tie-downs, a fuel pump and 2 local pilots. Grow it.");
+        Head(A.FullName, $"You run a small airfield with a dirt runway, {A.Ground.Things.Count(t => t.Kind == ThingKind.TieDown)} tie-downs, {(A.Ground.Things.Count(t => t.Kind == ThingKind.Pump) is var pumps && pumps == 1 ? "a fuel pump" : $"{pumps} fuel pumps")} and {A.Locals.Count()} local pilots. Grow it.");
         Line("Requests", Ui.Head, 17); Line("Pilots ask to land or take off. Approve, decline or reschedule them on the right. You earn landing fees and fuel sales.");
         Line("Taxiways", Ui.Head, 17); Line("Without one, planes roll back along the runway and block it. Build a taxiway from the tie-downs to further down the runway first.");
         Line("Leases", Ui.Head, 17); Line("2 pilots want to rent parking. Rent is paid at midnight. Keep some tie-downs free for visitors.");
@@ -314,20 +316,21 @@ public partial class FieldHud : CanvasLayer
     void Help()
     {
         Head("Help");
+        if (A.Live) { Line("Left click a plane: clear it. Right click: wait. Tab: next plane that asks. F: clear. V: wait. Rush hours: 8 to 11 and 14:30 to 17:30."); }
         foreach (var (a, b) in new[]
         {
-            ("Camera", "Move: WASD or right drag. Zoom: wheel. Turn: Q, E or middle drag"), ("Speed", "Pause: Space. Speed: 1 to 5. 100× only works while nothing is happening. The clock drops to 1× when someone needs you (see Menu)"),
+            ("Camera", "Move: WASD or right drag. Zoom: wheel. Turn: Q, E or middle drag"), ("Speed", "Pause: Space. Speed: 1 to 5. 100× only works while nothing is happening. The clock slows down when someone needs you (see Menu)"),
             ("Building", "Menu: B. Rotate: R. Move: M. Remove: X. Undo: Ctrl+Z. Put a tool away: right click. Drag to build a row. Shift + drag draws a straight road or taxiway"), ("Colors", "Green: fits. Yellow: no taxiway or road access yet. Red: doesn't fit. Blue: waiting for builders"),
             ("Runway", "Click it to pave, light or close it. Planes land and take off from left to right"), ("Schedule", "Drag a flight or request to another time, then ask the pilot. Shift + drag moves both times. Drag a parking bar up or down to switch spots. The further you move it, the lower the chance"),
             ("Requests", "Gold text shows what matters most to the pilot. Change the other times first"), ("Weather", "Wind grounds small planes. Fog stops landings without a landing beam. Rain spaces landings out. Moving flights out of bad weather is free"),
             ("Goodwill", "Rises with flights on time. Drops with ignored requests, long waits on the ground, circling for a free spot and cancelled flights"), ("Night", "No flights after dusk without runway lights"),
-        }) window.AddChild(Row(Wide(a, 15, Ui.Gold, 130), Wide(b, 15, Ui.White, Wd - 140)));
+        }.Where(x => !A.Live || x.Item1 is not ("Schedule" or "Requests"))) window.AddChild(Row(Wide(a, 15, Ui.Gold, 130), Wide(b, 15, Ui.White, Wd - 140)));
         Line("This game was created by AI.", Ui.Soft, 13);
     }
 
     void Menu()
     {
-        Head(A.FullName); var slow = new CheckBox { Text = "Slow to 1× when someone needs you", ButtonPressed = g.SlowForRequests, FocusMode = Control.FocusModeEnum.None }; slow.Toggled += on => { g.SlowForRequests = Volumes.SlowForRequests = on; Volumes.Save(); }; window.AddChild(slow); window.AddChild(Volumes.Sliders());
+        Head(A.FullName); var slow = new CheckBox { Text = $"Slow to {(A.Live ? 3 : 1)}× when someone needs you", ButtonPressed = g.SlowForRequests, FocusMode = Control.FocusModeEnum.None }; slow.Toggled += on => { g.SlowForRequests = Volumes.SlowForRequests = on; Volumes.Save(); }; window.AddChild(slow); window.AddChild(Volumes.Sliders());
         window.AddChild(Ui.Button("Save", () => { g.Save(); Close(); g.Say("Saved."); })); window.AddChild(Ui.Button("Save and exit", () => { g.Save(); g.Main.ShowMenu(); }));
     }
 

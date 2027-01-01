@@ -77,7 +77,7 @@ public sealed partial class Aerodrome
         double midnight = Math.Floor(Now / 1440) * 1440;
         foreach (var p in Locals) PlanPilot(p, midnight, first);
         float busy = FieldTuning.VisitorsPerDay * (0.4f + Goodwill * 0.012f) * (Weekend ? FieldTuning.WeekendFactor : 1);
-        int visitors = (int)busy + (Dice() < busy % 1 ? 1 : 0);
+        if (Live) busy *= LiveTuning.VisitorShare; int visitors = (int)busy + (Dice() < busy % 1 ? 1 : 0);
         for (int i = 0; i < visitors; i++)
         {
             double land = midnight + FlyingTime(FieldTuning.Dawn + 45, FieldTuning.Dusk - 90);
@@ -116,20 +116,21 @@ public sealed partial class Aerodrome
     /// <summary>Mornings and late afternoons are busiest.</summary>
     double FlyingTime(double from, double to)
     {
+        if (Live) return WaveTime(from, to);
         double u = Dice(), t = u < 0.3 ? 8 * 60 + Dice() * 180 : u < 0.6 ? 14.5 * 60 + Dice() * 150 : from + Dice() * (to - from);
         return Math.Clamp(t, from, to);
     }
 
     void StepRequests()
     {
-        for (int i = Coming.Count - 1; i >= 0; i--)
+        if (Live) StepComing(); else for (int i = Coming.Count - 1; i >= 0; i--)
         {
             var c = Coming[i]; if (c.at > Now || Now < LastAsked + FieldTuning.AskApart && c.first > Now + 50) continue;      // one after the other, not all at once
             Coming.RemoveAt(i);
             if (c.visitor) Ask(null, c.first, c.stay);
             else if (Pilots.Find(p => p.Id == c.pilot) is { Home: not 0 } p && Crafts.Exists(x => x.Pilot == p.Id && x.State is CraftState.Parked or CraftState.Away) && !Trips.Exists(t => t.Pilot == p.Id && t.State != TripState.Over && t.Moves[^1].At + 40 > c.first && t.Moves[0].At < c.first + c.stay)) Ask(p, c.first, c.stay);
         }
-        if (Ticks % 50 == 0) BreakSilence();
+        if (Ticks % 50 == 0 && !Live) BreakSilence();
         foreach (var t in Asking.ToList())
         {
             if (Desk(t)) continue;
@@ -156,7 +157,7 @@ public sealed partial class Aerodrome
     /// <summary>How long someone waits for an answer to a flight this many minutes away.</summary>
     static double AnswerTime(double until, double least) => Math.Clamp(until * FieldTuning.AnswerShare, least, FieldTuning.AnswerMost);
 
-    void Ask(Pilot? p, double first, int stay)
+    Trip? Ask(Pilot? p, double first, int stay)
     {
         LastAsked = Now;
         first = Round(first); double second = Round(first + stay);
@@ -166,14 +167,14 @@ public sealed partial class Aerodrome
             t.Name = NewName(); t.Plane = AnyPlane(x => x.Visitor); t.Paint = Dice(300); t.Flex = 10 + Dice(10) * 6; t.WantsFuel = Dice() < 0.55; t.People = 1 + Dice(t.Plane == "guzzy-127" ? 3 : 7);
             // Leaves in daylight.
             double day = second % 1440; if (day > FieldTuning.Dusk - 20) second += FieldTuning.Dusk - 20 - day; if (day < FieldTuning.Dawn + 15) second += FieldTuning.Dawn + 15 - day;
-            if (second < first + 30) return;
+            if (second < first + 30) return null;
             if (stay < 1440 && Dice() < 0.12) t.Days = 2 + Dice(FieldTuning.MaxSeveralDays - 1);
         }
         else { t.Pilot = p.Id; t.Name = p.Name; t.Plane = p.Plane; t.Paint = p.Paint; t.Flex = p.Flex; t.Spot = p.Home; t.WantsFuel = Dice() < p.FuelShare; t.People = 1 + Dice(p.Friends + 1); if (Dice() < 0.1) t.Days = 2 + Dice(FieldTuning.MaxSeveralDays - 1); }
         t.Limit = FieldTuning.MoveSure + Dice() * (FieldTuning.MoveNever - FieldTuning.MoveSure); t.Ahead = first - Now > 5 * 60;
         t.Deadline = Now + AnswerTime(first - Now, FieldTuning.AnswerLeast); double cares = Dice(); if (t.Days == 1 && cares < 3 * FieldTuning.CareShare) t.Care = (Care)(1 + (int)(cares / FieldTuning.CareShare));
         t.Moves.Add(new Slot { Landing = p is null, At = first }); t.Moves.Add(new Slot { Landing = p is not null, At = second });
-        Measure(t); Trips.Add(t); Today.Requests++;
+        Measure(t); Trips.Add(t); Today.Requests++; return t;
     }
 
     // ---- The timetable ----
@@ -186,7 +187,7 @@ public sealed partial class Aerodrome
     double Wet(Slot a, double at, Slot b) => a.Landing && b.Landing ? Math.Max(WetGap(a, at), WetGap(b, b.At)) : 0;
 
     /// <summary>Booked flights that need the runway at the same time as this move would, not counting its own trip.</summary>
-    public List<(Trip t, Slot m)> Meets(Trip t, Slot m, double at) => m.Guess ? [] : [.. Trips.Where(o => o != t && o.State == TripState.Booked).SelectMany(o => o.Moves.Where(x => !x.Done && !x.Guess && Overlap(m, at, x, Wet(m, at, x))).Select(x => (o, x)))];
+    public List<(Trip t, Slot m)> Meets(Trip t, Slot m, double at) => m.Guess || Live ? [] : [.. Trips.Where(o => o != t && o.State == TripState.Booked).SelectMany(o => o.Moves.Where(x => !x.Done && !x.Guess && Overlap(m, at, x, Wet(m, at, x))).Select(x => (o, x)))];
 
     /// <summary>What stands in the way of this move at this time: another flight, the dark, or a closed runway.</summary>
     string? Clash(Trip t, Slot m, double at)
@@ -443,6 +444,7 @@ public sealed partial class Aerodrome
             if (t.Next is not { Started: false, Guess: false } m) continue;
             if (Now >= m.At - FieldTuning.HoldNotice && Stops(t.Type, m.Landing, Math.Max(m.At, m.Landing ? 0 : Now)) is { } sky) { WaitOut(t, m, sky); continue; }
             bool dark = Minute > Dusk + 10 || m.At < Math.Floor(Now / 1440) * 1440;
+            if (m.Landing && Live) { Arrive(t, m); continue; }
             if (m.Landing)
             {
                 if (Now < m.At - ApproachMinutes(t.Type)) continue;
