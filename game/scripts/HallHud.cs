@@ -78,7 +78,7 @@ public partial class FieldHud
         for (int level = 1; level <= ComfortPlan.Top; level++)
         {
             var needs = r.Needs.Where(n => n.Level == level).ToList(); bool done = level <= r.Level; if (needs.Count == 0) continue; string name = Aerodrome.LevelName(level);
-            if (level > r.Level + 1) { v.AddChild(Wide($"{name}: {string.Join(", ", needs.Where(n => !n.Done).Select(n => n.Text.ToLowerInvariant()))}", 13, Ui.Soft with { A = 0.75f }, width)); continue; }
+            if (level > r.Level + 1) { v.AddChild(Wide(needs.All(n => n.Done) ? $"{name}: ready" : $"{name}: {string.Join(", ", needs.Where(n => !n.Done).Select(n => n.Text.ToLowerInvariant()))}", 13, Ui.Soft with { A = 0.75f }, width)); continue; }
             var head = Ui.Text(name, 16, done ? Ui.Good : Ui.White); head.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill; v.AddChild(Row(head, Ui.Text($"{needs.Count(n => n.Done)}/{needs.Count}", 14, done ? Ui.Good : Ui.Soft))); if (done) continue;
             foreach (var n in needs) v.AddChild(Row(Ui.Text(n.Done ? "✓" : "○", 14, n.Done ? Ui.Good : Ui.Soft), Wide(n.Text, 14, n.Done ? Ui.Good : Ui.White, 0).With(l => l.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill), Ui.Text(n.Detail, 13, Ui.Gold)));
         }
