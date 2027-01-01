@@ -127,13 +127,13 @@ public sealed class Hall
     public string? Build(int x0, int y0, int x1, int y1)
     {
         int l = Math.Min(x0, x1), t = Math.Min(y0, y1), w = Math.Abs(x1 - x0) + 1, h = Math.Abs(y1 - y0) + 1, from = this[x0, y0]; if (l < 0 || t < 0) return "Outside your land."; if (from == 0 && (w < 2 || h < 2)) return "At least 2 m wide.";
-        byte floor = (byte)FloorAt(x0, y0); Reach(l, t, l + w, t + h); int n = 0; for (int y = t; y < t + h; y++) for (int x = l; x < l + w; x++) if (this[x, y] == 0) { int i = Index(x, y); Squares[i] = New; Floors[i] = floor; Walls[i] = 0; n++; }
+        byte floor = (byte)FloorAt(x0, y0); Reach(l, t, l + w, t + h); int n = 0; var fresh = new List<(int x, int y)>(); for (int y = t; y < t + h; y++) for (int x = l; x < l + w; x++) if (this[x, y] == 0) { int i = Index(x, y); Squares[i] = New; Floors[i] = floor; Walls[i] = 0; n++; fresh.Add((x, y)); }
         if (n == 0) return "Already built.";
         for (int y = t; y <= t + h; y++) for (int x = l; x <= l + w; x++) foreach (int side in (ReadOnlySpan<int>)[0, 3])
         {
             int a = this[x, y], b = side == 0 ? this[x, y - 1] : this[x - 1, y]; if (a == 0 || b == 0 || (a == New) == (b == New)) continue; int old = a == New ? b : a; Set(x, y, side, old != from);
         }
-        return Tidy();
+        if (Tidy() is { } no) return no; if (floor != 0) foreach (var (x, y) in fresh) if (this[x, y] != this[x0, y0]) Floors[Index(x, y)] = 0; return null;
     }
     int Index(int x, int y) => (y - Y) * W + x - X;
     void Set(int x, int y, int side, bool on) { int i = Index(x, y), bit = side == 0 ? 1 : 2; Walls[i] = (byte)(on ? Walls[i] | bit : Walls[i] & ~bit); }
@@ -151,7 +151,7 @@ public sealed class Hall
     /// <summary>Puts walls round a rectangle of squares.</summary>
     public string? Box(int x0, int y0, int x1, int y1)
     {
-        int l = Math.Min(x0, x1), t = Math.Min(y0, y1), r = Math.Max(x0, x1) + 1, b = Math.Max(y0, y1) + 1, n = 0; bool any = Between(l, t, 0) || Between(l, t, 3) || Between(l, b, 0) || Between(r, t, 3); for (int x = l; x < r; x++) n += (Turn(x, t, 0, true) ? 1 : 0) + (Turn(x, b, 0, true) ? 1 : 0); for (int y = t; y < b; y++) n += (Turn(l, y, 3, true) ? 1 : 0) + (Turn(r, y, 3, true) ? 1 : 0);
+        int l = Math.Min(x0, x1), t = Math.Min(y0, y1), r = Math.Max(x0, x1) + 1, b = Math.Max(y0, y1) + 1, n = 0; bool any = Enumerable.Range(l, r - l).Any(x => Between(x, t, 0) || Between(x, b, 0)) || Enumerable.Range(t, b - t).Any(y => Between(l, y, 3) || Between(r, y, 3)); for (int x = l; x < r; x++) n += (Turn(x, t, 0, true) ? 1 : 0) + (Turn(x, b, 0, true) ? 1 : 0); for (int y = t; y < b; y++) n += (Turn(l, y, 3, true) ? 1 : 0) + (Turn(r, y, 3, true) ? 1 : 0);
         return n > 0 ? Tidy() : any ? "There is a wall already." : "Walls go inside the building.";
     }
     /// <summary>Takes down the inner walls in and on a rectangle between two corners of squares, or on a line.</summary>

@@ -47,7 +47,7 @@ public partial class FieldScreen
         if (Draft is not { } d) return; bool drawn = Changed;
         if (keep && taken is not null)
         {   // it was ordered already, so that order goes back in line
-            var order = taken.Thing!.Hall!; bool same = Hall.Change(order, d) is (0, 0, 0); A.Resume(taken, takenAt); Say(same ? "Order unchanged." : "Changes not ordered. Your earlier order still stands."); if (!same) kept = (basis, order, d);
+            var order = taken.Thing!.Hall!; bool same = Hall.Change(order, d) is (0, 0, 0); A.Resume(taken, takenAt); Say(same ? "Order unchanged." : "Changes not ordered. Your earlier order still stands."); if (!same && !d.Empty) kept = (basis, order, d);
         }
         else if (keep && drawn) { kept = (basis, null, d); Say("Plan kept until you quit."); }
         taken = null; ShowNames(null);
@@ -86,7 +86,7 @@ public partial class FieldScreen
     {
         var next = Draft!.Copy(); string? why = Piece switch
         {
-            "build" => next.Build(a.X, a.Y, b.X, b.Y) ?? NoRoom(next), "wall" => a == b ? "Drag to draw a wall" : next.Line(a.X, a.Y, b.X, b.Y), "box" => next.Box(a.X, a.Y, b.X, b.Y),
+            "build" => next.Build(a.X, a.Y, b.X, b.Y) ?? NoRoom(next), "wall" => a == b ? "Drag to draw a wall" : next.Line(a.X, a.Y, b.X, b.Y), "box" => a == b ? "Drag to draw a room" : next.Box(a.X, a.Y, b.X, b.Y),
             "clear" => a != b ? next.Clear(a.X, a.Y, b.X, b.Y) : WallNear(Draft, pressed) is { } w ? next.Clear(w.x0, w.y0, w.x1, w.y1) : "No inner wall here.",
             "erase" => a != b ? next.Erase(a.X, a.Y, b.X, b.Y) : PieceAt(Draft, pressed) is { } f ? next.Take(f.Id) : WallNear(Draft, pressed) is { } w ? next.Clear(w.x0, w.y0, w.x1, w.y1) : next.Erase(a.X, a.Y, a.X, a.Y),
             _ when IsFloor(Piece) => a == b ? next.LayRoom(Piece, a.X, a.Y) : next.Lay(Piece, a.X, a.Y, b.X, b.Y), _ => next.Name(Piece, b.X, b.Y),
@@ -247,7 +247,7 @@ public partial class FieldScreen
         if (squareFrom is not { } a) return; var b = Aim(); var at = Mouse(); var next = Draft!.Copy(); string? why; View.Draft.Ripple = Flat(at); bool shape = false;
         if (Piece.Length > 0 && !IsFitting(Piece))
         {
-            if (Piece == "build" && a != b) (a, b) = Snug(a, b); if (Piece == "wall" && a == b) { squareFrom = null; return; }
+            if (Piece == "build" && a != b) (a, b) = Snug(a, b); if (Piece is "wall" or "box" && a == b) { squareFrom = null; return; }
             (next, why) = Shape(a, b, squareAt); shape = Piece is "build" or "box" || a != b && Piece != "wall" && !IsRoom(Piece);
         }
         else if (IsFitting(Piece)) (next, why, _) = Try(Piece, at);

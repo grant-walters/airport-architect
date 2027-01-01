@@ -204,6 +204,22 @@ public class HallTests
     }
 
     [Fact]
+    public void Only_a_group_alone_in_a_working_terminal_feels_the_space_and_carpet_costs_by_its_share()
+    {
+        var a = Field(); var made = HallDesigns.Place(a.NextId++, 75, 23, 0, "seats", "kitchen", "rooms"); var h = made.Hall!; var own = h.Rooms.Last(r => r.Kind == "private"); int x = h.X + h.W - 1, y = h.Y; while (h[x, y] != own.Id) if (++y == h.Y + h.H) { y = h.Y; x--; } Assert.Null(h.Build(x, y, x + 2, y + 3)); int wide = h[x, y]; a.Ground.Things.Add(made); a.GroundVersion++;
+        Trip Come() { var t = Wait(a, wide, 2); var p = a.Parties[^1]; p.State = PartyState.Entering; p.Path = [p.Pos = a.Terminal!.Center]; p.Leg = 0; a.Step(); return t; }
+        var first = Come(); Assert.True(first.Spacious); Assert.Equal(a.Comfort + 1, a.Felt(first)); var second = Come(); Assert.False(second.Spacious); Assert.Equal(0, a.Cleaning);
+        a.SetOpen(h.Fittings.Find(f => f.Kind == "desk")!, false); Assert.Equal(0, a.Comfort); Assert.Equal(0, a.Felt(first)); a.Parties.Clear();
+        int all = h.AreaOf(wide), l = h.X + h.W - 1; while (h[l, y] != wide) l--; Assert.Null(h.Lay("carpet", l, y, l, y)); Come(); Assert.Equal(2 * 4f / all, a.Cleaning, 3);
+    }
+
+    [Fact]
+    public void A_floor_is_carried_on_only_within_its_room()
+    {
+        var h = new Hall(); h.Build(100, 100, 109, 103); h.Line(105, 100, 105, 104); h.LayRoom("wood", 100, 100); Assert.Null(h.Build(102, 102, 112, 103)); Assert.Equal(0, h.FloorAt(111, 102)); Assert.Null(h.Build(102, 102, 103, 106)); Assert.Equal(HallPlan.Floor("wood"), h.FloorAt(102, 106));
+    }
+
+    [Fact]
     public void A_screen_with_a_door_inside_a_quiet_lounge_leads_nowhere_else()
     {
         var a = Field(); var h = HallDesigns.Place(0, 75, 23, 0, HallDesigns.Extras).Hall!; int q = h.Rooms.Find(r => r.Kind == "quiet")!.Id; for (int y = h.Y + 1; y < h.Y + h.H - 1; y++) for (int x = h.X + 2; x < h.X + h.W; x++) { var c = h.Copy(); int n = c.Fittings.Count; if (c[x, y] == q && c.Line(x, y, x + 1, y) is null && c.Put("door", x, y, 0) is null && c.Fittings.Count == n + 1) { Assert.Equal(4, a.Judge(c).Level); return; } }
