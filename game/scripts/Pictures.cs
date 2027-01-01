@@ -82,10 +82,10 @@ public static class Pictures
     /// <summary>Sets up a tiny scene for one menu card and takes its picture once.</summary>
     public static Control Of(FieldTool tool, ThingKind kind, Vector2I size)
     {
+        if (kind == ThingKind.Terminal && tool == FieldTool.Thing) return Piece("terminal", size);      // before a scene is made: one that nobody uses is never freed
         var (view, picture) = Scene(size);
         void Slab(float x, float z, float w, float d, string c, float y = 0) => view.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new(w, 0.25f, d) }, Position = new(x, y - 0.13f, z), MaterialOverride = new StandardMaterial3D { AlbedoColor = new(c), Roughness = 1 } });
         void Model(string name) => view.AddChild(new MeshInstance3D { Mesh = FieldModels.Get(name) });
-        if (kind == ThingKind.Terminal && tool == FieldTool.Thing) return Piece("terminal", size);
         float far = 34; const string grass = "6f8a45", dirt = "a5805f", gravel = "a9a296", tar = "4a4e52", white = "e8e8e0";
         switch (tool)
         {

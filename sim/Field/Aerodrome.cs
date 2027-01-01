@@ -275,6 +275,8 @@ public sealed partial class Aerodrome
     public static bool IsField(string json) { using var d = JsonDocument.Parse(json); return d.RootElement.TryGetProperty("Field", out _); }
     public static Aerodrome Load(string json)
     {
+        // The trial of directing planes live keeps its airports in the same folder. Opened here, they would lose that.
+        using (var d = JsonDocument.Parse(json)) if (d.RootElement.TryGetProperty("Field", out var field) && field.TryGetProperty("Live", out var live) && live.ValueKind == JsonValueKind.True) throw new InvalidDataException("This airport belongs to the live directing trial. Open it there.");
         var f = JsonSerializer.Deserialize<File>(SaveFile.Renamed(json), Json) ?? throw new InvalidDataException("The save is empty.");
         if (f.Version > SaveVersion) throw new InvalidDataException("This airport was saved by a newer version of the game.");
         foreach (var t in f.Field.Trips.Where(t => t.State != TripState.Over)) f.Field.Measure(t);      // older saves know less about each flight

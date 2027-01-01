@@ -254,7 +254,7 @@ public partial class FieldHud : CanvasLayer
             else if (t.Def.Stage == 1 && A.CantRemove(t) is null) v.AddChild(Sell(t));
         }
         else if (A.Jobs.Find(j => j.Id == g.Chosen) is { } j) JobPanel(v, j);
-        else return;
+        else { v.Free(); return; }
         right.AddChild(Card(v)); right.AddChild(new HSeparator());
     }
     Button Sell(Thing t) { var b = Ui.Danger(Ui.Button($"Sell {Ui.Money(t.Cost * FieldTuning.SellShare)}", () => g.Did(A.OrderRemove(t)))); b.SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin; b.Name = "Sell"; return b; }
@@ -405,7 +405,7 @@ public partial class FieldHud : CanvasLayer
     void Money()
     {
         Head("Money", "Rent, wages and upkeep are paid at midnight."); moneyBack = Math.Clamp(moneyBack, 0, Math.Max(0, A.Books.Count - 5));
-        var older = Ui.Button("Earlier", () => { moneyBack += 5; Refresh(); }); older.Disabled = moneyBack >= A.Books.Count - 5; older.Name = "EarlierDays"; var newer = Ui.Button("Later", () => { moneyBack -= 5; Refresh(); }); newer.Disabled = moneyBack == 0; newer.Name = "LaterDays"; if (A.Books.Count > 5) window.AddChild(Row(older, newer));
+        if (A.Books.Count > 5) { var older = Ui.Button("Earlier", () => { moneyBack += 5; Refresh(); }); older.Disabled = moneyBack >= A.Books.Count - 5; older.Name = "EarlierDays"; var newer = Ui.Button("Later", () => { moneyBack -= 5; Refresh(); }); newer.Disabled = moneyBack == 0; newer.Name = "LaterDays"; window.AddChild(Row(older, newer)); }
         var grid = new GridContainer { Columns = 6 }; grid.AddThemeConstantOverride("h_separation", 22); grid.AddThemeConstantOverride("v_separation", 5); window.AddChild(grid);
         var books = A.Books.SkipLast(moneyBack).TakeLast(5).ToList(); void Cell(string s, Color c, bool right = true) { var l = Ui.Text(s, 15, c); l.CustomMinimumSize = new(right ? 84 : 150, 0); if (right) l.HorizontalAlignment = HorizontalAlignment.Right; grid.AddChild(l); }
         void Line2(string name, Func<DayBook, string> text, Func<DayBook, Color> c, bool live = true) { Cell(name, Ui.Soft, false); for (int i = 0; i < 5; i++) { var b = i < books.Count ? books[i] : null; var l = Ui.Text(b is null ? "" : text(b), 15, b is null ? Ui.Soft : c(b)); l.CustomMinimumSize = new(84, 0); l.HorizontalAlignment = HorizontalAlignment.Right; grid.AddChild(l); if (b is not null && live) windowLive.Add(() => l.Text = text(b)); } }

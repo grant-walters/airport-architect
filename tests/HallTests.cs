@@ -233,6 +233,15 @@ public class HallTests
         Assert.Equal(0, Bill("tile")); Assert.True(Bill("carpet") > 0);
     }
 
+    [Theory]
+    [InlineData(4), InlineData(5), InlineData(1005)]
+    public void Airports_of_the_live_directing_trial_are_refused_clearly(int version)
+    {
+        string save = Aerodrome.NewExecutive("Test", "TST", 1).Save(), now = $"{{\"Version\":{Aerodrome.SaveVersion}", theirs = save.Replace(now, $"{{\"Version\":{version}"); Assert.Contains("\"Field\":{", save);
+        if (version <= Aerodrome.SaveVersion) Aerodrome.Load(theirs); else Assert.Throws<System.IO.InvalidDataException>(() => Aerodrome.Load(theirs));
+        Assert.Contains("live directing trial", Assert.Throws<System.IO.InvalidDataException>(() => Aerodrome.Load(theirs.Replace("\"Field\":{", "\"Field\":{\"Live\":true,"))).Message);
+    }
+
     /// <summary>Saves of the first version with drawn terminals: no walls, no floors, and a wall wherever two rooms meet.</summary>
     [Fact]
     public void Saves_without_walls_get_them()

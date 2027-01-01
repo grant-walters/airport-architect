@@ -567,6 +567,8 @@ public partial class FieldScreen : Node3D
         }
         catch (OperationCanceledException) { }      // the other stage has its own list
         catch (Exception e) { GD.PrintErr(e.Message); fails++; }
+        // A scene that hangs nowhere is never freed, and can crash the game as it closes. Only a debug build counts them.
+        await Frames(3); int lost = (int)Performance.GetMonitor(Performance.Monitor.ObjectOrphanNodeCount); if (lost > 0) Node.PrintOrphanNodes(); Expect(lost == 0, $"nothing is left behind ({lost})");
         GD.Print(fails == 0 ? "All controls work." : $"{fails} controls failed."); GetTree().Quit(fails);
     }
 }
