@@ -220,18 +220,16 @@ public partial class FieldScreen
         void Mark(Fitting f, Fit fit) => plan.Fine.Under(f.Def.Door ? new(Flat(f.Center) - Vector2.One * 0.6f, Vector2.One * 1.2f) : Area(f.X, f.Y, f.W, f.H), Line(fit));
     }
 
-    readonly List<Label3D> names = []; Hall? named;
+    Hall? named;
     /// <summary>Writes what each room is for on its floor, while the terminal is being designed.</summary>
     void ShowNames(Hall? d)
     {
-        if (d == named) return; named = d; int n = 0;
-        foreach (var r in d?.Rooms ?? [])
+        if (d == named) return; named = d; var names = View.Plan.Fine.Names; names.Clear(); if (d is null) return;
+        foreach (var r in d.Rooms)
         {
-            var own = HallView.Plates(d!, (i, j) => d![i, j] == r.Id).MaxBy(p => Math.Min(p.w, p.d) * 100 + p.w * p.d); if (Math.Min(own.w, own.d) < 2) continue;
-            if (n == names.Count) { var l = new Label3D { Font = Ui.Strong, FontSize = 42, PixelSize = 0.00052f, FixedSize = true, Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, NoDepthTest = true, OutlineSize = 14, OutlineModulate = new(0.04f, 0.07f, 0.09f, 0.85f) }; AddChild(l); names.Add(l); }
-            var c = Hall.Corner(own.x, own.y) + new V2(own.w, own.d) / 2; var label = names[n++]; int holds = Judged.Holds.GetValueOrDefault(r.Id); label.Visible = true; label.Text = own.w < 7 ? r.Def.Name.Replace(' ', '\n') : r.Def.Name + (holds > 0 ? $"\n{holds} guests" : ""); label.Modulate = r.Kind == "hall" ? Ui.Soft : Colors.White; label.Position = new(c.X, 0.4f, c.Y);
+            var own = HallView.Plates(d, (i, j) => d[i, j] == r.Id).MaxBy(p => Math.Min(p.w, p.d) * 100 + p.w * p.d); if (Math.Min(own.w, own.d) < 2) continue;
+            var c = Hall.Corner(own.x, own.y) + new V2(own.w, own.d) / 2; int holds = Judged.Holds.GetValueOrDefault(r.Id); names.Add((new(c.X, 0.4f, c.Y), r.Def.Name + (holds > 0 && own.w >= 7 ? $", {holds} guests" : ""), r.Kind != "hall"));
         }
-        for (int i = n; i < names.Count; i++) names[i].Visible = false;
     }
 
     void DesignPress()

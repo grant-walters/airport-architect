@@ -58,6 +58,8 @@ public partial class Stretch : Node3D
     readonly List<Echo> echoes = []; readonly Stack<Sheet> spare = [];
     /// <summary>The length of each side, and where on the ground to show it.</summary>
     public readonly List<(Vector3 at, string text)> Sizes = [];
+    /// <summary>What is written on the ground all the time, such as the names of rooms. The last one says whether it matters.</summary>
+    public readonly List<(Vector3 at, string text, bool strong)> Names = [];
     double Now;
 
     public Stretch() : this(1, default) { }
@@ -144,6 +146,6 @@ public partial class SizeTags : Control
 {
     readonly Stretch s = null!; readonly Func<Camera3D> cam = null!; public SizeTags() { }
     public SizeTags(Stretch s, Func<Camera3D> cam) { this.s = s; this.cam = cam; MouseFilter = MouseFilterEnum.Ignore; }
-    bool any; public override void _Process(double delta) { bool now = s.Sizes.Count > 0; if (now || any) QueueRedraw(); any = now; }
-    public override void _Draw() { var c = cam(); foreach (var (at, text) in s.Sizes) if (!c.IsPositionBehind(at)) Ui.Pill(this, c.UnprojectPosition(at), text, Ui.White); }
+    bool any; public override void _Process(double delta) { bool now = s.Sizes.Count + s.Names.Count > 0; if (now || any) QueueRedraw(); any = now; }
+    public override void _Draw() { var c = cam(); foreach (var (at, text, strong) in s.Names) if (!c.IsPositionBehind(at)) Ui.Pill(this, c.UnprojectPosition(at), text, strong ? Ui.White : Ui.Soft, 13); foreach (var (at, text) in s.Sizes) if (!c.IsPositionBehind(at)) Ui.Pill(this, c.UnprojectPosition(at), text, Ui.White); }
 }
