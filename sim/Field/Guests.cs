@@ -94,7 +94,7 @@ public sealed partial class Aerodrome
         if (!t.Jet || !TerminalOpen) return false;
         if (Now < m.At - 38 || craft.State != CraftState.Parked || craft.Trip != 0 && craft.Trip != t.Id) return true;
         if (!SendRide(t, true)) return false;
-        craft.Trip = t.Id; t.Craft = craft.Id; craft.PumpWait = -1; Parties.Add(new Party { Trip = t.Id, Size = t.People, State = PartyState.Driving, Departing = true }); return true;
+        craft.Trip = t.Id; t.Craft = craft.Id; craft.PumpWait = -1; Parties.Add(new Party { Trip = t.Id, Size = t.People, State = PartyState.Driving, Departing = true }); Forget(t); return true;
     }
 
     void StepGuests()
