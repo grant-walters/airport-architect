@@ -133,7 +133,7 @@ Players reported that once tie-downs fill up, the late day of the timetable game
 | Decisions | 23, as many as with plenty of parking | 3 |
 | Visitors who can't come | 4, without bothering the player | 1 |
 
-Live control doesn't run out of decisions when parking is full, because students and local pilots need the runway and not a tie-down. It earns less then, like the timetable.
+Live control doesn't run out of decisions when parking is full, because students and local pilots need the runway and not a tie-down. It does cost more money: landing fees and fuel fall by 23% when parking is that short, against 14% with the timetable, and end up 19% below it. That is more than criterion 6 allows.
 
 ### What this says plainly
 

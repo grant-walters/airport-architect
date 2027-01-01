@@ -36,13 +36,13 @@ public partial class FieldScreen
     void MindLive()
     {
         if (!A.Live) return;
-        if (toMorning && (Paused || Speed != 20 || A.Minute < A.Dusk && A.Minute > A.Dawn)) toMorning = false; else if (toMorning && A.Quiet) { toMorning = false; SetSpeed(100); }
+        if (toMorning && (Paused || Speed != 20 && Resume == 0 || A.Minute < A.Dusk && A.Minute > A.Dawn)) toMorning = false; else if (toMorning && A.Quiet && Resume == 0) { toMorning = false; SetSpeed(100); steady = 3; }
         bool busy = A.NeedsDirecting; if (busy && !wasBusy) Slow(); wasBusy = busy;
         foreach (var c in A.Askers) if (asking.Add(c.Id)) Sounds.Request(); asking.RemoveWhere(id => !A.Crafts.Exists(c => c.Id == id && c.Asks));
         if (!Paused && A.DayFlown && !A.LiveToday.Shown) { A.LiveToday.Shown = true; Paused = true; hud.Open(FieldWindow.Results); }
     }
     /// <summary>Runs on to the morning as fast as it may, and goes back to 3× when planes move again.</summary>
-    public void ToMorning() { hud.Close(); SetSpeed(20); steady = 3; toMorning = true; }
+    public void ToMorning() { hud.Close(); SetSpeed(20); toMorning = true; }
 
     /// <summary>Tries the controls for directing planes with real input events.</summary>
     async System.Threading.Tasks.Task TryLive(Func<Vector2, Vector2, System.Threading.Tasks.Task> drag, Func<string, System.Threading.Tasks.Task> click, Action<bool, string> expect)
@@ -59,7 +59,7 @@ public partial class FieldScreen
         SlowForRequests = true; Until(() => !A.NeedsDirecting && !A.Asking.Any()); await click("20×"); double real = Time.GetTicksMsec(); while (!A.NeedsDirecting && Time.GetTicksMsec() - real < 60000) await Frames(1); await Frames(2); expect(Speed == 3 && Resume == 20, "the clock drops to 3× when planes meet");
         real = Time.GetTicksMsec(); Resume = 20; Until(() => !A.NeedsDirecting && !A.Asking.Any()); await Frames(4); expect(Speed == 20 || A.NeedsDirecting, "and goes back after it"); SlowForRequests = false; Paused = true;
         await click("1Student"); expect(A.Students == 1, "one student at a time"); await click("3Students"); expect(A.Students == 3, "or three");
-        expect(Until(() => A.DayFlown), "the day ends"); Paused = false; await Frames(20); expect(Paused && hud.Showing == "results", "and shows how it went"); await click("Skip to morning"); real = Time.GetTicksMsec(); while (Speed != 100 && Time.GetTicksMsec() - real < 30000) await Frames(1); expect(!Paused && Speed == 100, "on to the morning");
+        expect(Until(() => A.DayFlown), "the day ends"); Paused = false; await Frames(20); expect(Paused && hud.Showing == "results", "and shows how it went"); await click("Skip to morning"); foreach (var q in A.Asking.ToList()) A.Decline(q); real = Time.GetTicksMsec(); while (Speed != 100 && Time.GetTicksMsec() - real < 30000) await Frames(1); expect(!Paused && Speed == 100, "on to the morning");
         Paused = true; Save(); var again = Aerodrome.Load(Saves.ReadAirport(slot, false)); expect(again.Save() == A.Save() && again.Live, "save and load");
     }
 }

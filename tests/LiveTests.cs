@@ -99,4 +99,11 @@ public class LiveTests
         var a = Make(2); Until(a, () => a.Crafts.Exists(c => c.State == CraftState.Circuit && a.CanOrder(c))); var c = a.Crafts.First(c => c.State == CraftState.Circuit && a.CanOrder(c));
         a.Ground.Strips[0].Closed = Closure.From; a.Ground.Strips[0].ClosedFrom = a.Now - 1; Assert.Equal("The runway is closed.", a.Order(c, true)); Assert.NotEqual(Told.Go, c.Told); Assert.Contains("closed", a.Describe(c));
     }
+
+    [Fact]
+    public void Planes_at_a_runway_that_closes_go_back_for_the_night()
+    {
+        var a = Make(1); var p = new LivePlayer(a, LiveStyle.Thoughtful); while (a.Minute < 900 || !a.Crafts.Exists(c => c.State == CraftState.Holding)) { a.Step(); p.Think(); }
+        a.Ground.Strips[0].Closed = Closure.From; a.Ground.Strips[0].ClosedFrom = a.Now - 1; while (a.Day == 1) { a.Step(); p.Think(); } Assert.DoesNotContain(a.Crafts, c => c.State is CraftState.Holding or CraftState.Taxiing);
+    }
 }

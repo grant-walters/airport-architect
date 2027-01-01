@@ -236,7 +236,7 @@ public sealed partial class Aerodrome
         else
         {
             var spot = Ground.Find(t.Spot);
-            if (spot is null || t.Visitor && (!SpotFree(spot, c) || spot.Pilot != 0)) { spot = FreeSpots(t, Now, Math.Max(GoneBy(t), Now + FieldTuning.ShortestStay), true).FirstOrDefault(x => SpotFree(x, c)); if (spot is not null) t.Spot = spot.Id; }
+            if (spot is null || t.Visitor && (!SpotFree(spot, c) || spot.Pilot != 0)) { spot = FreeSpots(t, Now, Math.Max(GoneBy(t), Now + FieldTuning.ShortestStay), true).FirstOrDefault(x => SpotFree(x, c)); if (spot is not null) { t.Spot = spot.Id; Measure(t); } }
             if (spot is null) why = $"no {ParkingFor(c.Type)} is free";
             else
             {
