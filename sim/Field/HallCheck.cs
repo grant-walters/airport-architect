@@ -7,13 +7,16 @@ namespace AirportSim;
 public sealed record HallNeed(int Level, string Text, string Detail, bool Done, string Missing);
 
 /// <summary>What a terminal is good for: the checklist, the comfort level it reaches, and how many guests each room holds.</summary>
+/// <param name="Holds">How many guests each room has both seats and space for.</param>
+/// <param name="Chairs">How many can sit in each room, however tight it is.</param>
 /// <param name="Closed">Why no guests can use it at all, or null.</param>
 /// <param name="Spots">A free square in the middle of each room's seats.</param>
+/// <param name="Spacious">Private rooms with space to spare. Who waits there finds more comfort.</param>
 /// <param name="Curb">The road tile where cars stop.</param>
 /// <param name="Car">The covered car door, if there is one and its driver is at work.</param>
-public sealed record HallReport(List<HallNeed> Needs, int Level, Dictionary<int, int> Holds, string? Closed, Dictionary<int, int> Spots, int Curb, Fitting? Car, HallMap? Map)
+public sealed record HallReport(List<HallNeed> Needs, int Level, Dictionary<int, int> Holds, string? Closed, Dictionary<int, int> Spots, int Curb, Fitting? Car, HallMap? Map, HashSet<int> Spacious, Dictionary<int, int> Chairs)
 {
-    public bool Usable => Closed is null; public int Seats { get; } = Holds.Values.Sum();
+    public bool Usable => Closed is null; public int Seats { get; } = Chairs.Values.Sum();
 }
 
 /// <summary>
@@ -114,40 +117,42 @@ public sealed class HallMap
     public static HallReport Judge(Hall hall, Grounds g, int id, HashSet<int>? roads = null)
     {
         var p = HallPlan.Now; roads ??= g.JoinedRoads(); var needs = new List<HallNeed>(); var holds = new Dictionary<int, int>();
-        if (hall.Empty) { var bare = new Hall(); bare.Paint("hall", 0, 0, 0, 0); return Judge(bare, g, id, roads) with { Closed = "There is nothing inside.", Map = null }; }      // everything is still to do
+        if (hall.Empty) { var bare = new Hall(); bare.Build(0, 0, 1, 1); return Judge(bare, g, id, roads) with { Closed = "There is nothing inside.", Map = null }; }      // everything is still to do
         var m = new HallMap(hall, g, id); int Outside(Fitting d) { var (a, b) = d.Sides; return m.At(hall[a.x, a.y] == 0 ? a : b); }
         var outer = hall.Fittings.Where(f => f.Def.Door && hall.Outer(f) && m.Outdoors(Outside(f))).ToList();
         int Inner(Fitting d) { var (a, b) = d.Sides; return m.At(hall[a.x, a.y] == 0 ? b : a); }
         var street = m.Far(m.All.Where(i => !m.Inside(i) && roads.Contains(m.Tile(i))), false, true); var entry = outer.Where(d => Outside(d) is >= 0 and var o && street[o] <= p.RoadWithin).MinBy(d => street[Outside(d)]);
         bool loose = entry is null && m.Far(m.All.Where(i => !m.Inside(i) && g[m.Tile(i)] == Cover.Road), false, true) is var near_ && outer.Exists(d => Outside(d) is >= 0 and var o && near_[o] <= p.RoadWithin);
         var reach = m.Far(outer.Where(d => m.Free(Outside(d))).Select(Inner), true);
-        bool Works(Fitting f) => !f.Shut && (f.Def.Front ? f.Before().Any(s => m.At(s) is >= 0 and var i && m.RoomAt(i) == hall.RoomOf(f) && reach[i] < 9999) : f.Def.Door || Touched(f));
-        bool Touched(Fitting f) { for (int y = f.Y; y < f.Y + f.H; y++) for (int x = f.X; x < f.X + f.W; x++) foreach (var (dx, dy) in new[] { (0, -1), (1, 0), (0, 1), (-1, 0) }) if (hall[x + dx, y + dy] == hall.RoomOf(f) && m.At(x + dx, y + dy) is >= 0 and var i && reach[i] < 9999) return true; return false; }
+        bool Works(Fitting f) => !f.Shut && (f.Def.Front ? hall.Before(f).Any(s => m.At(s) is >= 0 and var i && m.RoomAt(i) == hall.RoomOf(f) && reach[i] < 9999) : f.Def.Door || Touched(f));
+        bool Touched(Fitting f) { for (int y = f.Y; y < f.Y + f.H; y++) for (int x = f.X; x < f.X + f.W; x++) foreach (var (dx, dy) in new[] { (0, -1), (1, 0), (0, 1), (-1, 0) }) if (!f.Covers(x + dx, y + dy) && hall[x + dx, y + dy] == hall.RoomOf(f) && !hall.Between((x, y), (x + dx, y + dy)) && m.At(x + dx, y + dy) is >= 0 and var i && reach[i] < 9999) return true; return false; }
         var working = hall.Fittings.Where(Works).ToList();
         bool Has(HallRoom r, string kind) => working.Exists(f => f.Kind == kind && hall.RoomOf(f) == r.Id);
         int SeatsIn(HallRoom r) => working.Where(f => hall.RoomOf(f) == r.Id).Sum(f => f.Def.Seats);
         // A room holds as many as can sit, and as many as have room to breathe.
-        foreach (var r in hall.Rooms) if (r.Kind is "lounge" or "quiet" or "private" && Math.Min(SeatsIn(r), (int)(hall.AreaOf(r.Id) / p.SpacePerGuest)) is > 0 and var n) holds[r.Id] = n;
+        foreach (var r in hall.Rooms) if (r.Def.Space > 0 && Math.Min(SeatsIn(r), (int)(hall.AreaOf(r.Id) / r.Def.Space)) is > 0 and var n) holds[r.Id] = n;
+        bool Laid(HallRoom r) { for (int i = 0; i < hall.Squares.Length; i++) if (hall.Squares[i] == r.Id && r.Def.Floors?.Contains(p.Floors[hall.Floors[i]].Id) == false) return false; return true; }
+        string Under(HallRoom r) => $"needs {string.Join(" or ", r.Def.Floors!.Select(f => p.Floors[HallPlan.Floor(f)].Name.ToLowerInvariant()))}";
         void Need(int level, string text, bool done, string detail, string missing) => needs.Add(new(level, text, done ? "" : detail, done, missing));
         string Closed(string kind, Func<int, bool> there, string none) => hall.Fittings.Exists(f => f.Kind == kind && there(hall.RoomOf(f))) is false ? none : hall.Fittings.Exists(f => f.Kind == kind && there(hall.RoomOf(f)) && f.Shut) ? "closed" : "can't be reached";
 
-        var lounges = hall.Rooms.Where(r => r.Kind == "lounge").ToList(); int Score(HallRoom r) => (Has(r, "desk") ? 4 : 0) + (Has(r, "drinks") ? 4 : 0) + Math.Min(p.Comfortable.Seats, holds.GetValueOrDefault(r.Id));
-        var main = lounges.OrderByDescending(Score).ThenByDescending(r => hall.AreaOf(r.Id)).FirstOrDefault(); int area = main is null ? 0 : hall.AreaOf(main.Id), seats = main is null ? 0 : holds.GetValueOrDefault(main.Id), chairs = main is null ? 0 : SeatsIn(main);
-        string Seated(int want) => chairs >= want && seats < want ? $"room for only {seats}" : $"{chairs}"; bool Main(int r) => r == main?.Id;
+        var lounges = hall.Rooms.Where(r => r.Kind == "lounge").ToList(); int Score(HallRoom r) => (Has(r, "desk") ? 4 : 0) + (Has(r, "drinks") ? 4 : 0) + Math.Min(p.Comfortable.Guests, holds.GetValueOrDefault(r.Id));
+        var main = lounges.OrderByDescending(Score).ThenByDescending(r => hall.AreaOf(r.Id)).FirstOrDefault(); int seats = main is null ? 0 : holds.GetValueOrDefault(main.Id), chairs = main is null ? 0 : SeatsIn(main);
+        string Seated(int want) => main is null ? "name a room" : chairs >= want ? $"space for {seats}" : chairs == 1 ? "1 seat" : $"{chairs} seats"; bool Main(int r) => r == main?.Id;
         Need(1, "Door to the road", entry is not null, outer.Count == 0 ? "" : loose ? "that road leads nowhere" : $"within {p.RoadWithin:F0} m of a road", "no way in from the road");
         Need(1, "Door to the planes", outer.Count(d => d != entry && m.Free(Outside(d))) > 0, "a second outside door", "no way out to the planes");
-        Need(1, $"Lounge, {p.Basic.Area} m²", area >= p.Basic.Area, area > 0 ? $"{area} m²" : "", "no proper lounge"); Need(1, $"{p.Basic.Seats} seats", seats >= p.Basic.Seats, Seated(p.Basic.Seats), "hardly anywhere to sit");
+        Need(1, $"Lounge for {p.Basic.Guests}", seats >= p.Basic.Guests, Seated(p.Basic.Guests), main is null ? "no proper lounge" : "hardly anywhere to sit"); Need(1, "Lounge floor", main is not null && Laid(main), main is null ? "" : Under(main), "bare concrete on the floor");
         Need(1, "Host desk", main is not null && Has(main, "desk"), Closed("desk", Main, ""), "nobody at the desk"); Need(1, "Coffee bar", main is not null && Has(main, "drinks"), Closed("drinks", Main, ""), "nothing to drink");
-        var walk = main is null ? null : m.Far(m.All.Where(i => m.RoomAt(i) == main.Id && reach[i] < 9999), true); bool Near(Fitting f, float most) => walk is not null && f.Before().Any(s => m.At(s) is >= 0 and var i && walk[i] <= most);
+        var walk = main is null ? null : m.Far(m.All.Where(i => m.RoomAt(i) == main.Id && reach[i] < 9999), true); bool Near(Fitting f, float most) => walk is not null && hall.Before(f).Any(s => m.At(s) is >= 0 and var i && walk[i] <= most);
         bool toilet = working.Exists(f => f.Kind == "toilet" && Near(f, p.ToiletWithin)); Need(1, "Toilets nearby", toilet, working.Exists(f => f.Kind == "toilet") ? $"within {p.ToiletWithin:F0} m of the lounge" : Closed("toilet", _ => true, ""), "no toilet");
-        Need(2, $"Lounge, {p.Comfortable.Area} m²", area >= p.Comfortable.Area, area > 0 ? $"{area} m²" : "", "too little space"); Need(2, $"{p.Comfortable.Seats} seats", seats >= p.Comfortable.Seats, Seated(p.Comfortable.Seats), "hardly anywhere to sit");
-        var kitchens = hall.Rooms.Where(r => r.Kind == "kitchen").ToList(); bool Cooks(HallRoom r) => hall.AreaOf(r.Id) >= p.Comfortable.Kitchen && Has(r, "stove") && Has(r, "counter") && working.Exists(f => f.Kind == "stove" && hall.RoomOf(f) == r.Id && Near(f, p.KitchenWithin));
+        Need(2, $"Lounge for {p.Comfortable.Guests}", seats >= p.Comfortable.Guests, Seated(p.Comfortable.Guests), "hardly anywhere to sit");
+        var kitchens = hall.Rooms.Where(r => r.Kind == "kitchen").ToList(); bool Cooks(HallRoom r) => hall.AreaOf(r.Id) >= p.Comfortable.Kitchen && Laid(r) && Has(r, "stove") && Has(r, "counter") && working.Exists(f => f.Kind == "stove" && hall.RoomOf(f) == r.Id && Near(f, p.KitchenWithin));
         var cook = kitchens.Find(Cooks); var try_ = cook ?? kitchens.FirstOrDefault();
-        Need(2, $"Kitchen, {p.Comfortable.Kitchen} m²", cook is not null, try_ is null ? "" : hall.AreaOf(try_.Id) < p.Comfortable.Kitchen ? $"{hall.AreaOf(try_.Id)} m²" : !Has(try_, "stove") ? Closed("stove", r => r == try_.Id, "needs a stove") : !Has(try_, "counter") ? Closed("counter", r => r == try_.Id, "needs a counter") : $"within {p.KitchenWithin:F0} m of the lounge", "nothing hot to eat");
+        Need(2, $"Kitchen, {p.Comfortable.Kitchen} m²", cook is not null, try_ is null ? "" : hall.AreaOf(try_.Id) < p.Comfortable.Kitchen ? $"{hall.AreaOf(try_.Id)} m²" : !Has(try_, "stove") ? Closed("stove", r => r == try_.Id, "needs a stove") : !Has(try_, "counter") ? Closed("counter", r => r == try_.Id, "needs a counter") : !Laid(try_) ? Under(try_) : $"within {p.KitchenWithin:F0} m of the lounge", "nothing hot to eat");
         var quiets = hall.Rooms.Where(r => r.Kind == "quiet").ToList(); int Leads(HallRoom r) => hall.Fittings.Where(f => f.Def.Door).Select(f => f.Sides).Select(s => (a: hall[s.Item1.x, s.Item1.y], b: hall[s.Item2.x, s.Item2.y])).Where(s => s.a == r.Id || s.b == r.Id).Select(s => s.a == r.Id ? s.b : s.a).Distinct().Count();
-        string? Short(HallRoom r) => hall.AreaOf(r.Id) < p.Premium.Area ? $"{hall.AreaOf(r.Id)} m²" : Leads(r) == 0 ? "needs a door" : Leads(r) > 1 ? "people pass through it" : holds.GetValueOrDefault(r.Id) < p.Premium.Seats ? $"needs {p.Premium.Seats} seats" : !Has(r, "desk") ? Closed("desk", i => i == r.Id, "needs a host desk") : !Has(r, "drinks") ? Closed("drinks", i => i == r.Id, "needs a coffee bar") : null;
-        Need(3, $"Quiet lounge, {p.Premium.Area} m²", quiets.Exists(r => Short(r) is null), quiets.Select(Short).FirstOrDefault() ?? "", "nowhere quiet to wait");
-        var own = hall.Rooms.Where(r => r.Kind == "private").ToList(); int fine = own.Count(r => hall.AreaOf(r.Id) >= p.Luxury.Area && Has(r, "table")); string? Lacks(HallRoom r) => hall.AreaOf(r.Id) < p.Luxury.Area ? $"{hall.AreaOf(r.Id)} m²" : !hall.Fittings.Exists(f => f.Kind == "table" && hall.RoomOf(f) == r.Id) ? "needs a table" : !Has(r, "table") ? "needs a door" : null;
+        string? Short(HallRoom r) => Leads(r) == 0 ? "needs a door" : Leads(r) > 1 ? "people pass through it" : SeatsIn(r) < p.Premium.Guests ? $"{SeatsIn(r)} seats" : holds.GetValueOrDefault(r.Id) < p.Premium.Guests ? $"space for {holds.GetValueOrDefault(r.Id)}" : !Has(r, "concierge") ? Closed("concierge", i => i == r.Id, "needs a concierge desk") : !Has(r, "buffet") ? Closed("buffet", i => i == r.Id, "needs a buffet") : !Laid(r) ? Under(r) : null;
+        Need(3, $"Quiet lounge for {p.Premium.Guests}", quiets.Exists(r => Short(r) is null), quiets.Select(Short).FirstOrDefault() ?? "", "nowhere quiet to wait");
+        var own = hall.Rooms.Where(r => r.Kind == "private").ToList(); int fine = own.Count(r => hall.AreaOf(r.Id) >= p.Luxury.Area && Has(r, "table") && Laid(r)); string? Lacks(HallRoom r) => hall.AreaOf(r.Id) < p.Luxury.Area ? $"{hall.AreaOf(r.Id)} m²" : !hall.Fittings.Exists(f => f.Kind == "table" && hall.RoomOf(f) == r.Id) ? "needs a meeting set" : !Has(r, "table") ? "needs a door" : !Laid(r) ? Under(r) : null;
         Need(4, $"{p.Luxury.Rooms} private rooms, {p.Luxury.Area} m²", fine >= p.Luxury.Rooms, own.Select(Lacks).FirstOrDefault(s => s is not null) ?? (fine > 0 ? $"{fine}" : ""), "no private room for a meeting");
         Need(4, "Catering station", cook is not null && Has(cook, "catering"), Closed("catering", _ => true, ""), "nothing prepared for the flight"); Need(4, "Covered car door", working.Exists(f => f.Kind == "car" && m.Outdoors(Outside(f)) && reach[Inner(f)] < 9999), Closed("car", _ => true, ""), "a long walk to the plane");
         int top = 0; while (top < ComfortPlan.Top && needs.TrueForAll(n => n.Level > top + 1 || n.Done)) top++;
@@ -158,6 +163,6 @@ public sealed class HallMap
             spots[id_] = m.All.Where(i => m.RoomAt(i) == id_ && reach[i] < 9999).MinBy(i => Vector2.DistanceSquared(m.Mid(i), at));
         }
         int curb = -1; if (entry is not null) { var out_ = m.Far([Outside(entry)], false, true); curb = m.Tile(m.All.Where(i => !m.Inside(i) && roads.Contains(m.Tile(i))).MinBy(i => out_[i])); }
-        return new(needs, top, holds, closed, spots, curb, working.Find(f => f.Kind == "car" && m.Outdoors(Outside(f)) && reach[Inner(f)] < 9999), m);
+        return new(needs, top, holds, closed, spots, curb, working.Find(f => f.Kind == "car" && m.Outdoors(Outside(f)) && reach[Inner(f)] < 9999), m, [.. own.Where(r => holds.ContainsKey(r.Id) && hall.AreaOf(r.Id) >= p.Luxury.Spacious).Select(r => r.Id)], hall.Rooms.Where(r => holds.ContainsKey(r.Id)).ToDictionary(r => r.Id, SeatsIn));
     }
 }

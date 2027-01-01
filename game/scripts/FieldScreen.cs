@@ -465,7 +465,7 @@ public partial class FieldScreen : Node3D
             var at = use.Split(','); if (Enum.TryParse<FieldTool>(at[0], out var t)) Pick(t); else Pick(FieldTool.Thing, Enum.Parse<ThingKind>(at[0]));
             await Frames(3); Point(OnScreen(float.Parse(at[1]), float.Parse(at[2]))); if (at.Length > 3) { await Frames(1); dragFrom = Cell(); StartPath(); if (Tool == FieldTool.Thing) { anchor = Snap(Kind); pressedAt = Mouse(); } for (int i = 3; i + 1 < at.Length; i += 2) { Point(OnScreen(float.Parse(at[i]), float.Parse(at[i + 1]))); await Frames(2); } }
         }
-        if (a.TryGetValue("design", out var steps)) await DrawSteps(steps, a.ContainsKey("holding"));      // --design lounge,150,10,158,18/door,154,10 draws in the terminal designer, and --holding on keeps the last drag going
+        if (a.TryGetValue("design", out var steps)) await DrawSteps(steps, a.ContainsKey("holding"));      // --design build,150,10,158,18/lounge,154,14/door,154,10 draws in the terminal designer, and --holding on keeps the last drag going
         if (a.ContainsKey("jobs")) { A.Money += 9000; foreach (int x in new[] { 60, 64, 68 }) A.OrderThing(ThingKind.TieDown, x, 13, 2); Chosen = A.Jobs[^1].Id; }       // --jobs orders a few buildings and picks the last
         if (a.ContainsKey("demo")) { await Demo(); GetTree().Quit(); return; }
         if (a.ContainsKey("commit") && dragFrom is { } start) { Commit(start, Cell()); dragFrom = null; anchor = null; }

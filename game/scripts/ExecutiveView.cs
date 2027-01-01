@@ -127,7 +127,7 @@ public partial class FieldView
         // Whoever works there: behind a desk, in front of a stove
         if (a.Terminal?.Hall is { } h && (a.Minute is > 300 and < 1380 || a.InLounge > 0)) foreach (var f in h.Fittings) if (f.Def.Staff.Length > 0 && !f.Shut)
         {
-            var front = Grounds.Dir(f.Rot); bool behind = f.Kind == "desk", door = f.Def.Door; if (door && h[f.X, f.Y] == 0) front = -front; var at = f.Center + (door ? -front * 0.9f + Side(front) * 0.7f : front * (behind ? -0.27f : 0.95f)); if (door) front = -front;
+            var front = Grounds.Dir(f.Rot); bool behind = f.Kind is "desk" or "concierge", door = f.Def.Door; if (door && h[f.X, f.Y] == 0) front = -front; var at = f.Center + (door ? -front * 0.9f + Side(front) * 0.7f : front * (behind ? -0.27f : 0.95f)); if (door) front = -front;
             Person(1L << 40 | (long)f.Id, at, 0, behind || door ? front : -front, f.Kind is "stove" or "catering" ? new("f1f1ee") : new("1f3346"), false);
         }
     }

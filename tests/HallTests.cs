@@ -10,13 +10,41 @@ public class HallTests
     static void Finish(Aerodrome a) { double end = a.Now + 5000; while (a.Jobs.Count > 0) { a.Step(); Assert.True(a.Now < end); } }
 
     [Fact]
-    public void Walls_stand_where_rooms_differ()
+    public void A_building_is_drawn_first_and_divided_later()
     {
-        var h = Draw(("lounge", 100, 100, 109, 105), ("kitchen", 110, 100, 113, 103)); Assert.Equal(76, h.Area); Assert.Equal(2, h.Rooms.Count);
-        Assert.True(h.Wall(110, 101, 3)); Assert.False(h.Wall(105, 103, 0)); Assert.True(h.Wall(100, 100, 0)); Assert.True(h.Wall(100, 106, 0)); Assert.True(h.Wall(110, 104, 0));
-        // Started inside a lounge it grows, started outside it's a new one.
-        Assert.Null(h.Paint("lounge", 105, 105, 109, 108)); Assert.Equal(2, h.Rooms.Count); Assert.Null(h.Paint("lounge", 100, 106, 104, 108)); Assert.Equal(3, h.Rooms.Count);
-        Assert.NotNull(h.Copy().Paint("lounge", 130, 100, 135, 105)); Assert.NotNull(h.Copy().Paint("lounge", 100, 90, 100, 95));
+        var h = new Hall(); Assert.NotNull(h.Build(100, 90, 100, 95)); Assert.Null(h.Build(100, 100, 109, 105)); Assert.Equal(60, h.Area); Assert.Single(h.Rooms); Assert.Equal("hall", h.KindAt(100, 100)); Assert.Equal(0, h.FloorAt(100, 100));
+        Assert.Equal("Already built.", h.Copy().Build(101, 101, 104, 104)); Assert.NotNull(h.Copy().Build(130, 100, 135, 105));
+        // One line from wall to wall closes off a part, half a line doesn't.
+        Assert.Null(h.Line(104, 100, 104, 103)); Assert.Single(h.Rooms); Assert.True(h.Wall(104, 102, 3)); Assert.False(h.Wall(104, 104, 3)); Assert.Null(h.Line(104, 103, 104, 120)); Assert.Equal(2, h.Rooms.Count); Assert.NotEqual(h[103, 100], h[104, 100]);
+        Assert.NotNull(h.Line(104, 100, 104, 106)); Assert.NotNull(h.Line(200, 100, 210, 100)); Assert.Null(h.Name("lounge", 108, 104)); Assert.Equal("lounge", h.KindAt(104, 100)); Assert.Equal("hall", h.KindAt(103, 100)); Assert.NotNull(h.Name("lounge", 104, 100)); Assert.NotNull(h.Name("lounge", 99, 100));
+        // A door doesn't open a room up, taking the wall away does, and then the name spreads.
+        Assert.Null(h.Put("door", 104, 102, 3)); Assert.Equal(2, h.Rooms.Count); Assert.NotEqual(h[103, 100], h[104, 100]); Assert.Null(h.Clear(104, 100, 104, 106)); Assert.Single(h.Rooms); Assert.Equal("lounge", h.KindAt(100, 100)); Assert.Empty(h.Fittings); Assert.NotNull(h.Clear(104, 100, 104, 106));
+        Assert.Null(h.Box(102, 101, 104, 103)); Assert.Equal(2, h.Rooms.Count); Assert.Equal(9, h.AreaOf(h[103, 102])); Assert.Equal("lounge", h.KindAt(103, 102));
+    }
+
+    [Fact]
+    public void Extending_a_room_opens_into_it_and_building_beside_it_does_not()
+    {
+        var h = new Hall(); h.Build(100, 100, 109, 105); h.Name("lounge", 100, 100); h.Lay("tile", 100, 100, 109, 105);
+        var wider = h.Copy(); Assert.Null(wider.Build(109, 102, 114, 105)); Assert.Single(wider.Rooms); Assert.Equal("lounge", wider.KindAt(114, 105)); Assert.Equal(0, wider.FloorAt(114, 105)); Assert.Equal(1, wider.FloorAt(109, 105));
+        var beside = h.Copy(); Assert.Null(beside.Build(114, 105, 109, 102)); Assert.Equal(2, beside.Rooms.Count); Assert.Equal("hall", beside.KindAt(114, 105)); Assert.Equal("lounge", beside.KindAt(109, 102)); Assert.True(beside.Wall(110, 103, 3));
+    }
+
+    [Fact]
+    public void Only_building_floors_and_furniture_cost_money()
+    {
+        var p = HallPlan.Now; var a = new Hall(); a.Build(100, 100, 109, 105); Assert.Equal(60 * p.BuildingCost, Hall.Change(null, a).cost);
+        var b = a.Copy(); b.Line(104, 100, 104, 106); b.Name("lounge", 108, 104); var (cost, hours, _) = Hall.Change(a, b); Assert.Equal(0, cost); Assert.True(hours > 0);
+        var c = b.Copy(); c.LayRoom("wood", 108, 104); Assert.Equal(36 * 60, Hall.Change(b, c).cost); Assert.Equal("Already laid.", c.LayRoom("wood", 108, 104)); var d = c.Copy(); d.Lay("tile", 104, 100, 105, 100); Assert.Equal(20, Hall.Change(c, d).cost); Assert.Equal(2 * 60 * FieldTuning.SellShare, Hall.Change(c, d).back);
+        Assert.Equal(0, d.FloorAt(100, 100)); Assert.NotNull(d.Put("desk", 101, 105, 0)); Assert.Null(d.Put("desk", 106, 105, 0));
+    }
+
+    [Fact]
+    public void The_floor_has_to_suit_the_room()
+    {
+        var a = Field(); var h = HallDesigns.Place(0, 75, 23, 0, HallDesigns.Extras).Hall!; HallNeed Need(Hall x, string text) => a.Judge(x).Needs.Find(n => n.Text.StartsWith(text))!; Assert.Equal(4, a.Judge(h).Level);
+        Hall With(string room, string floor) { var c = h.Copy(); int id = c.Rooms.Find(r => r.Kind == room)!.Id, i = Array.IndexOf(c.Squares, (byte)id); Assert.Null(c.LayRoom(floor, c.X + i % c.W, c.Y + i / c.W)); return c; }
+        Assert.Equal("needs tile or carpet or wood", Need(With("lounge", "concrete"), "Lounge floor").Detail); Assert.Equal("needs tile", Need(With("kitchen", "wood"), "Kitchen").Detail); Assert.Equal("needs carpet", Need(With("quiet", "tile"), "Quiet").Detail); Assert.False(Need(With("private", "tile"), "2 private").Done); Assert.True(Need(With("private", "carpet"), "2 private").Done); Assert.True(With("lounge", "wood").Look > h.Look);
     }
 
     [Fact]
@@ -141,6 +169,39 @@ public class HallTests
         Assert.True(inside > 100, $"{inside}"); Assert.True(a.JetFlights >= 4);
     }
 
+    /// <summary>A group that waits in this room, without the trouble of flying it in.</summary>
+    static Trip Wait(Aerodrome a, int room, int people)
+    {
+        var t = new Trip { Id = a.NextId++, Name = "Test", Plane = "waltstream-w560", People = people, State = TripState.Booked }; a.Trips.Add(t); a.Parties.Add(new Party { Trip = t.Id, Size = people, State = PartyState.Lounge, Room = room }); return t;
+    }
+
+    [Fact]
+    public void A_packed_room_is_worse_and_a_spacious_one_is_better()
+    {
+        var a = Field(); a.Ground.Things.Add(HallDesigns.Place(a.NextId++, 75, 23, 0, "seats", "kitchen", "quiet", "rooms")); a.GroundVersion++; var h = a.Terminal!.Hall!; Assert.Equal(3, a.Comfort); int lounge = h.Rooms.Find(r => r.Kind == "lounge")!.Id, holds = a.Report!.Holds[lounge]; Assert.Empty(a.Report.Spacious);
+        // The chairs would do, but there is no space left between them.
+        Assert.True(a.Report.Chairs[lounge] >= holds); var t = Wait(a, lounge, holds); a.Step(); Assert.False(t.Packed); Assert.Equal("Normal", a.Fullness(lounge)); var u = Wait(a, lounge, 1); a.Step(); Assert.True(t.Packed && u.Packed); Assert.Equal("Packed", a.Fullness(lounge)); Assert.Equal(2, a.Felt(t)); Assert.Equal(3, a.Comfort);
+        // One step for space, and never more than that.
+        for (int more = 1; more <= 3; more += 2) { var wide = h.Copy(); var own = wide.Rooms.FindLast(r => r.Kind == "private")!; int x = wide.X + wide.W - 1, y = wide.Y; while (wide[x, y] != own.Id) { if (++y == wide.Y + wide.H) { y = wide.Y; x--; } } Assert.Null(wide.Build(x, y, x + more, y + 3)); var r = a.Judge(wide); Assert.Single(r.Spacious); Assert.True(wide.AreaOf(wide[x, y]) >= 20); }
+        t.Packed = false; t.Spacious = true; Assert.Equal(4, a.Felt(t));
+    }
+
+    [Fact]
+    public void Carpets_cost_cleaning_for_each_guest()
+    {
+        float Bill(string floor) { var a = Bent(); var h = a.Terminal!.Hall!; h.LayRoom(floor, 690, 203); a.GroundVersion++; var p = new ExecutivePlayer(a) { OnlyDesk = true }; double end = a.Now + 1440; float most = 0; while (a.Now < end) { a.Step(); p.Think(); most = MathF.Max(most, a.Cleaning); } return most; }
+        Assert.Equal(0, Bill("tile")); Assert.True(Bill("carpet") > 0);
+    }
+
+    /// <summary>Saves of the first version with drawn terminals: no walls, no floors, and a wall wherever two rooms meet.</summary>
+    [Fact]
+    public void Saves_without_walls_get_them()
+    {
+        var a = Field(); a.Ground.Things.Add(HallDesigns.Place(a.NextId++, 75, 23, 0, HallDesigns.Extras)); var h = a.Terminal!.Hall!; var was = h.Copy(); h.Walls = h.Floors = []; foreach (var f in h.Fittings) f.Kind = f.Kind switch { "concierge" => "desk", "buffet" => "drinks", var k => k };
+        // Plain floor had the number 1 for all of it, even in places that don't touch.
+        var b = Aerodrome.Load(a.Save()); var now = b.Terminal!.Hall!; Assert.Equal(4, b.BuiltComfort); Assert.Equal(was.Walls, now.Walls); Assert.Equal(was.Floors, now.Floors); Assert.Equal(was.Fittings.Select(f => f.Kind), now.Fittings.Select(f => f.Kind)); Assert.Equal((0f, 0f), (Hall.Change(was, now).cost, Hall.Change(was, now).hours));
+    }
+
     [Fact]
     public void Changing_a_terminal_costs_only_what_is_new()
     {
@@ -155,7 +216,7 @@ public class HallTests
     public void Turning_four_times_changes_nothing()
     {
         var h = HallDesigns.Make(HallDesigns.Extras); var t = h.Turned(); Assert.Equal(h.Area, t.Area); foreach (var f in t.Fittings) Assert.Null(t.CantPut(f.Kind, f.X, f.Y, f.Rot, f.Id)); t = t.Turned().Turned().Turned();
-        Assert.Equal(h.Squares, t.Squares); Assert.Equal(h.Fittings.Select(f => (f.X, f.Y, f.Rot)), t.Fittings.Select(f => (f.X, f.Y, f.Rot)));
+        Assert.Equal(h.Squares, t.Squares); Assert.Equal(h.Walls, t.Walls); Assert.Equal(h.Floors, t.Floors); Assert.Equal(h.Fittings.Select(f => (f.X, f.Y, f.Rot)), t.Fittings.Select(f => (f.X, f.Y, f.Rot)));
     }
 
     /// <summary>What a save from before custom terminals looks like: names of rooms and no shape.</summary>

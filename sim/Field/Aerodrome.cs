@@ -156,7 +156,7 @@ public sealed partial class Aerodrome
             if (p.Mood >= FieldTuning.RenewMood) { p.Until = Day - 1 + FieldTuning.LeaseDays; Tell($"{p.Name} renewed their lease for {FieldTuning.LeaseDays} days.", 1); }
             else { Tell($"{p.Name} was unhappy and didn't renew.", -1); Leave(p); }
         }
-        Earn(MoneyKind.Wages, -WagesPerDay); foreach (var f in Terminal?.Hall?.Fittings ?? []) f.Worked = false; Earn(MoneyKind.Upkeep, -UpkeepPerDay);
+        Earn(MoneyKind.Wages, -WagesPerDay); foreach (var f in Terminal?.Hall?.Fittings ?? []) f.Worked = false; Earn(MoneyKind.Upkeep, -UpkeepPerDay - MathF.Round(Cleaning)); Cleaning = 0;
         // Good news travels slowly. Without flights, people forget either way.
         Goodwill += (50 - Goodwill) * 0.03f;
         Today.Goodwill = Goodwill;
@@ -270,7 +270,7 @@ public sealed partial class Aerodrome
     static readonly JsonSerializerOptions Json = new() { IncludeFields = true };
     sealed record Header(string Name, string Code, string Title, int Day, string Mode);
     sealed record File(int Version, Header Career, Aerodrome Field);
-    public const int SaveVersion = 4;
+    public const int SaveVersion = 5;
     public string Save() => JsonSerializer.Serialize(new File(SaveVersion, new(Name, Code, Title, Day, "Airfield"), this), Json);
     public static bool IsField(string json) { using var d = JsonDocument.Parse(json); return d.RootElement.TryGetProperty("Field", out _); }
     public static Aerodrome Load(string json)

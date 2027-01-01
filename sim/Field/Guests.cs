@@ -66,7 +66,7 @@ public sealed partial class Aerodrome
         if (Report is not { } r || Terminal?.Hall is not { } h || r.Holds.Count == 0) return 0; int expects = Trips.Find(t => t.Id == p.Trip)?.Type.Expects ?? 0;
         string[] likes = expects >= 4 ? ["private", "quiet", "lounge"] : expects == 3 ? ["quiet", "lounge", "private"] : ["lounge", "quiet", "private"];
         int Left(int room) => r.Holds[room] - Parties.Where(o => o != p && o.Room == room && o.State is PartyState.Lounge or PartyState.Entering && o != p && o.Room == room).Sum(o => o.Size);
-        return r.Holds.Keys.OrderBy(k => Left(k) >= p.Size ? Array.IndexOf(likes, h.Room(k)!.Kind) : 9).ThenByDescending(Left).ThenBy(k => k).First();
+        return r.Holds.Keys.OrderBy(k => Left(k) >= p.Size ? Array.IndexOf(likes, h.Room(k)!.Kind) : 9).ThenByDescending(k => r.Spacious.Contains(k)).ThenByDescending(Left).ThenBy(k => k).First();
     }
 
     /// <summary>At the foot of the steps, on the plane's left.</summary>
@@ -121,12 +121,20 @@ public sealed partial class Aerodrome
             if (p.State == PartyState.Lounge)
             {
                 if (InLounge > Seats && Trips.Find(t => t.Id == p.Trip) is { } standing) standing.NoSeat = true;
+                if (Report is { } r && r.Holds.TryGetValue(p.Room, out int holds) && GuestsIn(p.Room) > holds && Trips.Find(t => t.Id == p.Trip) is { } packed) packed.Packed = true;
                 if (p.Departing && Ticks % 10 == 0) MaybeBoard(p, home); continue;
             }
             if (p.Swap > 0 && p.Leg >= p.Swap) { p.Cart = !p.Cart; p.Swap = 0; }
             if (!Go(ref p.Pos, ref p.Heading, p.Path, ref p.Leg, p.Cart ? ExecutiveTuning.CartSpeed : FieldTuning.Walk, 0.5f)) continue;
-            if (p.State == PartyState.Entering) { p.State = PartyState.Lounge; p.Cart = false; } else Parties.RemoveAt(i);
+            if (p.State == PartyState.Entering) { p.State = PartyState.Lounge; p.Cart = false; Settle(p, home); } else Parties.RemoveAt(i);
         }
+    }
+
+    /// <summary>A group takes its place in a room: that is when one notices how large it is, and when the carpet gets dirty.</summary>
+    void Settle(Party p, Thing home)
+    {
+        if (Report?.Spacious.Contains(p.Room) == true && Trips.Find(t => t.Id == p.Trip) is { } t) t.Spacious = true; if (home.Hall is not { } h || Report is not { Map: { } m }) return;
+        var (x, y) = Hall.SquareOf(SpotIn(home, p.Room)); Cleaning += HallPlan.Now.Floors[h.FloorAt(x, y)].Clean * p.Size;
     }
 
     /// <summary>Guests go out once the plane is fueled and it is nearly time.</summary>
