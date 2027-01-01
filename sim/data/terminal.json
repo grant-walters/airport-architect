@@ -17,8 +17,8 @@
     "floors": [
       { "id": "concrete", "name": "Concrete", "cost": 0, "hours": 0.02, "help": "Comes with the building. Too bare for guests." },
       { "id": "tile", "name": "Tile", "cost": 10, "hours": 0.08, "help": "Takes any crowd. Too loud for a quiet lounge." },
-      { "id": "carpet", "name": "Carpet", "cost": 40, "hours": 0.12, "clean": 4, "help": "Quiet and soft. Cleaning costs $4 for every guest who waits on it." },
-      { "id": "wood", "name": "Wood", "cost": 60, "hours": 0.2, "look": 0.05, "help": "Pretty, so guests spend a little more. Too loud for a quiet lounge." }
+      { "id": "carpet", "name": "Carpet", "cost": 40, "hours": 0.12, "clean": 4, "look": 0.025, "help": "Quiet and soft, so guests spend a little more. Cleaning costs $4 for every guest who waits on it." },
+      { "id": "wood", "name": "Wood", "cost": 60, "hours": 0.2, "look": 0.05, "help": "The prettiest, so guests spend more. Easy to clean. Too loud for a quiet lounge." }
     ],
     "fittings": [
       { "id": "door", "name": "Door", "w": 1, "h": 1, "cost": 150, "hours": 0.5, "door": true, "help": "Goes in any wall." },
