@@ -237,6 +237,8 @@ public sealed partial class Aerodrome
         foreach (var t in Trucks.Where(t => t.Job == j.Id)) { t.Job = 0; t.State = BuilderState.Idle; }
         GroundVersion++; if (j.Kind == JobKind.Build && j.Thing!.Parks) Rehome(j.Thing.Id);
     }
+    /// <summary>The place in line right behind the last of these jobs that is still there, or the front if all of them are done.</summary>
+    public int Behind(IReadOnlyCollection<int> ahead) => Jobs.FindLastIndex(j => ahead.Contains(j.Id)) + 1;
     /// <summary>Takes a withdrawn job up again, as if it had never left its place in line. What was paid back is paid again.</summary>
     public void Resume(Work j, int place) { if (Jobs.Contains(j)) return; Earn(MoneyKind.Returned, -MathF.Round(j.Cost * (1 - j.Progress))); Jobs.Insert(Math.Clamp(place, 0, Jobs.Count), j); GroundVersion++; }
     /// <summary>Puts a job at this place in line, counting from 0. Trucks take jobs from the top.</summary>

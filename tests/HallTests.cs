@@ -275,6 +275,8 @@ public class HallTests
     {
         var a = Field(); a.Money = 50000; Assert.Null(a.OrderHall(HallDesigns.Ready(0).At(75, 23, 0).Hall!)); Assert.Null(a.OrderThing(ThingKind.Bench, 60, 30, 0)); var j = a.HallJob!; float had = a.Money;
         a.Withdraw(j); Assert.True(a.Money > had); a.Resume(j, 0); Assert.Equal(had, a.Money); Assert.Same(j, a.Jobs[0]); a.Resume(j, 0); Assert.Equal(2, a.Jobs.Count);
+        // What was ahead of it may be done by the time it comes back.
+        foreach (int x in new[] { 62, 64 }) Assert.Null(a.OrderThing(ThingKind.Bench, x, 30, 0)); a.PutAt(j, 2); int[] ahead = [a.Jobs[0].Id, a.Jobs[1].Id]; a.Withdraw(j); Assert.Equal(2, a.Behind(ahead)); a.Jobs.RemoveAt(0); Assert.Equal(1, a.Behind(ahead)); a.Jobs.RemoveAt(0); Assert.Equal(0, a.Behind(ahead)); a.Resume(j, a.Behind(ahead)); Assert.Same(j, a.Jobs[0]);
     }
 
     [Fact]

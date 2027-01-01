@@ -89,7 +89,7 @@ public partial class FieldScreen : Node3D
 
     public void Save() => Saves.WriteAirport(slot, Whole());
     /// <summary>The airport as a save. An order that is being edited just now is in it, as if nobody had touched it.</summary>
-    string Whole() { if (taken is null) return A.Save(); A.Resume(taken, takenAt); string save = A.Save(); A.Withdraw(taken); return save; }
+    string Whole() { if (taken is null) return A.Save(); A.Resume(taken, A.Behind(ahead)); string save = A.Save(); A.Withdraw(taken); return save; }
 
     public override void _Process(double delta)
     {
