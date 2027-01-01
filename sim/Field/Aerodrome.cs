@@ -271,11 +271,14 @@ public sealed partial class Aerodrome
     sealed record Header(string Name, string Code, string Title, int Day, string Mode);
     sealed record File(int Version, Header Career, Aerodrome Field);
     public const int SaveVersion = 5;
-    public string Save() => JsonSerializer.Serialize(new File(SaveVersion, new(Name, Code, Title, Day, "Airfield"), this), Json);
+    /// <summary>Added to the version of airports that are directed live, so that builds without that trial refuse them instead of turning them into ordinary ones.</summary>
+    public const int LiveVersions = 1000;
+    public string Save() => JsonSerializer.Serialize(new File(SaveVersion + (Live ? LiveVersions : 0), new(Name, Code, Title, Day, "Airfield"), this), Json);
     public static bool IsField(string json) { using var d = JsonDocument.Parse(json); return d.RootElement.TryGetProperty("Field", out _); }
     public static Aerodrome Load(string json)
     {
         var f = JsonSerializer.Deserialize<File>(SaveFile.Renamed(json), Json) ?? throw new InvalidDataException("The save is empty.");
+        if (f.Field.Live && f.Version > LiveVersions) f = f with { Version = f.Version - LiveVersions };      // live trial 1 still wrote plain version 4
         if (f.Version > SaveVersion) throw new InvalidDataException("This airport was saved by a newer version of the game.");
         foreach (var t in f.Field.Trips.Where(t => t.State != TripState.Over)) f.Field.Measure(t);      // older saves know less about each flight
         if (f.Version < 2) foreach (var p in f.Field.Pilots.Where(p => !p.Jet)) p.Rent = MathF.Round(p.Rent * (p.WantsHangar ? 2 : 1.4f));       // rents were lower before build 9

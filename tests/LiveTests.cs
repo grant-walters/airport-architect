@@ -106,4 +106,14 @@ public class LiveTests
         var a = Make(1); var p = new LivePlayer(a, LiveStyle.Thoughtful); while (a.Minute < 900 || !a.Crafts.Exists(c => c.State == CraftState.Holding)) { a.Step(); p.Think(); }
         a.Ground.Strips[0].Closed = Closure.From; a.Ground.Strips[0].ClosedFrom = a.Now - 1; while (a.Day == 1) { a.Step(); p.Think(); } Assert.DoesNotContain(a.Crafts, c => c.State is CraftState.Holding or CraftState.Taxiing);
     }
+
+    [Fact]
+    public void Live_saves_are_refused_by_builds_that_cannot_direct_live()
+    {
+        string live = Make().Save(), plain = Scenario.Get("timetable")!.Make("Port Merrow", "PMR", 1, "field").Save(), mark = $"\"Version\":{Aerodrome.LiveVersions + Aerodrome.SaveVersion}";
+        Assert.Contains(mark, live); Assert.Contains($"\"Version\":{Aerodrome.SaveVersion},", plain); Assert.True(Aerodrome.Load(live).Live);
+        Assert.True(Aerodrome.Load(live.Replace(mark, "\"Version\":4")).Live);      // from live trial 1
+        Assert.Throws<InvalidDataException>(() => Aerodrome.Load(live.Replace(mark, $"\"Version\":{Aerodrome.LiveVersions + Aerodrome.SaveVersion + 1}")));
+        Assert.Throws<InvalidDataException>(() => Aerodrome.Load(live.Replace("\"Live\":true,", "")));      // what a build that doesn't know the field sees
+    }
 }
