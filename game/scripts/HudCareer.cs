@@ -14,7 +14,7 @@ public partial class Hud
 
     void Title(string s, string under = "")
     {
-        window.AddChild(Ui.Text(s, 26, Ui.Gold));
+        window.AddChild(Ui.Text(s, 26, Ui.Head));
         if (under.Length > 0) { var t = Ui.Text(under, 15, Ui.Soft, true); t.CustomMinimumSize = new(700, 0); window.AddChild(t); }
     }
     VBoxContainer Scroll(int width, int height)
@@ -23,7 +23,7 @@ public partial class Hud
         var box = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill }; box.AddThemeConstantOverride("separation", 5); s.AddChild(box);
         return box;
     }
-    void Heading(Container box, string s) => box.AddChild(Ui.Text(s, 18, Ui.Gold));
+    void Heading(Container box, string s) => box.AddChild(Ui.Text(s, 18, Ui.Head));
     static Label Cell(string s, int width, Color? c = null) { var l = Ui.Text(s, 15, c); l.CustomMinimumSize = new(width, 0); l.ClipText = true; l.TooltipText = s; l.MouseFilter = Control.MouseFilterEnum.Pass; return l; }
     static Button Small(string s, Action go, string tip = "", bool off = false) { var b = Ui.Button(s, go); b.TooltipText = tip; b.Disabled = off; return b; }
 
@@ -48,7 +48,7 @@ public partial class Hud
                "Your goal is in Airport: a longer runway, a fire station and a real terminal bring the airlines."]
             : ["This airport is ready for airlines, with a small terminal and two stands.", "1. Open Offers and accept some flights.", "2. Press Space to start the clock, watch what runs late, and fix it.", "Everything you can build is in the menu at the bottom."];
         foreach (string s in lines) { var t = Ui.Text(s, 16, Ui.White, true); t.CustomMinimumSize = new(640, 0); window.AddChild(t); }
-        window.AddChild(Ui.Button("See the offers", () => ShowPanel("offers")));
+        window.AddChild(Ui.Button("View offers", () => ShowPanel("offers")));
     }
 
     // ---- Flights and offers ----
@@ -104,7 +104,7 @@ public partial class Hud
             if (back) row.AddChild(Small("Undo", () => Do(() => { C.Cancel(c, g.Sim); return null; }), "Signed today, so you can still hand it back for free", fixedNow));
             else row.AddChild(Small("Cancel", () => Do(() => { C.Cancel(c, g.Sim); g.Say($"{f.Owner.Name} is unhappy that you broke the contract."); return null; }), "Ends it now. The airline trusts you less", fixedNow));
         }
-        window.AddChild(Ui.Button($"See {C.Offers.Count} offers", () => ShowPanel("offers")));
+        window.AddChild(Ui.Button($"View {C.Offers.Count} offers", () => ShowPanel("offers")));
     }
 
     /// <summary>Takes a changed flight into the running day, or says that it counts from tomorrow.</summary>
@@ -133,7 +133,7 @@ public partial class Hud
             card.AddChild(new HSeparator());
         }
         var foot = new HBoxContainer(); window.AddChild(foot);
-        foot.AddChild(Ui.Button("Today's flights", () => ShowPanel("flights"))); foot.AddChild(Ui.Button("About the airlines", () => ShowPanel("airlines")));
+        foot.AddChild(Ui.Button("Today's flights", () => ShowPanel("flights"))); foot.AddChild(Ui.Button("Airlines", () => ShowPanel("airlines")));
     }
 
     void Airlines()
@@ -248,7 +248,7 @@ public partial class Hud
             window.AddChild(Ui.Text($"Day {d.Result.Day}: grade {y.Grade}, {Ui.Money(y.Result)}", 22, y.Result >= 0 ? Ui.Good : Ui.Bad));
             window.AddChild(Ui.Text($"{y.OnTime} of {y.Flights} flights on time.  {y.Boarded:N0} of {y.Passengers:N0} passengers flew.  {y.Missed} missed a flight.  Average mood {y.MoodAverage:F0} of 100.", 16));
             window.AddChild(Ui.Text(MoneyLine(y), 15, Ui.Soft));
-            if (y.Lines.Count > 0) window.AddChild(Ui.Text("What went wrong, most expensive first", 18, Ui.Gold));
+            if (y.Lines.Count > 0) window.AddChild(Ui.Text("What went wrong, most expensive first", 18, Ui.Head));
             foreach (var l in y.Lines.Take(5)) { var line = l; window.AddChild(Ui.LinkText($"{Ui.Money(l.Cost)}   {l.Text}", Ui.White, l.At is null ? null : () => { CloseWindows(); Fly(line.At)?.Invoke(); }, 700)); }
             CareerResults(d);
         }
@@ -272,7 +272,7 @@ public partial class Hud
         if (C.Bankrupt)
         {
             window.AddChild(Ui.Text("This airport has closed. You can go back a day from the load screen.", 17, Ui.Bad));
-            window.AddChild(Ui.Button("To the title screen", () => g.Main.ShowMenu()));
+            window.AddChild(Ui.Button("Exit to title", () => g.Main.ShowMenu()));
         }
     }
 }

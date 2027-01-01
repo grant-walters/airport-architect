@@ -1,6 +1,6 @@
 [
   { "id": "local-pilots", "name": "Local pilots", "code": "LP", "color": "d48a1c", "kind": "Private", "stage": 1, "trust": 40, "about": "Owners, flying clubs and small charters. Easy to please, and they leave their planes where you tell them.",
-    "fee": 12, "patience": 1.5, "days": 4, "aircraft": ["guzzy-127", "guzzy-127", "guzzy-tacoma", "bybelcraft-jack-air", "guzzy-violation", "walterstream-w560"] },
+    "fee": 12, "patience": 1.5, "days": 4, "aircraft": ["guzzy-127", "guzzy-127", "guzzy-tacoma", "bybelcraft-jack-air", "guzzy-violation", "waltstream-w560"] },
   { "id": "buddy-air", "name": "Buddy Air", "code": "BU", "color": "2f7fb8", "kind": "Regional", "stage": 2, "trust": 45, "about": "A small-town airline and one of the first to take a chance on you. Loyal and forgiving.",
     "fee": 12, "patience": 1.4, "days": 6, "aircraft": ["dixair-27", "dixair-27", "cleaver-c157"] },
   { "id": "maggie-air", "name": "Maggie Air", "code": "MA", "color": "a3345f", "kind": "Regional", "stage": 2, "trust": 45, "about": "The other early partner, just as loyal. Happy with simple stands and stairs.",

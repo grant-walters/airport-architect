@@ -6,12 +6,22 @@ using Godot;
 
 namespace AirportGame;
 
+/// <summary>Sends a buffer to the graphics card only when something in it changed.</summary>
+public sealed class Sent
+{
+    float[] last = []; int length = -1;
+    public void Send(MultiMesh to, List<float> data)
+    {
+        var now = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(data); if (now.Length == length && now.SequenceEqual(last.AsSpan(0, length))) return;
+        if (last.Length < now.Length) last = new float[now.Length]; now.CopyTo(last); length = now.Length; RenderingServer.MultimeshSetBuffer(to.GetRid(), now);
+    }
+}
+
 /// <summary>Draws any number of coloured boxes in one go. Most of the prototype's shapes are made of these.</summary>
 public partial class BoxBatch : MultiMeshInstance3D
 {
-    readonly List<float> data = [];
+    readonly List<float> data = []; readonly Sent sent = new();
     int count, capacity;
-    bool uploaded;
 
     /// <param name="flat">Squares instead of boxes, for shaders that turn them toward the camera.</param>
     public static BoxBatch Make(Node parent, bool glow = false, bool glass = false, bool shadows = true, string? shader = null, bool flat = false)
@@ -55,7 +65,7 @@ public partial class BoxBatch : MultiMeshInstance3D
         Multimesh.VisibleInstanceCount = count;
         if (count == 0) return;
         while (data.Count < capacity * 16) data.Add(0);
-        RenderingServer.MultimeshSetBuffer(Multimesh.GetRid(), System.Runtime.InteropServices.CollectionsMarshal.AsSpan(data));
+        sent.Send(Multimesh, data);
     }
 }
 
@@ -105,6 +115,8 @@ public partial class PeopleView : Node3D
     public float DetailDistance = 70;
     /// <summary>How someone looks. May only change when the version given to Draw does.</summary>
     public Func<int, (Color shirt, bool sit, bool bag)> Look = i => (Palette[i % Palette.Length], false, i % 3 == 0);
+    /// <summary>Who wears a hard hat. Nobody unless it is set.</summary>
+    public Func<int, bool>? HardHat;
 
     public static readonly Color[] Palette =
     [
@@ -123,6 +135,9 @@ public partial class PeopleView : Node3D
         nearData = new float[capacity * Size]; farData = new float[capacity * Size];
         for (int i = 0; i < capacity; i++) phase[i] = i * 1.7f % 6.28f;
     }
+
+    /// <summary>People need to know where there are roofs, for their umbrellas.</summary>
+    public void Under(Weather w) { w.Follow(nearLook); w.Follow(farLook); }
 
     MultiMeshInstance3D Make(Mesh mesh, Material look)
     {
@@ -148,9 +163,9 @@ public partial class PeopleView : Node3D
                 float t0 = i * Mathf.Tau / sides, t1 = (i + 1) * Mathf.Tau / sides;
                 Vector3 P(Vector3 c, float rx, float rz, float t) => c + new Vector3(Mathf.Cos(t) * rx, 0, Mathf.Sin(t) * rz);
                 Vector3 N(float t) => new Vector3(Mathf.Cos(t), 0.15f, Mathf.Sin(t)).Normalized();
-                V(P(a, rax, raz, t0), N(t0)); V(P(b, rbx, rbz, t0), N(t0)); V(P(b, rbx, rbz, t1), N(t1));
-                V(P(a, rax, raz, t0), N(t0)); V(P(b, rbx, rbz, t1), N(t1)); V(P(a, rax, raz, t1), N(t1));
-                V(b, Vector3.Up); V(P(b, rbx, rbz, t1), Vector3.Up); V(P(b, rbx, rbz, t0), Vector3.Up);
+                V(P(a, rax, raz, t0), N(t0)); V(P(b, rbx, rbz, t1), N(t1)); V(P(b, rbx, rbz, t0), N(t0));
+                V(P(a, rax, raz, t0), N(t0)); V(P(a, rax, raz, t1), N(t1)); V(P(b, rbx, rbz, t1), N(t1));
+                V(b, Vector3.Up); V(P(b, rbx, rbz, t0), Vector3.Up); V(P(b, rbx, rbz, t1), Vector3.Up);
             }
             void V(Vector3 p, Vector3 n) { st.SetUV(new(part, swing)); st.SetNormal(n); st.SetColor(Colors.White); st.AddVertex(p); }
         }
@@ -161,6 +176,7 @@ public partial class PeopleView : Node3D
             Tube(1, 0, new(0, 1.47f, 0), 0.09f, 0.1f, new(0, 1.66f, 0), 0.1f, 0.11f, 4);
             Tube(4, 0, new(0, 1.62f, 0), 0.11f, 0.12f, new(0, 1.76f, 0), 0.07f, 0.08f, 4);
             Tube(5, 0, new(0.34f, 0.05f, 0.25f), 0.17f, 0.12f, new(0.34f, 0.6f, 0.25f), 0.17f, 0.12f, 4);
+            Tube(6, 0, new(0.12f, 1.93f, -0.05f), 0.56f, 0.56f, new(0.12f, 2.17f, -0.05f), 0.03f, 0.03f, 6);
         }
         else
         {
@@ -180,6 +196,9 @@ public partial class PeopleView : Node3D
             Tube(4, 0, new(0, 1.7f, 0.015f), 0.098f, 0.112f, new(0, 1.77f, 0.01f), 0.05f, 0.06f, 8);
             Tube(5, 0, new(0.36f, 0.06f, 0.25f), 0.19f, 0.13f, new(0.36f, 0.62f, 0.25f), 0.19f, 0.13f, 4);
             Tube(5, 0, new(0.36f, 0.62f, 0.25f), 0.02f, 0.02f, new(0.33f, 0.98f, 0.12f), 0.02f, 0.02f, 4);
+            Tube(6, 0, new(0.2f, 1.05f, -0.12f), 0.013f, 0.013f, new(0.12f, 1.69f, -0.05f), 0.013f, 0.013f, 3);
+            Tube(6, 0, new(0.12f, 1.92f, -0.05f), 0.58f, 0.58f, new(0.12f, 2.08f, -0.05f), 0.38f, 0.38f, 8);
+            Tube(6, 0, new(0.12f, 2.08f, -0.05f), 0.38f, 0.38f, new(0.12f, 2.19f, -0.05f), 0.02f, 0.02f, 8);
         }
         return st.Commit();
     }
@@ -198,12 +217,14 @@ public partial class PeopleView : Node3D
             Send(c, before, news ? dt : 0);
         }
         else since += dt;
+        if (NearCount + FarCount == 0) return;
         foreach (var look in new[] { nearLook, farLook })
         {
-            look.SetShaderParameter("back", 1 - alpha); look.SetShaderParameter("since", since);
-            look.SetShaderParameter("eye", camera); look.SetShaderParameter("detail_distance", DetailDistance);
+            look.SetShaderParameter(Back, 1 - alpha); look.SetShaderParameter(Since, since);
+            look.SetShaderParameter(Eye, camera); look.SetShaderParameter(Detail, DetailDistance);
         }
     }
+    static readonly StringName Back = "back", Since = "since", Eye = "eye", Detail = "detail_distance";
     int[] chunkNear = [], chunkFar = [];
 
     void Send(Crowd c, float before, float dt)
@@ -267,7 +288,7 @@ public partial class PeopleView : Node3D
         d[o + 4] = 0; d[o + 5] = size; d[o + 6] = 0; d[o + 7] = 0.03f;
         d[o + 8] = -sin * size; d[o + 9] = 0; d[o + 10] = cos * size; d[o + 11] = c.Y[i];
         shirt = shirt.SrgbToLinear();
-        d[o + 12] = shirt.R; d[o + 13] = shirt.G; d[o + 14] = shirt.B; d[o + 15] = variation + (sit ? 1000 : 0) + (bag ? 2000 : 0);
+        d[o + 12] = shirt.R; d[o + 13] = shirt.G; d[o + 14] = shirt.B; d[o + 15] = variation + (sit ? 1000 : 0) + (bag ? 2000 : 0) + (HardHat?.Invoke(i) == true ? 4000 : 0);
         d[o + 16] = phase[i]; d[o + 17] = c.Pace[i]; d[o + 18] = c.PrevX[i] - c.X[i]; d[o + 19] = c.PrevY[i] - c.Y[i];
     }
 }

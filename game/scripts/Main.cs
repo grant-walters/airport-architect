@@ -7,27 +7,33 @@ namespace AirportGame;
 
 /// <summary>
 /// Entry point and title menu. For testing without hands, start with arguments after "--":
-/// --play [campaign|sandbox|starter|thoughtful|openbox|empty|saved], --days 5 (automatic player first), --load slot, --menu new|load|practice,
+/// --play [field|executive|campaign|sandbox|starter|thoughtful|openbox|empty|saved], --days 5 (automatic player first), --load slot, --menu new|load|practice,
 /// --menu new --name Tylero fills in the name and --titles opens the title list, --fire engine|spill, --until 06:15, --shot file.png, --view x,z,yaw,pitch,dist,
 /// --run [seconds] keeps the clock going after --until instead of pausing, --speed 4 sets how fast, for clips with --write-movie,
+/// --light 21:30 shows another hour, --weather rain|storm|fog|gale and more shows weather, --lights on gives the small airfield its lights,
+/// --quality low|medium|high|ultra, --lightning 1 for thunderstorms, --near 0 to 1 for how many flashes land close, --flashes off|soft|full, --flash 1 holds a flash still, --town 0 to 6 for the size of the town,
 /// --overlay crowding, --why SP210, --panel flights|offers|airlines|grants|money|airport|review, --crowdtest [seconds per step].
 /// </summary>
 public partial class Main : Node
 {
     public static Dictionary<string, string> Args = [];
+    public const string Version = "build 11";
     Node? screen;
 
     public override void _Ready()
     {
-        var a = OS.GetCmdlineUserArgs();
+        AddChild(new Sounds()); AddChild(new Music()); var a = OS.GetCmdlineUserArgs();
         for (int i = 0; i < a.Length; i++)
             if (a[i].StartsWith("--")) Args[a[i][2..]] = i + 1 < a.Length && !a[i + 1].StartsWith("--") ? a[i + 1] : "";
+        Graphics.Start();
         if (Args.ContainsKey("crowdtest")) Show(new CrowdTest(this));
         else if (Args.TryGetValue("play", out var preset) && preset is "campaign" or "sandbox")
         {
             var c = preset == "campaign" ? AirportSim.Career.New("Port Merrow", "PMR", AirportSim.GameMode.Campaign) : AirportSim.Career.New("Port Merrow", "PMR", AirportSim.GameMode.Sandbox, new(true, true, true), 2);
             Show(new GameScreen(this, c, "test-" + preset));
         }
+        else if (preset == "field") Show(new FieldScreen(this, AirportSim.Aerodrome.New("Port Merrow", "PMR", Args.TryGetValue("seed", out var luck) ? int.Parse(luck) : 1), "test-field"));
+        else if (preset is not null && AirportSim.Scenario.Get(preset) is { } ready) Show(new FieldScreen(this, ready.Make("Port Merrow", "PMR", Args.TryGetValue("seed", out var luck2) ? int.Parse(luck2) : 1, "field"), "test-" + preset));
         else if (Args.TryGetValue("load", out var slot)) Load(slot);
         else if (Args.ContainsKey("play")) Show(new GameScreen(this, preset!));
         else if (Args.TryGetValue("menu", out var page)) { if (page == "new") ShowNew(); else if (page == "load") ShowLoad(); else ShowPractice(); }
@@ -36,7 +42,24 @@ public partial class Main : Node
     }
 
     /// <summary>Closing the window saves, like going to the title screen does.</summary>
-    public override void _Notification(int what) { if (what == NotificationWMCloseRequest && screen is GameScreen { Career: not null } game && Args.Count == 0) game.Save(); }
+    public override void _Notification(int what) { if (what != NotificationWMCloseRequest || Args.Count > 0) return; if (screen is GameScreen { Career: not null } game) game.Save(); if (screen is FieldScreen field) field.Save(); }
+
+    /// <summary>
+    /// However the game is closed, work on other cores ends first. Godot 4.8 can wait forever while closing if small jobs, such as
+    /// preparing shaders, are still in line (WorkerThreadPool::exit_languages_threads: threads that went to sleep while the line wasn't
+    /// empty are never woken). Low priority jobs run in order, so once one at the end of the line is done, the line is empty.
+    /// </summary>
+    public override void _ExitTree()
+    {
+        if (!AirportSim.Background.Finish(3000)) GD.PrintErr("Closed while work on other cores was still going.");
+        WorkerThreadPool.WaitForTaskCompletion(WorkerThreadPool.AddTask(Callable.From(() => { }), false, "last in line"));
+    }
+
+    /// <summary>The airport's title picks the music, and the player can change it at any time.</summary>
+    public override void _Process(double delta) => Music.For(screen switch
+    {
+        FieldScreen f => AirportSim.AirportTitle.Tune(f.A.Name, f.A.Title, 1), GameScreen g => AirportSim.AirportTitle.Tune(g.Career?.Name ?? "", g.Career?.Title ?? "", g.Career?.Stage ?? 2), _ => "",
+    });
 
     void Show(Node n) { screen?.QueueFree(); screen = n; AddChild(n); }
     public void StartGame(string preset) => Show(new GameScreen(this, preset));
@@ -44,6 +67,7 @@ public partial class Main : Node
     public async System.Threading.Tasks.Task Shoot(int frames)
     {
         for (int i = 0; i < frames; i++) await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        GD.Print($"{Performance.GetMonitor(Performance.Monitor.RenderTotalDrawCallsInFrame)} draw calls, {Performance.GetMonitor(Performance.Monitor.RenderTotalPrimitivesInFrame) / 1000:F0}k triangles with shadows");
         GetViewport().GetTexture().GetImage().SavePng(Args["shot"]);
         GetTree().Quit();
     }
@@ -56,7 +80,7 @@ public partial class Main : Node
         var back = new ColorRect { Color = new("111a22") }; back.SetAnchorsPreset(Control.LayoutPreset.FullRect); menu.AddChild(back);
         var col = new VBoxContainer { CustomMinimumSize = new(width, 0) }; col.AddThemeConstantOverride("separation", 9);
         var center = new CenterContainer(); center.SetAnchorsPreset(Control.LayoutPreset.FullRect); center.AddChild(col); menu.AddChild(center);
-        col.AddChild(Ui.Text(title, 42, Ui.Gold));
+        col.AddChild(Ui.Text(title, 42, Ui.Head));
         var t = Ui.Text(under, 16, Ui.Soft, true); t.CustomMinimumSize = new(width, 0); col.AddChild(t);
         col.AddChild(new Control { CustomMinimumSize = new(0, 8) });
         Show(menu);
@@ -67,7 +91,7 @@ public partial class Main : Node
 
     public void ShowMenu()
     {
-        var col = Page("Airport Architect", "Build 4, the small airport stage. This game was created by AI.");
+        var col = Page("Airport Architect", $"{char.ToUpper(Version[0])}{Version[1..]}, with terminals you draw yourself and a draft of the executive stage. This game was created by AI.");
         var saved = Saves.Airports();
         if (saved.Count > 0) { var last = saved[0]; Item(col, $"Continue {last.Name} ({last.Code}), day {last.Day}", "Your most recent airport", () => Load(last.Slot)); }
         Item(col, "New airport", "Start a campaign or a sandbox", ShowNew);
@@ -104,7 +128,9 @@ public partial class Main : Node
     {
         try
         {
-            var saved = AirportSim.SaveFile.LoadCareer(Saves.ReadAirport(slot, previous));
+            string json = Saves.ReadAirport(slot, previous);
+            if (AirportSim.Aerodrome.IsField(json)) { Show(new FieldScreen(this, AirportSim.Aerodrome.Load(json), slot)); return; }
+            var saved = AirportSim.SaveFile.LoadCareer(json);
             var g = new GameScreen(this, saved.Career, slot, saved); Show(g);
             if (saved.DayLost) g.Say("The game has changed since you saved, so this day starts again from the morning.");
         }
@@ -117,7 +143,7 @@ public partial class Main : Node
 
     void ShowNew()
     {
-        var col = Page("New airport", "Choose its name and three-letter code. Both appear on the building.");
+        var col = Page("New airport", "Choose its name and three-letter code.");
         LineEdit Field(string label, string hint, int max)
         {
             col.AddChild(Ui.Text(label, 15, Ui.Soft));
@@ -125,15 +151,16 @@ public partial class Main : Node
         }
         var name = Field("Name", "For example, Port Merrow", 40);
         col.AddChild(Ui.Text("Title after the name (you can change it later)", 15, Ui.Soft)); var titles = new HBoxContainer(); col.AddChild(titles);
-        var full = Ui.Text("", 19, Ui.Gold, true); full.CustomMinimumSize = new(560, 0); col.AddChild(full);
+        var full = Ui.Text("", 19, Ui.Head, true); full.CustomMinimumSize = new(560, 0); col.AddChild(full);
         string title = "", usual = "municipal"; bool own = false;
         var code = Field("Code", "Three letters", 3);
         bool typed = false; code.TextChanged += t => { typed = t.Length > 0; int at = code.CaretColumn; code.Text = t.ToUpperInvariant(); code.CaretColumn = at; };
         col.AddChild(Ui.Text("Mode", 15, Ui.Soft));
         var modes = new HBoxContainer(); col.AddChild(modes);
-        var options = new VBoxContainer(); var campaign = Ui.Button("Campaign", () => { }, true); var sandbox = Ui.Button("Sandbox", () => { }, true);
-        foreach (var b in new[] { campaign, sandbox }) { b.CustomMinimumSize = new(276, 40); modes.AddChild(b); }
+        var options = new VBoxContainer(); var campaign = Ui.Button("Campaign", () => { }, true); var jets = Ui.Button("Scenarios", () => { }, true); var later = Ui.Button("Airline stages", () => { }, true); var sandbox = Ui.Button("Sandbox", () => { }, true);
+        foreach (var b in new[] { campaign, jets, later, sandbox }) { b.CustomMinimumSize = new(135, 40); modes.AddChild(b); }
         var about = Ui.Text("", 15, Ui.Soft, true); about.CustomMinimumSize = new(560, 0); col.AddChild(about); col.AddChild(options);
+        var starts = new HBoxContainer(); col.AddChild(starts); col.MoveChild(starts, about.GetIndex()); var chosen = AirportSim.Scenario.All[0]; const string Ready = "Port Merrow", ReadyCode = "PMR";
         CheckBox Tick(string text, bool on) { var c = new CheckBox { Text = text, ButtonPressed = on, FocusMode = Control.FocusModeEnum.None }; options.AddChild(c); return c; }
         var free = Tick("Unlimited money", true); var regional = Tick("Start as a regional airport, with a small airline terminal", true); var keen = Tick("Every airline already trusts you", true); var fires = Tick("Fires and fuel spills can happen", true);
         int Stage() => sandbox.ButtonPressed && regional.ButtonPressed ? 2 : 1;
@@ -151,24 +178,36 @@ public partial class Main : Node
         }
         name.TextChanged += t => { if (!typed) code.Text = AirportSim.Career.SuggestCode(t); ShowTitle(); };
         regional.Pressed += ShowTitle;
-        void Pick(bool sand)
+        void Pick(int mode)
         {
-            campaign.SetPressedNoSignal(!sand); sandbox.SetPressedNoSignal(sand); options.Visible = sand;
-            about.Text = sand ? "Build what you like. Choose what to switch on." : "Start with two parking stands and a small office. Win over the local pilots, then open to airlines.";
+            campaign.SetPressedNoSignal(mode == 0); later.SetPressedNoSignal(mode == 1); sandbox.SetPressedNoSignal(mode == 2); jets.SetPressedNoSignal(mode == 3); options.Visible = mode == 2; starts.Visible = mode == 3;
+            if (mode == 3 && name.Text.Length == 0) { name.Text = Ready; code.Text = ReadyCode; } else if (mode != 3 && name.Text == Ready) { name.Text = ""; if (!typed) code.Text = ""; }      // a scenario can start right away
+            foreach (Button b in starts.GetChildren()) b.SetPressedNoSignal(b.Name == chosen.Id);
+            about.Text = mode == 0 ? "Start with a dirt strip, a shed and two local pilots, and make it a place people want to fly to. This is the first stage, and the first jets come later."
+                : mode == 3 ? chosen.About
+                : mode == 1 ? "The airport from build 4: a small office with two stands, then airlines. It will be reworked to follow on from the campaign." : "The airport from build 4, with what you like switched on.";
             ShowTitle();
         }
-        campaign.Pressed += () => Pick(false); sandbox.Pressed += () => Pick(true); Pick(false);
+        foreach (var x in AirportSim.Scenario.All) { var b = Ui.Button(x.Name, () => { chosen = x; Pick(3); }, true); b.Name = x.Id; b.CustomMinimumSize = new(181, 40); starts.AddChild(b); }
+        campaign.Pressed += () => Pick(0); later.Pressed += () => Pick(1); jets.Pressed += () => Pick(3); sandbox.Pressed += () => Pick(2); Pick(0);
         var problem = Ui.Text("", 15, Ui.Bad); col.AddChild(problem);
-        Item(col, "Open the airport", "", () =>
+        var start = Item(col, "Open the airport", "", () =>
         {
             if (AirportSim.Career.CheckName(name.Text, code.Text) is { } why) { problem.Text = why; return; }
-            bool sand = sandbox.ButtonPressed;
+            bool sand = sandbox.ButtonPressed; int luck = 1 + (int)(GD.Randi() % 100000);
+            if (jets.ButtonPressed)
+            {   // some take a few seconds to get ready, so the work happens on another core
+                string called = name.Text, letters = code.Text, slot = Saves.NewSlot(letters.Trim().ToUpperInvariant()), with = title; Page("Getting the airport ready", chosen.About);
+                System.Threading.Tasks.Task.Run(() => { var made = chosen.Make(called, letters, luck, with); Callable.From(() => { var f = new FieldScreen(this, made, slot); Show(f); f.Save(); }).CallDeferred(); }); return;
+            }
+            if (campaign.ButtonPressed) { var f = new FieldScreen(this, AirportSim.Aerodrome.New(name.Text, code.Text, luck, title), Saves.NewSlot(code.Text.Trim().ToUpperInvariant())); Show(f); f.Save(); return; }
             var c = AirportSim.Career.New(name.Text, code.Text, sand ? AirportSim.GameMode.Sandbox : AirportSim.GameMode.Campaign,
-                sand ? new(free.ButtonPressed, fires.ButtonPressed, keen.ButtonPressed) : null, Stage(), 1 + (int)(GD.Randi() % 100000), title);
+                sand ? new(free.ButtonPressed, fires.ButtonPressed, keen.ButtonPressed) : null, Stage(), luck, title);
             var g = new GameScreen(this, c, Saves.NewSlot(c.Code)); Show(g); g.Save();
         });
         Item(col, "Back", "", ShowMenu);
         if (Args.TryGetValue("name", out var given)) { name.Text = given; code.Text = AirportSim.Career.SuggestCode(given); ShowTitle(); }
+        if (Args.TryGetValue("scenarios", out var which)) { chosen = AirportSim.Scenario.Get(which) ?? chosen; Pick(3); if (Args.ContainsKey("open")) start.EmitSignal(Button.SignalName.Pressed); }      // --menu new --scenarios busy --open on
         if (Args.ContainsKey("titles")) titles.GetChild<OptionButton>(0).CallDeferred(OptionButton.MethodName.ShowPopup);
         name.GrabFocus();
     }
@@ -214,7 +253,16 @@ public static class Saves
     public static string ReadAirport(string slot, bool previous) => Get(previous ? PreviousOf(slot) : FileOf(slot));
     public static bool HasPrevious(string slot) => FileAccess.FileExists(PreviousOf(slot));
     public static void KeepPrevious(string slot) { if (FileAccess.FileExists(FileOf(slot))) DirAccess.CopyAbsolute(FileOf(slot), PreviousOf(slot)); }
-    public static void Delete(string slot) { DirAccess.RemoveAbsolute(FileOf(slot)); if (HasPrevious(slot)) DirAccess.RemoveAbsolute(PreviousOf(slot)); }
+    public static void Delete(string slot) { DirAccess.RemoveAbsolute(FileOf(slot)); if (HasPrevious(slot)) DirAccess.RemoveAbsolute(PreviousOf(slot)); if (FileAccess.FileExists(LogOf(slot))) DirAccess.RemoveAbsolute(LogOf(slot)); }
+
+    /// <summary>The play log of an airport. It opens in any spreadsheet.</summary>
+    public static string LogOf(string slot) => $"{Folder}/{slot}.log.csv";
+    public static void AppendLog(string slot, string lines)
+    {
+        DirAccess.MakeDirRecursiveAbsolute(Folder); string path = LogOf(slot); bool old = FileAccess.FileExists(path);
+        using var f = FileAccess.Open(path, old ? FileAccess.ModeFlags.ReadWrite : FileAccess.ModeFlags.Write); if (f is null) { GD.PrintErr($"Could not write {path}: {FileAccess.GetOpenError()}"); return; }
+        if (old) f.SeekEnd(); else f.StoreString(AirportSim.PlayLog.Columns + "\n"); f.StoreString(lines);
+    }
 
     /// <summary>Saved airports, newest first. Files that can't be read are left out.</summary>
     public static List<Entry> Airports()
@@ -247,56 +295,4 @@ public static class Saves
         var all = Results(); all.Add(r);
         Put(BestPath, string.Join('\n', all.Select(v => v.ToString("F0", System.Globalization.CultureInfo.InvariantCulture))));
     }
-}
-
-/// <summary>Shared look for buttons, panels and text.</summary>
-public static class Ui
-{
-    public static readonly Color Gold = new("f4c95d"), Soft = new("a9b8c4"), Bad = new("ff8f7a"), Good = new("8fe0a8"), White = new("eef3f6");
-    static Theme? theme;
-    public static Theme Theme => theme ??= Make();
-
-    static StyleBoxFlat Box(string c, float a, int pad = 10, int radius = 8) => new()
-    {
-        BgColor = new Color(c, a), CornerRadiusTopLeft = radius, CornerRadiusTopRight = radius, CornerRadiusBottomLeft = radius, CornerRadiusBottomRight = radius,
-        ContentMarginLeft = pad, ContentMarginRight = pad, ContentMarginTop = pad * 0.6f, ContentMarginBottom = pad * 0.6f,
-    };
-
-    static Theme Make()
-    {
-        var t = new Theme { DefaultFontSize = 15 };
-        t.SetStylebox("panel", "PanelContainer", Box("16222d", 0.93f, 12));
-        t.SetStylebox("normal", "Button", Box("263846", 1, 8)); t.SetStylebox("hover", "Button", Box("34506a", 1, 8)); t.SetStylebox("pressed", "Button", Box("a87a1c", 1, 8));
-        t.SetStylebox("disabled", "Button", Box("1c2831", 1, 8)); t.SetStylebox("focus", "Button", new StyleBoxEmpty());
-        t.SetStylebox("normal", "LineEdit", Box("0e171f", 1, 10)); t.SetStylebox("focus", "LineEdit", Box("1c2f3f", 1, 10)); t.SetFontSize("font_size", "LineEdit", 18);
-        foreach (var st in new[] { "normal", "hover", "pressed", "disabled" }) t.SetStylebox(st, "OptionButton", t.GetStylebox(st == "pressed" ? "hover" : st, "Button"));
-        t.SetStylebox("focus", "OptionButton", new StyleBoxEmpty()); t.SetStylebox("panel", "PopupMenu", Box("16222d", 0.98f)); t.SetStylebox("hover", "PopupMenu", Box("34506a", 1, 4, 4));
-        t.SetColor("font_color", "Button", White); t.SetColor("font_color", "Label", White); t.SetColor("font_disabled_color", "Button", new("5c6b76")); t.SetColor("font_disabled_color", "PopupMenu", new("8d9ba6"));
-        t.SetStylebox("panel", "TooltipPanel", Box("0b1218", 0.97f)); t.SetColor("font_color", "TooltipLabel", White);
-        t.SetStylebox("background", "ProgressBar", Box("0e171f", 1, 2, 4)); t.SetStylebox("fill", "ProgressBar", Box("4f9d7a", 1, 2, 4));
-        return t;
-    }
-
-    public static Label Text(string s, int size = 15, Color? c = null, bool wrap = false)
-    {
-        var l = new Label { Text = s, LabelSettings = new LabelSettings { FontSize = size, FontColor = c ?? White } };
-        if (wrap) { l.AutowrapMode = TextServer.AutowrapMode.WordSmart; l.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill; }
-        return l;
-    }
-    public static Button Button(string s, Action go, bool toggle = false)
-    {
-        var b = new Button { Text = s, ToggleMode = toggle, FocusMode = Control.FocusModeEnum.None };
-        b.Pressed += go;
-        return b;
-    }
-    /// <summary>A wrapped line of text that can be clicked.</summary>
-    public static Control LinkText(string s, Color c, Action? go, int width)
-    {
-        if (go is null) { var plain = Text(s, 15, c, true); plain.CustomMinimumSize = new(width, 0); return plain; }
-        var b = Button(s, go); b.Alignment = HorizontalAlignment.Left; b.AutowrapMode = TextServer.AutowrapMode.WordSmart; b.CustomMinimumSize = new(width, 0);
-        b.AddThemeColorOverride("font_color", c);
-        return b;
-    }
-    public static void Clear(Node n) { foreach (var c in n.GetChildren()) { n.RemoveChild(c); c.QueueFree(); } }
-    public static string Money(float v) => (v < 0 ? "-$" : "$") + MathF.Abs(v).ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
 }

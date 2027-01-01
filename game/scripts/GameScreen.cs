@@ -49,7 +49,7 @@ public partial class GameScreen : Node3D
     Hud hud = null!;
     readonly List<Layout> undo = [], redo = [];
     double carry, overlayTimer, idleMinute = 7 * 60 + 40;
-    Vector2I? dragFrom;
+    Vector2I? dragFrom, rested; int ticked = -1; public readonly Stretch Hand = new(1, default);
     public float Budget => Career?.Money ?? Tuning.StartingBudget - Layout.TotalCost();
     int seed = 1;
 
@@ -97,7 +97,7 @@ public partial class GameScreen : Node3D
     public override void _Ready()
     {
         World = new WorldView { AirportName = Career?.FullName ?? "", AirportCode = Career?.Code ?? "" }; AddChild(World);
-        people = new PeopleView(6000) { Look = LookOf }; AddChild(people);
+        people = new PeopleView(6000) { Look = LookOf }; AddChild(people); people.Under(World.Weather); World.TownSize = Career is { Stage: 1 } ? 2 : 3; AddChild(Hand);
         Camera = new CameraRig(); AddChild(Camera);
         hud = new Hud(this); AddChild(hud);
         World.Rebuild(Sim?.Layout ?? Layout); PlanBoxes();
@@ -230,7 +230,8 @@ public partial class GameScreen : Node3D
     }
     string TooDear(int spend) => $"That costs {Ui.Money(spend)}, and you have {Ui.Money(Math.Max(0, Budget))}.";
 
-    void Use(Layout l)
+    /// <param name="back">This is an undo, so an order that is still waiting is withdrawn instead of adding another.</param>
+    void Use(Layout l, bool back = false)
     {
         var before = Layout; Layout = l; Map = new SiteMap(l);
         if (Career is null) { World.Rebuild(l); if (Running) Sim!.ApplyLayout(l); }
@@ -242,7 +243,7 @@ public partial class GameScreen : Node3D
                 Work.PassOrders(l); var now = Sim!.Layout.Copy(); now.TakeOrdersFrom(l); Sim.ApplyLayout(Work.Any ? now : l);
                 Career.Built = Sim.Layout; World.Rebuild(Sim.Layout);
             }
-            else if (!Work.Withdraw(before)) Work.Order(l, batch);
+            else if (!back || !Work.Withdraw(before)) Work.Order(l, batch);
         }
         if (l.Find(SelectedObject) is null) SelectedObject = 0;
         PlanBoxes(); Recheck();
@@ -253,9 +254,10 @@ public partial class GameScreen : Node3D
     // What is planned but not built, as boxes: blue to build, red to take away.
     readonly List<(float x, float y, float w, float h, bool build)> boxes = [];
     readonly List<PlacedObject> planned = [];
+    readonly List<Sheet> plates = []; readonly List<(int x, int y)> plannedWalls = [];
     void PlanBoxes()
     {
-        boxes.Clear(); planned.Clear();
+        boxes.Clear(); planned.Clear(); plannedWalls.Clear();
         if (Career is null || !Work.Any) return;
         var was = Sim!.Layout; var l = Layout;
         for (int y = 0; y < Layout.H; y++)
@@ -265,6 +267,10 @@ public partial class GameScreen : Node3D
                 while (x < Layout.W && (l[x, y] != was[x, y] || l.Floors[0].Belts[Layout.At(x, y)] != was.Floors[0].Belts[Layout.At(x, y)]) && l[x, y] != Tile.Ground == build) x++;
                 if (x > from) { boxes.Add((from, y, x - from, 1, build)); x--; }
             }
+        for (int y = 0; y < Layout.H; y++) for (int x = 0; x < Layout.W; x++) if (l[x, y] == Tile.Wall && was[x, y] != Tile.Wall) plannedWalls.Add((x, y));
+        for (int i = 0; i < boxes.Count; i++)     // rows of the same width join into one area
+            for (int j = i + 1; j < boxes.Count; j++)
+                if (boxes[j].x == boxes[i].x && boxes[j].w == boxes[i].w && boxes[j].build == boxes[i].build && boxes[j].y == boxes[i].y + boxes[i].h) { boxes[i] = boxes[i] with { h = boxes[i].h + boxes[j].h }; boxes.RemoveAt(j); j = i; }
         planned.AddRange(l.Objects.Where(o => was.Find(o.Id) is null));
         foreach (var o in was.Objects) if (l.Find(o.Id) is null) boxes.Add((o.X, o.Y, o.W, o.H, false));
         for (int s = Math.Min(l.Stands, was.Stands); s < Math.Max(l.Stands, was.Stands); s++) boxes.Add((Layout.StandX(s) - 18, -46, 36, 44, l.Stands > was.Stands));
@@ -288,7 +294,7 @@ public partial class GameScreen : Node3D
         if (from.Count == 0) return;
         var l = from[^1]; int spend = l.TotalCost() - Layout.TotalCost();
         if (spend > 0 && spend > Budget) { Say(TooDear(spend)); return; }    // putting back what was sold costs money again
-        from.RemoveAt(from.Count - 1); to.Add(Layout); Use(l);
+        from.RemoveAt(from.Count - 1); to.Add(Layout); Use(l, from == undo);
     }
 
     public void Recheck() { Issues = Map.Check(Plan); hud?.Refresh(true); }
@@ -297,7 +303,7 @@ public partial class GameScreen : Node3D
         if (Career is null) { Saves.Write(SaveFile.Write(Layout, Plan)); return; }
         Saves.WriteAirport(slot, Running ? SaveFile.Write(Career, Sim, morning, dayPlan, dayFires, Work) : SaveFile.Write(Career));
     }
-    public void PickTool(Tool t, Kind k = default) { Tool = t; Kind = k; dragFrom = null; moving = 0; costKey = default; hud.Refresh(true); }
+    public void PickTool(Tool t, Kind k = default) { Tool = t; Kind = k; dragFrom = rested = null; moving = 0; costKey = default; hud.Refresh(true); }
     /// <summary>Picks up something already built, to put it somewhere else.</summary>
     public void PickUp(int id) { if (Layout.Find(id) is not { } o) return; PickTool(Tool.Move, o.Kind); moving = id; Rot = o.Rot; }
 
@@ -334,16 +340,17 @@ public partial class GameScreen : Node3D
 
     // The change under the mouse, tried out on a copy so its price or problem can be shown before clicking.
     (Tool, Kind, int, Vector2I, Vector2I?, Layout?, float) costKey; PlacedObject? ghostObject;
-    public string Hint = ""; public bool HintBad;
+    public string Hint = ""; public bool HintBad, HintSoft;
     void WeighUp(Vector2I m)
     {
         var from = dragFrom; var key = (Tool, Kind, Rot, m, from, Layout, Budget);
         if (key == costKey) return;
-        costKey = key; Hint = ""; HintBad = false; ghostObject = null;
+        costKey = key; Hint = ""; HintBad = HintSoft = false; ghostObject = null;
         if (Tool == Tool.Object || Tool == Tool.Move && moving != 0) ghostObject = GhostAt(m);
         if (Tool == Tool.Move && moving == 0) { Hint = StationNear() ? "Click to move the fire station" : Layout.ObjectAt(m.X, m.Y) is { } o ? $"Click to pick up: {o.Def.Name}" : "Click something to move it. It's free"; return; }
         if (Tool == Tool.Select || ChangeFor(from ?? m, m) is not { } change) return;
         var next = Layout.Copy(); var why = change(next); int spend = next.TotalCost() - Layout.TotalCost();
+        HintSoft = Tool == Tool.Room && why is not null && from is { } f && (Math.Abs(f.X - m.X) < 2 || Math.Abs(f.Y - m.Y) < 2) || Tool == Tool.Room && from is null;
         HintBad = why is not null || spend > 0 && spend > Budget;
         Hint = why ?? (spend > 0 && spend > Budget ? TooDear(spend) : spend < 0 ? $"Returns {Ui.Money(-spend)}" : spend > 0 ? Ui.Money(spend) : "Free");
         if (Tool is Tool.Object or Tool.Move && why is null) Hint += "   R turns it";
@@ -372,9 +379,12 @@ public partial class GameScreen : Node3D
             World.GhostBox(sel.X, sel.Y, sel.W, 0.12f, c); World.GhostBox(sel.X, sel.Y + sel.H - 0.12f, sel.W, 0.12f, c); World.GhostBox(sel.X, sel.Y, 0.12f, sel.H, c); World.GhostBox(sel.X + sel.W - 0.12f, sel.Y, 0.12f, sel.H, c);
             if (Map.QueueSlots.TryGetValue(sel.Id, out var slots)) foreach (var s in slots) World.GhostBox(s.X - 0.12f, s.Y - 0.12f, 0.24f, 0.24f, new(1, 0.85f, 0.35f, 0.5f), 0.02f);
         }
-        foreach (var (x, y, w, h, build) in boxes) World.GhostBox(x, y, w, h, build ? new(0.35f, 0.65f, 1, 0.45f) : new(1, 0.35f, 0.25f, 0.4f), 0.08f);
+        int plate = 0; foreach (var (x, y, w, h, build) in boxes) { if (plate == plates.Count) plates.Add(new(Hand, 1, default)); var area = new Rect2(x, y, w, h); plates[plate++].Set(area, area, PlanView.Tint(build ? Fit.Ordered : Fit.Bad) with { A = 1 }, 0.3f, 1, 0, null, 0, false, 0.13f); }
+        for (; plate < plates.Count; plate++) plates[plate].Hide();
+        if (Career is not null && Work.Any && Sim is not null) foreach (var (x, y) in plannedWalls) World.GhostBox(x, y, 1, 1, new(0.45f, 0.74f, 1, 0.28f), 0.8f);
         foreach (var o in planned) World.GhostObject(o, true);
         if (SelectedPerson >= 0 && Sim is not null) { var p = Sim.Crowd.Pos(SelectedPerson); World.GhostBox(p.X - 0.5f, p.Y - 0.5f, 1, 1, new(1, 0.85f, 0.35f, 0.6f), 0.03f); }
+        if (m != rested) rested = null; if (rested is not null && dragFrom is null) overUi = true;     // just let go here: show the result, not the next preview
         if (overUi || Tool == Tool.Select) { Hint = ""; costKey = default; } else WeighUp(m);
         if (!overUi && Tool != Tool.Select)
         {
@@ -394,13 +404,12 @@ public partial class GameScreen : Node3D
                     foreach (var p in FireRoute.To(last, new(MathF.Max(Airfield.RunwayWest, MathF.Min(spot.X, Airfield.RunwayEast(Layout.LongRunway))), Airfield.RunwayY)))
                     { World.GhostBox(MathF.Min(last.X, p.X) - 3, MathF.Min(last.Y, p.Y) - 3, MathF.Abs(p.X - last.X) + 6, MathF.Abs(p.Y - last.Y) + 6, new(0.5f, 0.8f, 1, 0.25f), 0.04f); last = p; }
                     break;
-                case Tool.Wall or Tool.Belt or Tool.Door:
-                    foreach (var t in Line(from, m)) World.GhostBox(t.X, t.Y, 1, 1, good, Tool == Tool.Wall ? 1.5f : 0.3f);
-                    break;
                 default:
-                    int x = Math.Min(from.X, m.X), y = Math.Min(from.Y, m.Y);
-                    World.GhostBox(x, y, Math.Abs(from.X - m.X) + 1, Math.Abs(from.Y - m.Y) + 1, Tool == Tool.Bulldoze ? new(1, 0.35f, 0.25f, 0.4f) : Tool == Tool.Cleaners ? new(0.95f, 0.65f, 0.25f, 0.35f) : good, 0.05f);
-                    break;
+                    bool line = Tool is Tool.Wall or Tool.Belt or Tool.Door, area = !line, drag = dragFrom is not null; var end = m; if (line) { if (Math.Abs(m.X - from.X) >= Math.Abs(m.Y - from.Y)) end.Y = from.Y; else end.X = from.X; }
+                    int x = Math.Min(from.X, end.X), y = Math.Min(from.Y, end.Y), w = Math.Abs(from.X - end.X) + 1, h = Math.Abs(from.Y - end.Y) + 1; bool small = Tool == Tool.Room && (w < 3 || h < 3);
+                    var tint = Tool == Tool.Bulldoze ? PlanView.Tint(Fit.Bad) : small || Tool == Tool.Cleaners && !HintBad ? PlanView.Tint(Fit.Warn) : HintBad ? PlanView.Tint(Fit.Bad) : PlanView.Tint(Fit.Good);
+                    Hand.Show(new(x, y, w, h), null, tint with { A = 1 }, Camera.Ground(GetViewport().GetMousePosition()), drag, area, Tool is Tool.Room or Tool.Wall ? 1.9f : 0, Tool != Tool.Bulldoze);
+                    if (drag && ticked >= 0 && ticked != w * h) Sounds.Tick(w + h); ticked = drag ? w * h : -1; break;
             }
         }
         if (Tool == Tool.Cleaners) foreach (var z in Layout.Zones) World.GhostBox(z.X, z.Y, z.W, z.H, new(0.95f, 0.65f, 0.25f, 0.22f), 0.02f);
@@ -412,8 +421,8 @@ public partial class GameScreen : Node3D
         if (e is InputEventMouseButton { ButtonIndex: MouseButton.Left } b)
         {
             var m = MouseTile();
-            if (b.Pressed) { dragFrom = m; if (Tool == Tool.Select) Click(m); }
-            else if (dragFrom is { } from) { dragFrom = null; if (Tool != Tool.Select) Commit(from, m); }
+            if (b.Pressed) { dragFrom = m; if (Tool == Tool.Select) Click(m); else { Hand.Press(Camera.Ground(GetViewport().GetMousePosition())); Sounds.Play(Sound.Tick, 0.8f); } }
+            else if (dragFrom is { } from) { dragFrom = null; if (Tool != Tool.Select) { Commit(from, m); rested = moving == 0 ? m : null; } }
         }
         if (e is InputEventKey { Pressed: true, Echo: false } k)
             switch (k.Keycode)
@@ -422,7 +431,7 @@ public partial class GameScreen : Node3D
                 case >= Key.Key1 and <= Key.Key6: SetSpeed(Speeds[k.Keycode - Key.Key1].speed); break;
                 case Key.M: PickTool(Tool.Move); break;
                 case Key.R: Rot = (Rot + 1) & 3; break;
-                case Key.Escape: if (Tool != Tool.Select) PickTool(Tool.Select); else if (!hud.CloseWindows()) hud.ToggleMenu(); break;
+                case Key.Escape: if (dragFrom is not null && Tool != Tool.Select) { dragFrom = null; Hand.Drop(); Sounds.Play(Sound.Drop); } else if (Tool != Tool.Select) PickTool(Tool.Select); else if (!hud.CloseWindows()) hud.ToggleMenu(); break;
                 case Key.Z when k.CtrlPressed && k.ShiftPressed: Redo(); break;
                 case Key.Z when k.CtrlPressed: Undo(); break;
                 case Key.Y when k.CtrlPressed: Redo(); break;
@@ -457,7 +466,7 @@ public partial class GameScreen : Node3D
         }
         costKey = default; dragFrom = a; WeighUp(b); dragFrom = null;      // settles where the object under the mouse goes
         if (ChangeFor(a, b) is not { } change) return;
-        var before = Layout; Edit(change);
+        var before = Layout; Edit(change); bool ok = Layout != before; if (ok && ghostObject is { } put) Hand.Flash(new(put.X, put.Y, put.W, put.H), PlanView.Tint(Fit.Good) with { A = 1 }); else Hand.Release(ok); Sounds.Play(ok ? Sound.Place : Sound.Refuse);
         if (Layout != before && Tool is Tool.Move or Tool.FireStation) PickTool(Tool == Tool.Move ? Tool.Move : Tool.Select);
     }
 
@@ -534,6 +543,11 @@ public partial class GameScreen : Node3D
             Input.WarpMouse(spot); Input.ParseInputEvent(new InputEventMouseMotion { Position = spot, GlobalPosition = spot });
         }
         if (a.TryGetValue("category", out var cat)) hud.OpenCategory(cat);
+        if (a.ContainsKey("demo"))
+        {   // draws two rooms with a visible mouse, for filming
+            hud.CloseWindows(); var hand = new DemoHand(this, hud); Vector2 On(Vector2 p) => Camera.Cam.UnprojectPosition(new(p.X, 0, p.Y)) * GetViewport().GetScreenTransform().Scale;
+            await hand.Wait(10); await hand.Hit("Room"); await hand.Pull(On, new(62.5f, 20.5f), new(74.5f, 25.5f), new(80.5f, 30.5f)); await hand.Hit("Wall"); await hand.Pull(On, new(70.5f, 21.5f), new(70.5f, 29.5f)); await hand.Hit("Remove"); await hand.Pull(On, new(74.5f, 24.5f), new(80.5f, 30.5f)); await hand.Wait(20); GetTree().Quit(); return;
+        }
         if (a.ContainsKey("nohud")) hud.Visible = false;
         if (a.TryGetValue("panel", out var panel)) { if (Sim is { Finished: true } && !Reviewed) for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); hud.ShowPanel(panel); }
         hud.Refresh(true);
@@ -569,7 +583,7 @@ public partial class GameScreen : Node3D
         if (Career is { } c)
         {
             Expect(Sim is not null && Paused, "the clock is there from the start, paused");
-            await Click(Button("See the offers")); int offers = c.Offers.Count; Expect(offers > 0, "there are offers");
+            await Click(Button("View offers")); int offers = c.Offers.Count; Expect(offers > 0, "there are offers");
             await Click(Button("Accept")); Expect(c.Contracts.Count == 1 && c.Offers.Count == offers - 1, "accept an offer"); Expect(Sim!.Flights.Length == 1, "it flies today");
             if (c.Offers.Count > 0) { await Click(Button("Ask for 10% more")); Expect(c.Offers.Any(o => o.Countered) || c.Offers.Count < offers - 1, "ask for more money"); }
             await Click(Button("Close")); await Click(Button("Grants")); double cash = c.Money;
@@ -599,6 +613,9 @@ public partial class GameScreen : Node3D
             var lane = Layout.Objects.First(o => o.Kind == Kind.Security); Camera.Set(new(lane.Center.X, 0, lane.Center.Y), 0, 60, 60); await Frames(3);
             await Click(Button("Move")); await Click(OnScreen(lane.Center.X, lane.Center.Y)); await Click(OnScreen(lane.Center.X - 6, lane.Center.Y));
             Expect(Layout.Find(lane.Id) is null && Layout.Objects.Count(o => o.Kind == Kind.Security) == 1 && Layout.Objects.First(o => o.Kind == Kind.Security).X < lane.X, "move a security lane");
+            int jobs = Work.Jobs.Count, wide = Sim.Layout.Objects.Count; Camera.Set(new(70, 0, 24), 0, 60, 60); await Frames(3); await Click(Button("Building"));
+            await Click(Starts("Floor")); await Drag(OnScreen(104.5f, 20.5f), OnScreen(107.5f, 22.5f)); await Drag(OnScreen(104.5f, 26.5f), OnScreen(107.5f, 28.5f)); Expect(Paused && Work.Jobs.Count == jobs + 2, "planning a second thing keeps the first");
+            await Click(Button("Undo")); Expect(Work.Jobs.Count == jobs + 1, "undo takes back only the last");
             Save(); var again = SaveFile.LoadCareer(Saves.ReadAirport(slot, false)); Expect(!again.DayLost && again.Work.Jobs.Count == Work.Jobs.Count && again.Sim!.Ticks == Sim.Ticks, "save and load, plans included");
             GD.Print(fails == 0 ? "All controls work." : $"{fails} controls failed."); GetTree().Quit(fails); return;
         }
@@ -615,7 +632,7 @@ public partial class GameScreen : Node3D
         await Click(Button("Close it")); Expect(!Layout.Find(food.Id)!.Open, "close it");
         await Click(Button("Start the day")); Expect(Sim is not null, "start the day");
         await Click(Button("4×")); Expect(Speed == 4, "set the speed");
-        double before = Sim?.Time ?? 0; await Frames(10); Expect(Sim?.Time > before, "time passes");
+        double before = Sim?.Time ?? 0; await ToSignal(GetTree().CreateTimer(0.4), SceneTreeTimer.SignalName.Timeout); Expect(Sim?.Time > before, "time passes");
         await Click(Button("Stop and replan")); Expect(Sim is null, "back to planning");
         GD.Print(fails == 0 ? "All controls work." : $"{fails} controls failed."); GetTree().Quit(fails);
     }

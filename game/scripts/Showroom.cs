@@ -17,7 +17,7 @@ public partial class Showroom : Node3D
     {
         var a = OS.GetCmdlineUserArgs();
         for (int i = 0; i + 1 < a.Length; i += 2) Main.Args[a[i][2..]] = a[i + 1];
-        var day = new Daylight(); AddChild(day);
+        var day = new Daylight { Scenery = false }; AddChild(day);
         var cam = new Camera3D { Fov = 40, Near = 0.2f, Far = 4000, Current = true }; AddChild(cam);
         AddChild(new MeshInstance3D { Mesh = new PlaneMesh { Size = new(4000, 4000) }, Position = new(0, -0.05f, 0), MaterialOverride = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/ground.gdshader") } });
         AddChild(new MeshInstance3D { Mesh = new PlaneMesh { Size = new(420, 260) }, MaterialOverride = new StandardMaterial3D { AlbedoColor = new("85877f"), Roughness = 0.9f } });

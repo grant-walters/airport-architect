@@ -42,6 +42,7 @@ def pchip(xs, ys, x):
 
 class Mesh:
     """Collects pieces. One Mesh becomes one object with up to three materials."""
+    sharp = 38      # edges that bend more than this many degrees stay crisp
 
     def __init__(self, name):
         self.name, self.v, self.f, self.mat, self.uv, self.uv2, self.col = name, [], [], [], [], [], []
@@ -132,7 +133,7 @@ class Mesh:
             u, w = self.uv[l.vertex_index], self.uv2[l.vertex_index]
             uv.data[l.index].uv = (u[0], 1 - u[1])      # glTF flips V back
             uv2.data[l.index].uv = (w[0], 1 - w[1])
-        m.set_sharp_from_angle(angle=math.radians(38))
+        m.set_sharp_from_angle(angle=math.radians(self.sharp))
         ob = bpy.data.objects.new(self.name, m)
         bpy.context.scene.collection.objects.link(ob)
         m.calc_loop_triangles()

@@ -1,0 +1,6 @@
+[
+  {
+    "levels": ["Shed", "Basic", "Comfortable", "Premium", "Luxury"],
+    "spend": [0, 30, 50, 80, 120]
+  }
+]

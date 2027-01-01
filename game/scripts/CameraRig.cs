@@ -9,10 +9,11 @@ public partial class CameraRig : Node3D
     Vector3 focus = new(78, 0, 26), focusNow;
     float yaw, pitch = 0.95f, dist = 88, yawNow, pitchNow, distNow;
     bool turning, dragging;
+    public float Distance => dist;
 
     public override void _Ready()
     {
-        Cam = new Camera3D { Fov = 50, Near = 0.15f, Far = 4000, Current = true };
+        Cam = new Camera3D { Fov = 50, Near = 0.15f, Far = 7500, Current = true };
         AddChild(Cam);
         Snap();
     }
@@ -61,6 +62,8 @@ public partial class CameraRig : Node3D
     {
         if (e is InputEventMouseButton b)
         {
+            // A panel under the mouse keeps the wheel, also when there is nothing left to scroll in it.
+            if (b.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown && GetViewport().GuiGetHoveredControl() is not null) return;
             if (b.ButtonIndex == MouseButton.WheelUp && b.Pressed) dist = Mathf.Max(3, dist * 0.88f);
             if (b.ButtonIndex == MouseButton.WheelDown && b.Pressed) dist = Mathf.Min(620, dist * 1.14f);
             if (b.ButtonIndex == MouseButton.Middle) turning = b.Pressed;

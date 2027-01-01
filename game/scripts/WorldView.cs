@@ -32,8 +32,8 @@ public partial class WorldView : Node3D
         field = BoxBatch.Make(this, shadows: false); fieldGlow = BoxBatch.Make(this, glow: true);
         solid = BoxBatch.Make(this); glow = BoxBatch.Make(this, glow: true); glass = BoxBatch.Make(this, glass: true, shader: "glass"); floors = BoxBatch.Make(this, shadows: false, shader: "floor");
         moving = BoxBatch.Make(this); movingGlow = BoxBatch.Make(this, glow: true); ghost = BoxBatch.Make(this, glow: true); puffs = BoxBatch.Make(this, shadows: false, shader: "puff", flat: true); flames = BoxBatch.Make(this, shadows: false, shader: "flame", flat: true);
-        parked = ThingBatch.Make(this); furniture = ThingBatch.Make(this); traffic = ThingBatch.Make(this);
-        paving = new Paving(); AddChild(paving);
+        outside = ThingBatch.Make(this); parked = ThingBatch.Make(this); furniture = ThingBatch.Make(this); traffic = ThingBatch.Make(this);
+        paving = new Paving(); AddChild(paving); lights = AirfieldLights.Make(this, paving); pools = LightPools.Make(this);
         BuildLight();
         overlayTexture = ImageTexture.CreateFromImage(overlayImage);
         overlay = new MeshInstance3D
@@ -48,13 +48,13 @@ public partial class WorldView : Node3D
 
     void BuildLight()
     {
-        day = new Daylight(); AddChild(day);
-        lamps = LightPoints.Make(this);
+        day = new Daylight(); AddChild(day); var land = new Rect2(-440, -240, 1200, 380); paving.Country(land, 66); day.Horizon!.Farmland(land); AddChild(grove); TownSize = 3;
+        lamps = LightPoints.Make(this); lamps.Mirror(this, paving); Weather.Ground(paving); Weather.Lamps.Add(lights.Hanging); day.Mirror.Show(paving.Ground); day.Mirror.Show((ShaderMaterial)floors.Multimesh.Mesh.SurfaceGetMaterial(0));
         apron = new ApronLights(); AddChild(apron);
         for (int x = 0; x < 8; x++)
             for (int z = 0; z < 4; z++)
             {
-                var l = new OmniLight3D { Position = new(10 + x * 20, 7, 8 + z * 16), OmniRange = 22, OmniAttenuation = 0.8f, LightColor = new("ffe2b8"), ShadowEnabled = false };
+                var l = new OmniLight3D { Position = new(10 + x * 20, 7, 8 + z * 16), OmniRange = 22, OmniAttenuation = 0.8f, LightColor = new("ffcf94"), ShadowEnabled = false };
                 AddChild(l); indoor.Add(l);
             }
     }
@@ -70,7 +70,7 @@ public partial class WorldView : Node3D
 
     public void Rebuild(Layout l)
     {
-        BuildAirfield(l);
+        BuildAirfield(l); var roofed = new bool[W * H]; for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) roofed[y * W + x] = l[x, y] is Tile.Floor or Tile.Wall or Tile.Door; Weather.Shelter(roofed, W, H); Roofed = roofed;
         floors.Begin(); solid.Begin(); glow.Begin(); glass.Begin(); furniture.Begin();
         float wallH = LowWalls ? 0.9f : 3.4f;
         bool Built(int x, int y) => Layout.InLot(x, y) && l[x, y] is Tile.Floor or Tile.Wall or Tile.Door && y < Layout.PavementY;
@@ -219,15 +219,23 @@ public partial class WorldView : Node3D
 
     public void Draw(Simulation? sim, float alpha, float dt)
     {
-        moving.Begin(); movingGlow.Begin(); puffs.Begin(); flames.Begin(); traffic.Begin(); lamps.Begin();
-        if (sim is not null) { DrawCars(sim); DrawVehicles(sim, alpha, dt); DrawBags(sim); DrawPlanes(sim, alpha, dt); DrawFire(sim); }
+        moving.Begin(); movingGlow.Begin(); puffs.Begin(); flames.Begin(); traffic.Begin(); lamps.Begin(); pools.Begin();
+        Weather.Still = dt <= 0; if (sim is not null) { DrawCars(sim); DrawVehicles(sim, alpha, dt); DrawBags(sim); DrawPlanes(sim, alpha, dt); DrawFire(sim, alpha, dt); }
         else { DrawParkedTrucks(); foreach (var n in planes.Values) n.QueueFree(); planes.Clear(); }
-        foreach (var (at, c, size) in fieldLamps) lamps.Add(at, c, size, 1.5f);
         if (Night > 0.05f) apron.AddLamps(lamps);
         foreach (var v in planes.Values) v.AddLamps(lamps);
-        moving.End(); movingGlow.End(); puffs.End(); flames.End(); traffic.End(); lamps.End();
+        moving.End(); movingGlow.End(); puffs.End(); flames.End(); traffic.End(); lamps.End(); pools.End();
     }
-    readonly List<(Vector3 at, Color c, float size)> fieldLamps = [];
+    /// <summary>Tiles with a roof over them, row by row.</summary>
+    public bool[] Roofed = [];
+    readonly Scatter grove = new(170);
+    /// <summary>How big the town on the horizon is, 0 to 6. See <see cref="Horizon.TownSize"/>.</summary>
+    public int TownSize { set => day.Horizon!.TownSize = value; }
+    AirfieldLights lights = null!; LightPools pools = null!; ThingBatch outside = null!;
+    /// <summary>Rain, fog and wind. Only a picture so far.</summary>
+    public Weather Weather => day.Weather;
+    /// <summary>Headlights on the ground in front of a vehicle.</summary>
+    void Beams(Vector2 at, Vector2 face, float front) { if (Night > 0.05f) { face = face.Normalized(); pools.Fan(at + face * front, face, 17, 11, new("fff0d2"), 5); } }
 
     void DrawCars(Simulation sim)
     {
@@ -235,38 +243,78 @@ public partial class WorldView : Node3D
         {
             float slot = Simulation.CurbSlotX(c.Slot), near = Mathf.Clamp(1 - MathF.Abs(c.X - slot) / 14, 0, 1);
             float z = Mathf.Lerp(67.6f, 62.5f, near * near * (3 - 2 * near));
-            traffic.Add(ThingBatch.Car(c.Style), new(c.X, 0.03f, z), new(1, c.Stage == 0 ? -near * (1 - near) * 1.2f : near * (1 - near) * 1.2f), CarColors[c.Style]);
+            traffic.Add(ThingBatch.Car(c.Style), new(c.X, 0.03f, z), new(1, c.Stage == 0 ? -near * (1 - near) * 1.2f : near * (1 - near) * 1.2f), CarColors[c.Style]); Weather.Spray(new(c.X, 0, z), new(1, 0), 14 * (1 - near), 1.8f); Beams(new(c.X, z), new(1, 0), 2.2f);
         }
     }
 
-    /// <summary>
-    /// How a vehicle looks while the simulation moves it in straight lines and square corners. The front eases after the simulated
-    /// point and the back wheels follow the front, so it swings round corners, and backs up when it has to turn round.
-    /// </summary>
-    sealed class Glide
-    {
-        public Vector2 Was, Now, Front, Back; public long Tick = -1;
-        public Vector2 Face => (Front - Back).Normalized();
-        public Vector2 Middle(float wheels) => Front - Face * wheels / 2;
-    }
-    readonly Dictionary<Vehicle, Glide> glides = [];
+    /// <summary>A vehicle's driver, and which trip they are on. See <see cref="Driver"/>.</summary>
+    sealed class Trip { public required Driver Driver; public Job Job; public Flight? Flight; public System.Numerics.Vector2 To; public float Length, Wait; public bool Moving; }
+    readonly List<Driver> driving = []; readonly List<Crosser> crossers = []; readonly RightOfWay giveWay = new();
+    readonly Dictionary<object, Trip> trips = [];
 
-    Glide Drive(Simulation sim, Vehicle v, float wheels, float alpha, float dt)
+    static float Remaining(System.Numerics.Vector2 pos, List<System.Numerics.Vector2> route) { float d = 0; foreach (var p in route) { d += System.Numerics.Vector2.Distance(pos, p); pos = p; } return d; }
+
+    /// <summary>Everything that ground vehicles steer round right now.</summary>
+    DriveSpace Obstacles(Simulation sim, object me)
     {
-        var at = new Vector2(v.Pos.X, v.Pos.Y); var face = new Vector2(v.Face.X, v.Face.Y).Normalized();
-        if (!glides.TryGetValue(v, out var g) || g.Now.DistanceTo(at) > 25) glides[v] = g = new Glide { Was = at, Now = at, Front = at + face * wheels / 2, Back = at - face * wheels / 2, Tick = sim.Ticks };
-        if (g.Tick != sim.Ticks) { g.Was = g.Now; g.Now = at; g.Tick = sim.Ticks; }
-        var aim = g.Was.Lerp(g.Now, alpha) + g.Face * wheels / 2;
-        var next = g.Front.Lerp(aim, 1 - MathF.Exp(-dt * 3.2f));
-        // Turning is limited by how far it rolls, as with real wheels.
-        g.Front = next; var back = next - (next - g.Back).Normalized() * wheels;
-        g.Back = back.IsFinite() ? back : g.Back;
-        return g;
+        var space = new DriveSpace { Open = p => !(p.X is > 0 and < Layout.W && p.Y is > 0 and < Layout.H) && (paving.Depth(Surface.Apron, p.X, p.Y) > -0.8f || paving.Depth(Surface.Road, p.X, p.Y) > -0.8f || paving.Depth(Surface.Taxiway, p.X, p.Y) > -0.8f) };
+        foreach (var m in Driving.Masts(sim.Layout.Stands)) space.Posts.Add((m, 1.15f));
+        foreach (var p in sim.Planes)
+        {   // the bodies of parked planes; wings are high enough to pass under
+            if (p.Flight.Phase != FlightPhase.AtStand) continue;
+            var f = PlaneFacts.Of(p.Flight.Plan.Type.Shape); var ahead = new System.Numerics.Vector2(MathF.Cos(p.Heading), MathF.Sin(p.Heading)); float nose = PlaneView.NoseAhead(p), wide = MathF.Min(2, f.Length * 0.06f);
+            for (float d = wide; d < f.Length; d += wide * 1.5f) space.Posts.Add((p.Pos + ahead * (nose - d), wide));
+            if (!p.Flight.Plan.Private && !p.Flight.DoorsClosed) { var door = Airfield.PlaneDoor(p.Flight.Plan); float x = Layout.StandX(p.Flight.Plan.Stand) - f.Door.X; for (int i = 0; i < 3; i++) space.Posts.Add((new(x + 2 + i * 1.7f, door.Y), 1.1f)); }     // and the stairs
+        }
+        foreach (var (who, t) in trips)
+        {
+            if (who == me || t.Driver.Left > 1) continue;
+            var d = t.Driver; for (float x = -d.Shape.Back + d.Shape.Half; x < d.Shape.Front; x += 1.6f) space.Posts.Add((d.Now.At + d.Now.Face * x, d.Shape.Half));
+        }
+        return space;
+    }
+
+    Driver Drive(Simulation sim, Vehicle v, float alpha, float dt)
+    {
+        var bay = Driving.Bay(sim.Vehicles.IndexOf(v)); System.Numerics.Vector2 Shown(System.Numerics.Vector2 p) => System.Numerics.Vector2.Distance(p, v.Home) < 3 ? bay : p;
+        void Put(Driver who) { var p = Shown(v.Pos); who.Put(p, p == bay ? new(-1, 0) : v.Face); }
+        if (!trips.TryGetValue(v, out var t)) { trips[v] = t = new Trip { Driver = new(VehicleShape.Of(v.Kind)) }; Put(t.Driver); }
+        var d = t.Driver; float left = Remaining(v.Pos, v.Route);
+        if (v.Route.Count > 0 && (!t.Moving || t.Job != v.Job || t.Flight != v.Flight || t.To != v.Route[^1]))
+        {   // a new trip
+            if (d.Left < 1 && System.Numerics.Vector2.Distance(d.Middle, v.Pos) > 30) Put(d);
+            var to = Shown(v.Route[^1]); d.Go(Driving.Lane(Shown(v.Pos), to), to, Driving.Facing(to), Obstacles(sim, v), cut: t.Moving, aside: true);
+            (t.Job, t.Flight, t.To, t.Length) = (v.Job, v.Flight, v.Route[^1], MathF.Max(left, 0.1f));
+        }
+        t.Moving = v.Route.Count > 0;
+        float done = !t.Moving ? 1 : 1 - MathF.Max(0, left - alpha * Tuning.VehicleSpeed * Tuning.Tick) / t.Length;
+        d.Advance(dt, done, v.Job == Job.Push && v.Working ? 3 : 1);
+        return d;
+    }
+
+    /// <summary>People between the gates and the planes, and planes on the move. Vehicles stop for both.</summary>
+    void Crossers(Simulation sim)
+    {
+        crossers.Clear();
+        for (int i = 0; i < sim.Crowd.High; i++)
+        {
+            if (sim.P[i].State is not (PState.WalkingToPlane or PState.LeavingPlane) || sim.Crowd.Mode[i] == Move.None || sim.Crowd.Hidden[i]) continue;
+            var at = new System.Numerics.Vector2(sim.Crowd.X[i], sim.Crowd.Y[i]); if (at.X is > 0 and < Layout.W && at.Y is > 0 and < Layout.H) continue;
+            crossers.Add(new(at, 0.8f, 8));
+        }
+        foreach (var p in sim.Planes)
+        {
+            if (p.Flight.Phase is not (FlightPhase.TaxiIn or FlightPhase.Pushback or FlightPhase.TaxiOut)) continue;
+            var f = PlaneFacts.Of(p.Flight.Plan.Type.Shape); var ahead = new System.Numerics.Vector2(MathF.Cos(p.Heading), MathF.Sin(p.Heading)); float nose = PlaneView.NoseAhead(p), wide = MathF.Min(2, f.Length * 0.06f);
+            for (float d = p.Flight.Phase == FlightPhase.Pushback ? 0 : -8; d < f.Length + (p.Flight.Phase == FlightPhase.Pushback ? 8 : 0); d += 3) crossers.Add(new(p.Pos + ahead * (nose - d), wide + 1, 25));      // and a little of the way it is going
+        }
     }
 
     void DrawVehicles(Simulation sim, float alpha, float dt)
     {
-        if (glides.Count > sim.Vehicles.Count) foreach (var gone in new List<Vehicle>(glides.Keys)) if (!sim.Vehicles.Contains(gone)) glides.Remove(gone);
+        if (trips.Count > sim.Vehicles.Count + sim.FireTrucks.Count) foreach (var gone in new List<object>(trips.Keys)) if (!(gone is Vehicle v ? sim.Vehicles.Contains(v) : sim.FireTrucks.Contains((FireTruck)gone))) trips.Remove(gone);
+        driving.Clear(); foreach (var t in trips.Values) driving.Add(t.Driver);
+        Crossers(sim); giveWay.Decide(dt, driving, crossers);
         foreach (var v in sim.Vehicles)
         {
             var m = v.Kind switch { VehicleKind.FuelTruck => "fuel_truck", VehicleKind.BagCart => "bag_cart", _ => "tug" };
@@ -275,14 +323,13 @@ public partial class WorldView : Node3D
             {   // the tug stays on the nose while it pushes
                 var ahead = new System.Numerics.Vector2(MathF.Cos(pushed.Heading), MathF.Sin(pushed.Heading));
                 var nose = planes.TryGetValue(pushed, out var view) ? new System.Numerics.Vector2(view.Position.X, view.Position.Z) : pushed.Pos;
-                pos = nose + ahead * (PlaneView.NoseAhead(pushed) + 1.6f); face = -ahead; v.Pos = pos; v.Face = face; glides.Remove(v);
+                pos = nose + ahead * (PlaneView.NoseAhead(pushed) + 1.6f); face = -ahead; v.Pos = pos; v.Face = face; trips.Remove(v);
             }
             else
             {
-                float wheels = v.Kind switch { VehicleKind.FuelTruck => 4.8f, VehicleKind.BagCart => 3.4f, _ => 2.9f };
-                var g = Drive(sim, v, wheels, alpha, dt); var m2 = g.Middle(wheels); var f2 = g.Face; pos = new(m2.X, m2.Y); face = new(f2.X, f2.Y);
+                var d = Drive(sim, v, alpha, dt); pos = d.Middle; face = d.Now.Face; Weather.Spray(new(pos.X, 0, pos.Y), new(face.X, face.Y), d.Speed);
             }
-            traffic.Add(m, new(pos.X, 0.03f, pos.Y), new(face.X, face.Y));
+            traffic.Add(m, new(pos.X, 0.03f, pos.Y), new(face.X, face.Y)); Beams(new(pos.X, pos.Y), new(face.X, face.Y), 3.6f);
             for (int i = 0; i < Math.Min(8, (v.Bags + 5) / 6); i++)
             {   // a few cases on the trailer show how full it is
                 var side = new Vector2(-face.Y, face.X); var at = new Vector2(pos.X, pos.Y) - new Vector2(face.X, face.Y) * (0.4f + (i % 4 - 1.5f) * 0.6f) + side * (i / 4 * 0.7f - 0.35f);
@@ -290,8 +337,13 @@ public partial class WorldView : Node3D
             }
         }
         foreach (var f in sim.Flights)
-            if (f.Phase == FlightPhase.AtStand && !f.DoorsClosed && !f.Plan.Private)
-            {   // stairs reach the door sill; private planes carry their own step
+            if (f.Phase == FlightPhase.AtStand && !f.DoorsClosed && f.Plan.Private)
+            {   // they fold down their own steps; the smallest have a step on the wing or the wheel instead
+                var d = Airfield.PlaneDoor(f.Plan); var door = PlaneFacts.Of(f.Plan.Type.Shape).Door;
+                if (door.Y > 1.05f) traffic.Add("airstairs", new(Layout.StandX(f.Plan.Stand) - door.X - 0.03f, 0, d.Y), new(0, -1), null, door.Y);
+            }
+            else if (f.Phase == FlightPhase.AtStand && !f.DoorsClosed)
+            {   // stairs reach the door sill
                 var d = Airfield.PlaneDoor(f.Plan); var door = PlaneFacts.Of(f.Plan.Type.Shape).Door; float k = door.Y / 3.2f;
                 if (k > 0.35f) traffic.Add("stairs", new(Layout.StandX(f.Plan.Stand) - door.X + 1.25f * k, 0, d.Y), new(-1, 0), null, k);
             }
@@ -351,6 +403,7 @@ public partial class WorldView : Node3D
         foreach (var (p, n) in new List<KeyValuePair<Plane, PlaneView>>(planes)) if (!sim.Planes.Contains(p)) { n.QueueFree(); planes.Remove(p); }
         foreach (var p in sim.Planes)
         {
+            if (p.Speed > 12 && p.Height <= 0.1f) Weather.Spray(new(p.Pos.X, 0, p.Pos.Y), new(MathF.Cos(p.Heading), MathF.Sin(p.Heading)), p.Speed * 0.6f, 3, 2.6f);
             if (!planes.TryGetValue(p, out var node)) { planes[p] = node = PlaneView.Make(p); AddChild(node); node.Position = PlaneAt(p); node.Rotation = new(0, MathF.Atan2(-MathF.Cos(p.Heading), -MathF.Sin(p.Heading)), 0); }
             float fx = MathF.Cos(p.Heading), fz = MathF.Sin(p.Heading), yaw = MathF.Atan2(-fx, -fz);
             // Drawn between the last two steps, so it rolls evenly at any speed.
