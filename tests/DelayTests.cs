@@ -33,4 +33,22 @@ public class DelayTests
         for (int i = 0; i < 3 * 72000; i++) { a.Step(); foreach (var x in a.Trips) if (x.Visitor && x.Ready > 0 && x.Spot == t.Id && seen.Add(x.Id)) walks.Add(x.Walked); }
         Assert.NotEmpty(walks); Assert.All(walks, w => Assert.InRange(w, r.Walk - 2, r.Walk + 2));
     }
+
+    /// <summary>The careless player books flights so close together that planes are often still out. Then the walk is not to blame.</summary>
+    [Fact]
+    public void A_plane_that_was_still_out_is_not_blamed_on_the_walk()
+    {
+        int back = 0;
+        foreach (int seed in new[] { 1, 2, 3, 4, 5, 6 })
+        {
+            var a = Aerodrome.New("Port Merrow", "PMR", seed); var player = new FieldPlayer(a, false); FieldNews? last = null;
+            while (a.Day <= 8)
+            {
+                a.Step(); player.Think(); if (a.News.LastOrDefault() is not { } n || n == last) continue; last = n;
+                Assert.DoesNotContain("Walk to", n.Text); Assert.DoesNotContain("people arrived late", n.Text); if (n.Text.Contains("wasn't back in time")) back++;
+            }
+            Assert.Empty(a.Far);
+        }
+        Assert.True(back > 0);
+    }
 }

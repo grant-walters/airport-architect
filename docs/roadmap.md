@@ -35,7 +35,7 @@ Each step should end with a version that is playable and worth keeping. If the p
 - Comfort levels, short notice, prices, what guests spend and star rules are first guesses.
 - At average goodwill, each comfort step with the stands and runway it needs pays for itself in 6 to 8 days. `SimRunner executive payback` measures it.
 - An automatic player that answers requests carelessly finishes about as fast as a careful one, so good answers may matter too little.
-- Players draw their own terminal, room by room. Nobody has played with that yet, and all its numbers are guesses: prices, sizes, how many seats each level needs.
+- Players draw their own terminal: a building, walls, rooms, floors and furniture. Nobody has played with that yet, and all its numbers are guesses: prices, sizes, how much space guests need, what floors do.
 - An airport can have only one private terminal, on one floor. While it's being changed all of it stays in use, and the change appears at once when it's done.
 - Guests walk to a seat and wait. They don't yet get up for a coffee or the toilet, and don't mind noise or the view.
 - Walls run along the two directions of the grid only.

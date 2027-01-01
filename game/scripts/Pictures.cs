@@ -26,7 +26,7 @@ public static class Pictures
         "help" => "<circle cx='12' cy='12' r='9'/><path d='M9.500 9.500c0-3.500 5.200-3.200 5.200 0 0 2-2.700 2.200-2.700 4.200M12 17v.4'/>",
         "guests" => "<path d='M4 12a3 3 0 0 1 3 3v2h10v-2a3 3 0 0 1 3-3M6 12V8a3 3 0 0 1 3-3h6a3 3 0 0 1 3 3v4M4 12v7h16v-7M7 19v2M17 19v2'/>",
         "private" => "<path d='M12 3c1.200 1.500 1.500 3 1.500 5v2l7.500 4v2l-7.500-2v4l2.500 2v1.500L12 20.500l-4 1V20l2.500-2v-4L3 16v-2l7.500-4V8c0-2 .3-3.500 1.500-5z'/>",
-        "redo" => "<path d='M16 5l4 4-4 4M20 9H10a6 6 0 0 0 0 12h4'/>", "rooms" => "<path d='M3 4h18v16H3zM12 4v6M12 14v6M3 12h5'/>",
+        "redo" => "<path d='M16 5l4 4-4 4M20 9H10a6 6 0 0 0 0 12h4'/>", "floors" => "<path d='M3 8l9-5 9 5-9 5zM3 12.500l9 5 9-5M3 17l9 5 9-5'/>", "rooms" => "<path d='M3 4h18v16H3zM12 4v6M12 14v6M3 12h5'/>",
         "undo" => "<path d='M8 5L4 9l4 4M4 9h10a6 6 0 0 1 0 12h-4'/>",
         "menu" => "<path d='M4 6h16M4 12h16M4 18h16'/>",
         "open" => "<path d='M6 9l6 6 6-6'/>", "closed" => "<path d='M9 6l6 6-6 6'/>",
@@ -71,6 +71,11 @@ public static class Pictures
             switch (id) { case "lounge": Put("sofa", 12, 13, 0); Put("armchair", 14, 11, 3); Put("plant", 14, 13, 0); break; case "kitchen": Put("stove", 12, 13, 0); Put("counter", 10, 13, 0); break; case "quiet": Put("armchair", 11, 13, 0); Put("armchair", 13, 13, 0); Put("plant", 12, 13, 0); break; case "private": Put("table", 11, 11, 0); break; }
             Inside(h, id == "hall" ? 14 : 12.5f); return picture;
         }
+        if (id is "build" or "wall" or "box" or "clear")
+        {
+            var h = new Hall(); h.Build(10, 10, 15, 14); if (id == "wall") h.Line(13, 10, 13, 15); else if (id == "box") h.Box(12, 12, 15, 14); else if (id == "clear") { h.Line(13, 10, 13, 11); h.Line(13, 14, 13, 15); } else h.Put("door", 12, 10, 0); Inside(h, 15); return picture;
+        }
+        if (HallPlan.Floor(id) >= 0) { var h = new Hall(); h.Build(10, 10, 13, 12); h.Lay(id, 10, 10, 13, 12); var v = HallView.Make(view); v.Set(1, 0, 0.3f); v.Show(h, true); var c = Hall.Corner(10, 10); v.Position = new(-c.X - 2, 0, -c.Y - 1.5f); Look(view, 9, 0); return picture; }
         var d = HallPlan.Fitting(id); float wide = MathF.Max(d.W, d.H); view.AddChild(new MeshInstance3D { Mesh = FieldModels.Get(id == "car" ? "hall_car_door" : "hall_" + id), RotationDegrees = new(0, 20, 0) }); Look(view, id == "door" ? 6.5f : id == "car" ? 11 : 2.6f + wide * 2.1f, id is "door" or "car" ? 1.1f : 0.45f); return picture;
     }
 

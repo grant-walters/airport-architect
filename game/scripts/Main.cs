@@ -198,7 +198,10 @@ public partial class Main : Node
             if (jets.ButtonPressed)
             {   // some take a few seconds to get ready, so the work happens on another core
                 string called = name.Text, letters = code.Text, slot = Saves.NewSlot(letters.Trim().ToUpperInvariant()), with = title; Page("Getting the airport ready", chosen.About);
-                System.Threading.Tasks.Task.Run(() => { var made = chosen.Make(called, letters, luck, with); Callable.From(() => { var f = new FieldScreen(this, made, slot); Show(f); f.Save(); }).CallDeferred(); }); return;
+                System.Threading.Tasks.Task.Run(() => { 
+                    AirportSim.Aerodrome? made = null; string why = ""; try { made = chosen.Make(called, letters, luck, with); } catch (Exception e) { why = e.Message; }
+                    Callable.From(() => { if (made is null) { GD.PrintErr(why); Item(Page("That scenario couldn't be made", why), "Back", "", ShowMenu); return; } var f = new FieldScreen(this, made, slot); Show(f); f.Save(); }).CallDeferred();
+                }); return;
             }
             if (campaign.ButtonPressed) { var f = new FieldScreen(this, AirportSim.Aerodrome.New(name.Text, code.Text, luck, title), Saves.NewSlot(code.Text.Trim().ToUpperInvariant())); Show(f); f.Save(); return; }
             var c = AirportSim.Career.New(name.Text, code.Text, sand ? AirportSim.GameMode.Sandbox : AirportSim.GameMode.Campaign,

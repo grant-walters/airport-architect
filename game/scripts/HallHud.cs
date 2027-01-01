@@ -6,35 +6,44 @@ using Godot;
 
 namespace AirportGame;
 
-/// <summary>The panels for designing a terminal: cards for rooms and furniture, and a checklist with the price and the Build button.</summary>
+/// <summary>The panels for designing a terminal: cards for walls, rooms, floors and furniture, and a checklist with the price and the Build button.</summary>
 public partial class FieldHud
 {
     readonly List<(SoftButton b, string piece)> pieces = []; readonly List<(SoftButton b, string shelf)> shelves = []; PanelContainer mainDock = null!, designDock = null!; SoftButton undoDesign = null!, redoDesign = null!;
-    static readonly string[] Shelves = ["Rooms", "Furniture"];
+    static readonly string[] Shelves = ["Building", "Rooms", "Floors", "Furniture"];
 
     void MakeDesignDock()
     {
         designDock = Ui.Glass(new PanelContainer { SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter, Visible = false }); bottom.AddChild(designDock); var row = new HBoxContainer(); row.AddThemeConstantOverride("separation", 6); designDock.AddChild(row);
         void Tool(string name, string icon, string tip, string piece) { var b = WithIcon(Ui.Button(name, () => g.Hold(piece), true), icon); Tall(b); b.Name = "Design" + name; b.TooltipText = tip; row.AddChild(b); pieces.Add((b, piece)); }
-        Tool("Move", "move", "Move furniture and doors (M)", ""); Tool("Erase", "remove", "Erase pieces and floor (X)", "erase"); row.AddChild(new VSeparator());
-        foreach (string s in Shelves) { var b = WithIcon(Ui.Button(s, () => OpenShelf(s), true), s == "Rooms" ? "rooms" : "guests"); Tall(b); b.TooltipText = "Next menu: B"; row.AddChild(b); shelves.Add((b, s)); }
+        Tool("Move", "move", "Move furniture and doors (M)", ""); Tool("Erase", "remove", "Erase pieces, walls and building (X)", "erase"); row.AddChild(new VSeparator());
+        foreach (string s in Shelves) { var b = WithIcon(Ui.Button(s, () => OpenShelf(s), true), s switch { "Building" => "buildings", "Rooms" => "rooms", "Floors" => "floors", _ => "guests" }); Tall(b); b.TooltipText = "Next menu: B"; row.AddChild(b); shelves.Add((b, s)); }
         row.AddChild(new VSeparator()); undoDesign = WithIcon(Ui.Button("Undo", g.UndoDesign), "undo"); undoDesign.TooltipText = "Ctrl+Z"; redoDesign = WithIcon(Ui.Button("Redo", g.RedoDesign), "redo"); redoDesign.TooltipText = "Ctrl+Y"; foreach (var b in new[] { undoDesign, redoDesign }) { Tall(b); row.AddChild(b); }
         undoDesign.Name = "UndoDesign"; redoDesign.Name = "RedoDesign"; fixedPieces = pieces.Count;
     }
     int fixedPieces; string shelfNow = "";
-    public void OpenDesign() { category = ""; OpenShelf("Rooms", false); }
-    public void NextShelf() => OpenShelf(shelfNow == "Rooms" ? "Furniture" : "Rooms");
+    public void OpenDesign() { category = ""; OpenShelf("Building", false); }
+    /// <summary>Opens the menu this piece is in.</summary>
+    public void ShelfOf(string piece) { string s = FieldScreen.IsRoom(piece) ? "Rooms" : HallPlan.Floor(piece) >= 0 ? "Floors" : piece is "build" or "wall" or "box" or "clear" or "door" or "car" ? "Building" : piece is "" or "erase" ? shelfNow : "Furniture"; if (s != shelfNow) OpenShelf(s, false); }
+    public void NextShelf() => OpenShelf(Shelves[(Array.IndexOf(Shelves, shelfNow) + 1) % Shelves.Length]);
     void OpenShelf(string name, bool drop = true)
     {
         if (drop) g.Hold(""); shelfNow = name; NewShelf(name); pieces.RemoveRange(fixedPieces, pieces.Count - fixedPieces);
         void Pick(string id, string label, string price, string tip)
         {
-            var b = PictureCard(label, price, tip, Pictures.Piece(id, new(112, 60), this), () => g.Hold(id), new(122, 110)); b.Name = "Piece" + id; items.AddChild(b); pieces.Add((b, id));
+            var b = PictureCard(label, price, tip, Pictures.Piece(id, name == "Furniture" ? new(92, 56) : new(112, 60), this), () => g.Hold(id), name == "Furniture" ? new(100, 106) : new(122, 110)); b.Name = "Piece" + id; items.AddChild(b); pieces.Add((b, id));
         }
-        var p = HallPlan.Now; foreach (var r in p.Rooms.OrderBy(r => r.Id switch { "lounge" => 0, "hall" => 1, _ => 2 })) if (name == "Rooms") Pick(r.Id, r.Name, $"${r.Cost + p.FloorCost:F0} / m²", r.Help);
-        if (name == "Rooms") items.AddChild(new VSeparator());
-        foreach (var f in p.Fittings.Where(f => f.Door == (name == "Rooms"))) Pick(f.Id, f.Name, $"${f.Cost:N0}", $"{f.Help}{(f.Wage > 0 ? $"\n{f.Staff}: {Ui.Money(f.Wage)}/day" : "")}{(f.In is { } where && f.Id != "plant" && name == "Furniture" ? $"\nRoom: {string.Join(" or ", where.Select(k => HallPlan.Room(k).Name.ToLowerInvariant()))}" : "")}");
-        items.AddChild(about); aboutNothing = about.Text = name == "Rooms" ? "Drag to draw rooms. Walls are added for you." : "Click to place one, drag to place a row.";
+        var p = HallPlan.Now; void Fittings(bool doors) { foreach (var f in p.Fittings.Where(f => f.Door == doors)) Pick(f.Id, f.Name, $"${f.Cost:N0}", $"{f.Help}{(f.Wage > 0 ? $"\n{f.Staff}: {Ui.Money(f.Wage)}/day" : "")}{(f.In is { } where && f.Id != "plant" && !doors ? $"\nRoom: {string.Join(" or ", where.Select(k => HallPlan.Room(k).Name.ToLowerInvariant()))}" : "")}"); }
+        switch (name)
+        {
+            case "Building":
+                Pick("build", "Building", $"${p.BuildingCost} / m²", "Outside walls, a roof and bare concrete. Start inside a room to extend it, floor included."); items.AddChild(new VSeparator());
+                Pick("wall", "Wall", "Free", "Drag a straight line inside the building. Doors go in walls."); Pick("box", "Walled room", "Free", "Four walls at once."); Pick("clear", "Remove walls", "Free", "Rooms that open up to each other become one."); items.AddChild(new VSeparator()); Fittings(true); break;
+            case "Rooms": foreach (var r in p.Rooms.OrderBy(r => r.Id switch { "lounge" => 0, "hall" => 9, _ => 2 })) Pick(r.Id, r.Name, "", r.Help); break;
+            case "Floors": foreach (var f in p.Floors) Pick(f.Id, f.Name, f.Cost > 0 ? $"${f.Cost:F0} / m²" : "Free", f.Help); break;
+            default: Fittings(false); break;
+        }
+        items.AddChild(about); aboutNothing = about.Text = name switch { "Building" => "Drag out the building, then divide it with walls.", "Rooms" => "Click a walled-off part to say what it's for.", "Floors" => "Click to lay a whole room, or drag over a part.", _ => "Click to place one, drag to place a row." };
     }
 
     void UpdateDesign()
@@ -53,11 +62,11 @@ public partial class FieldHud
         Checklist(v, r, 326); if (r.Closed is { } closed && !d.Empty && r.Level > 0) v.AddChild(Wide(closed, 14, Ui.Bad, 326));
         if (!d.Empty)
         {
-            v.AddChild(new HSeparator()); var (cost, hours, back) = Hall.Change(A.Terminal?.Hall, d); v.AddChild(Pair("Seats", $"{r.Seats}")); v.AddChild(Pair("Floor", $"{d.Area} m²")); v.AddChild(Pair("Running costs", $"{Ui.Money(d.Wages + d.Upkeep)}/day")); if (hours > 0) v.AddChild(Pair("Build time", $"{Hours(hours / Math.Min(A.Terminal is null ? ThingDef.Get(ThingKind.Terminal).Crew : 6, A.Trucks.Count * FieldTuning.BuildersPerTruck))}")); if (back > 0) v.AddChild(Pair("Refund", Ui.Money(back)));
+            v.AddChild(new HSeparator()); var (cost, hours, back) = Hall.Change(A.Terminal?.Hall, d); v.AddChild(Pair("Seats", $"{r.Seats}")); v.AddChild(Pair("Size", $"{d.Area} m²")); v.AddChild(Pair("Running costs", $"{Ui.Money(d.Wages + d.Upkeep)}/day")); if (hours > 0) v.AddChild(Pair("Build time", $"{Hours(hours / Math.Min(A.Terminal is null ? ThingDef.Get(ThingKind.Terminal).Crew : 6, A.Trucks.Count * FieldTuning.BuildersPerTruck))}")); if (back > 0) v.AddChild(Pair("Refund", Ui.Money(back)));
             var no = A.CantBuild(d); bool poor = cost > A.Money; var build = Ui.Main(Ui.Button(cost > 0 ? $"Build {Ui.Money(cost)}" : "Build", g.BuildDesign)); build.Name = "BuildDesign"; build.CustomMinimumSize = new(150, 36); build.Disabled = no is not null || poor; build.TooltipText = no ?? (poor ? $"You have {Ui.Money(MathF.Max(0, A.Money))}" : !r.Usable ? "Guests can't use it yet" : "");
             var reset = Ui.Button("Reset", g.ResetDesign); reset.Disabled = !g.Changed; reset.TooltipText = A.Terminal is null ? "Clear the plan" : "Undo all changes"; v.AddChild(new Control { CustomMinimumSize = new(0, 2) }); v.AddChild(Row(build, reset, Ui.Button("Close", () => g.EndDesign()))); if (poor) v.AddChild(Wide($"Not enough money: {Ui.Money(cost - A.Money)} short", 14, Ui.Bad, 326));
         }
-        else v.AddChild(Row(Ui.Button("Ready-made", ReadyMade), Ui.Button("Close", () => g.EndDesign())));
+        else v.AddChild(g.Reordering ? Ui.Button("Close", () => g.EndDesign()) : Row(Ui.Button("Ready-made", ReadyMade), Ui.Button("Close", () => g.EndDesign())));
         right.AddChild(Card(v)); right.AddChild(new HSeparator());
     }
     void ReadyMade() { g.EndDesign(false); OpenCategory("Private jets"); g.Pick(FieldTool.Thing, ThingKind.Terminal); }

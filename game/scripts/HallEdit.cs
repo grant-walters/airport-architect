@@ -8,22 +8,25 @@ using V2 = System.Numerics.Vector2;
 namespace AirportGame;
 
 /// <summary>
-/// Designing the terminal: rooms are dragged out on squares of one metre, doors snap to walls and furniture turns its back to them. All of it is a plan
+/// Designing the terminal: the building is dragged out on squares of one metre, walls divide it, and a click says what a
+/// walled-off part is for. Doors snap to walls and furniture turns its back to them. All of it is a plan
 /// that costs nothing until the player presses Build. The panels for it are in HallHud.
 /// </summary>
 public partial class FieldScreen
 {
     /// <summary>The plan being drawn, or null when no one is designing. Every change makes a new one, so an old one is never touched.</summary>
     public Hall? Draft; public bool Designing => Draft is not null;
-    /// <summary>What is in the hand: nothing (pick things up), "erase", or the name of a room or a piece of furniture.</summary>
+    /// <summary>What is in the hand: nothing (pick things up), a tool ("build", "wall", "box", "clear", "erase"), or the name of a room, a floor or a piece of furniture.</summary>
     public string Piece = "";
     readonly Stack<Hall> undone = new(), past = new(); Hall? basis; (Hall? basis, Hall? order, Hall draft)? kept; Work? taken; int takenAt; (Hall? draft, string piece, Vector2I from, Vector2I to, Hall next, string? why) painted; Fitting? lifted; Hall? without; Vector2I? squareFrom; V2 squareAt; bool pulled; int pieceRot;
+    /// <summary>Whether the plan is an order that was taken back for a change.</summary>
+    public bool Reordering => taken is not null;
     public bool CanUndo => past.Count > 0; public bool CanRedo => undone.Count > 0; public bool Changed => Draft is { } d && Hall.Change(basis, d) is not (0, 0, 0);
     (Hall? hall, int ground, int jobs, HallReport? report) judged;
     /// <summary>What the plan would be good for.</summary>
     public HallReport Judged { get { if (judged.hall != Draft || judged.ground != A.GroundVersion || judged.jobs != A.Jobs.Count) judged = (Draft, A.GroundVersion, A.Jobs.Count, A.Judge(Draft!)); return judged.report!; } }
 
-    public static bool IsRoom(string piece) => HallPlan.Now.Rooms.Exists(r => r.Id == piece); static bool IsFitting(string piece) => HallPlan.Now.Fittings.Exists(f => f.Id == piece);
+    public static bool IsRoom(string piece) => HallPlan.Now.Rooms.Exists(r => r.Id == piece); static bool IsFloor(string piece) => HallPlan.Floor(piece) >= 0; static bool IsWall(string piece) => piece is "wall" or "clear"; static bool IsFitting(string piece) => HallPlan.Now.Fittings.Exists(f => f.Id == piece);
 
     /// <summary>Starts designing: the terminal there is, a plan that was left lying, or an empty one.</summary>
     public void Design()
@@ -35,7 +38,7 @@ public partial class FieldScreen
             taken = job; takenAt = A.Jobs.IndexOf(job); var order = job.Thing!.Hall!; open = kept is { } mine && mine.basis == A.Terminal?.Hall && mine.order == order ? mine.draft : order.Copy(); A.Withdraw(job);
         }
         else if (A.Terminal is { } home && A.Jobs.Exists(j => j.Thing?.Id == home.Id)) { Say("Work is already ordered."); return; }
-        Pick(FieldTool.Select); Chosen = 0; hud.Close(); basis = A.Terminal?.Hall; if (open is null && kept is { } gone && gone.basis != basis) Say("The terminal has changed since, so your old plan is gone."); Draft = open ?? (kept is { } k && k.basis == basis ? k.draft : basis?.Copy() ?? new Hall()); kept = null; past.Clear(); undone.Clear(); lifted = null; squareFrom = null; Piece = Draft.Empty ? "lounge" : "";
+        Pick(FieldTool.Select); Chosen = 0; hud.Close(); basis = A.Terminal?.Hall; if (open is null && kept is { } gone && gone.basis != basis) Say("The terminal has changed since, so your old plan is gone."); Draft = open ?? (kept is { } k && k.basis == basis ? k.draft : basis?.Copy() ?? new Hall()); kept = null; past.Clear(); undone.Clear(); lifted = null; squareFrom = null; Piece = Draft.Empty ? "build" : "";
         if (!Draft.Empty) { var c = Hall.Corner(Draft.X, Draft.Y) + new V2(Draft.W, Draft.H) / 2; Camera.LookAtPlace(new(c.X, c.Y), 52); } else if (Camera.Distance > 95) { var (w, h) = (GetViewport().GetVisibleRect().Size.X / 2, GetViewport().GetVisibleRect().Size.Y / 2); var at = Camera.Ground(new(w, h)); Camera.LookAtPlace(new(at.X, at.Y), 85); }
         hud.OpenDesign(); hud.Refresh();
     }
@@ -44,10 +47,10 @@ public partial class FieldScreen
         if (Draft is not { } d) return; bool drawn = Changed;
         if (keep && taken is not null)
         {   // it was ordered already, so that order goes back in line
-            var order = taken.Thing!.Hall!; bool same = Hall.Change(order, d) is (0, 0, 0); A.Resume(taken, takenAt); Say(same ? "Order unchanged." : "Changes not ordered. Your earlier order still stands."); if (!same) kept = (basis, order, d);
+            var order = taken.Thing!.Hall!; bool same = Hall.Change(order, d) is (0, 0, 0); A.Resume(taken, takenAt); Say(same ? "Order unchanged." : "Changes not ordered. Your earlier order still stands."); if (!same && !d.Empty) kept = (basis, order, d);
         }
         else if (keep && drawn) { kept = (basis, null, d); Say("Plan kept until you quit."); }
-        taken = null;
+        taken = null; ShowNames(null);
         Draft = null; Piece = ""; lifted = null; squareFrom = null; hud.OpenCategory(""); hud.Refresh();
     }
     public void BuildDesign()
@@ -68,6 +71,28 @@ public partial class FieldScreen
     static Rect2 Area(Vector2I a, Vector2I b) => Area(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y), Math.Abs(a.X - b.X) + 1, Math.Abs(a.Y - b.Y) + 1);
     static Vector2 Flat(V2 v) => new(v.X, v.Y);
     Vector2I Square() { var (x, y) = Hall.SquareOf(Mouse()); return new(x, y); }
+    /// <summary>The corner of squares nearest to the mouse, for walls.</summary>
+    static Vector2I CornerAt(V2 at) => new((int)MathF.Round(at.X - Grounds.X0), (int)MathF.Round(at.Y - Grounds.Y0));
+    /// <summary>The square or corner at the mouse. A click that slips a little stays a click.</summary>
+    Vector2I Aim() => squareFrom is { } from && V2.Distance(Mouse(), squareAt) < 0.4f ? from : IsWall(Piece) ? CornerAt(Mouse()) : Square();
+    /// <summary>The inner wall right under the mouse, as two corners.</summary>
+    static (int x0, int y0, int x1, int y1)? WallNear(Hall h, V2 at)
+    {
+        float x = at.X - Grounds.X0, y = at.Y - Grounds.Y0; int cx = (int)MathF.Round(x), cy = (int)MathF.Round(y); float dx = MathF.Abs(x - cx), dy = MathF.Abs(y - cy); if (MathF.Min(dx, dy) > 0.32f) return null;
+        var flat = h.Run((int)MathF.Floor(x), cy, 0); var tall = h.Run(cx, (int)MathF.Floor(y), 3); return dy <= 0.32f && flat is not null && (dy <= dx || tall is null) ? flat : dx <= 0.32f ? tall : null;
+    }
+    /// <summary>What letting go would do with any tool but furniture.</summary>
+    (Hall next, string? why) Shape(Vector2I a, Vector2I b, V2 pressed)
+    {
+        var next = Draft!.Copy(); string? why = Piece switch
+        {
+            "build" => next.Build(a.X, a.Y, b.X, b.Y) ?? NoRoom(next), "wall" => a == b ? "Drag to draw a wall" : next.Line(a.X, a.Y, b.X, b.Y), "box" => a == b ? "Drag to draw a room" : next.Box(a.X, a.Y, b.X, b.Y),
+            "clear" => a != b ? next.Clear(a.X, a.Y, b.X, b.Y) : WallNear(Draft, pressed) is { } w ? next.Clear(w.x0, w.y0, w.x1, w.y1) : "No inner wall here.",
+            "erase" => a != b ? next.Erase(a.X, a.Y, b.X, b.Y) : PieceAt(Draft, pressed) is { } f ? next.Take(f.Id) : WallNear(Draft, pressed) is { } w ? next.Clear(w.x0, w.y0, w.x1, w.y1) : next.Erase(a.X, a.Y, a.X, a.Y),
+            _ when IsFloor(Piece) => a == b ? next.LayRoom(Piece, a.X, a.Y) : next.Lay(Piece, a.X, a.Y, b.X, b.Y), _ => next.Name(Piece, b.X, b.Y),
+        };
+        return (next, why);
+    }
     string? NoRoom(Hall plan) => plan.Empty ? null : A.CantPlace(A.Planned(plan), A.Terminal?.Id ?? 0);
 
     /// <summary>The door in the wall nearest to the mouse, if it's close.</summary>
@@ -123,23 +148,54 @@ public partial class FieldScreen
     void DrawDesign()
     {
         var plan = View.Plan; var d = Draft!; if ((A.Terminal?.Hall) != basis) { EndDesign(false); Say("The terminal has changed."); plan.End(); return; }
-        View.Plans = without ?? d; bool overUi = GetViewport().GuiGetHoveredControl() is not null, drag = squareFrom is not null; plan.Orders(A); plan.Grid(true, Mouse(), true); var m = Square(); var from = squareFrom ?? m; var at = Mouse(); var mouse = Flat(at); if (rested is { } r && r != m) rested = null;
+        ShowNames(d); View.Plans = without ?? d; bool overUi = GetViewport().GuiGetHoveredControl() is not null, drag = squareFrom is not null; plan.Orders(A); plan.Grid(true, Mouse(), true); var m = Aim(); var from = squareFrom ?? m; var at = Mouse(); var mouse = Flat(at); if (rested is { } r && r != m) rested = null;
         if (overUi && !drag) { plan.End(); return; } void Note(string main, Fit fit, string more = "", string keys = "") { Hint = main; HintFit = fit; HintMore = more; HintKeys = keys; HintPlain = false; } Color Line(Fit f) => PlanView.Tint(f) with { A = 1 };
         void Tick(int size) { if (drag && size != ticked && ticked >= 0) Sounds.Tick(size); ticked = drag ? size : -1; }
         string Extra(Hall next) { float c = Hall.Change(basis, next).cost - Hall.Change(basis, d).cost; return c > 0 ? $"+{Ui.Money(c)}" : c < 0 ? $"-{Ui.Money(-c)}" : "Free"; }
-        if (IsRoom(Piece))
+        void Floors(int room, Color c) { foreach (var (x, y, w, h) in HallView.Plates(d, (i, j) => d[i, j] == room)) plan.Box(Hall.Corner(x, y) + new V2(w, h) / 2, w, h, c, 0.02f, 0.1f); }
+        void Bar((int x0, int y0, int x1, int y1) w, Color c) => plan.Box((Hall.Corner(w.x0, w.y0) + Hall.Corner(w.x1, w.y1)) / 2, w.x1 - w.x0 + 0.3f, w.y1 - w.y0 + 0.3f, c, 1.2f, 0.05f);
+        (Hall next, string? why) Seen(V2 pressed) { if ((painted.draft, painted.piece, painted.from, painted.to) != (d, Piece, from, m)) { var (made, no) = Shape(from, m, pressed); painted = (d, Piece, from, m, made, no); } return (painted.next, painted.why); }
+        string Cost(Hall next) { int lost = d.Fittings.Count(f => !next.Fittings.Exists(o => o.Id == f.Id)); return Extra(next) + (lost > 0 ? $"\nRemoves {lost} {(lost == 1 ? "piece" : "pieces")}" : ""); }
+        if (Piece == "build")
         {
-            var def = HallPlan.Room(Piece); if (drag && from != m) (from, m) = Snug(from, m); var box = Area(from, m); int w = (int)box.Size.X, h = (int)box.Size.Y, area = w * h; Tick(w * 100 + h);
-            if (!drag) { if (rested is not null) { plan.End(); return; } plan.Fine.Show(box, null, Line(Fit.Good), mouse, false, true); Note(def.Name, Fit.Good, d.KindAt(m.X, m.Y) == Piece ? "Drag to extend" : "Drag to draw", ""); plan.End(); return; }
-            if ((painted.draft, painted.piece, painted.from, painted.to) != (d, Piece, from, m)) { var made = d.Copy(); var no = made.Paint(Piece, from.X, from.Y, m.X, m.Y) ?? NoRoom(made); painted = (d, Piece, from, m, made, no); }
-            var (next, why) = (painted.next, painted.why); var fit = why is null ? Fit.Good : Fit.Bad; plan.Fine.Show(box, null, Line(fit), mouse, true, true, 1.1f); int lost = d.Fittings.Count(f => !next.Fittings.Exists(o => o.Id == f.Id));
-            int id = why is null ? next[from.X, from.Y] : 0, total = id > 1 ? next.AreaOf(id) : area; Note(why ?? $"{def.Name}, {total} m²", fit, why is null ? Extra(next) + (lost > 0 ? $"\nRemoves {lost} {(lost == 1 ? "piece" : "pieces")}" : "") : "");
+            if (drag && from != m) (from, m) = Snug(from, m); var box = Area(from, m); int w = (int)box.Size.X, h = (int)box.Size.Y; Tick(w * 100 + h); string into = d.KindAt(from.X, from.Y);
+            if (!drag) { if (rested is not null) { plan.End(); return; } plan.Fine.Show(box, null, Line(Fit.Good), mouse, false, true); Note(into.Length == 0 ? "Building" : HallPlan.Room(into).Name, Fit.Good, into.Length == 0 ? "Drag to build" : "Drag outward to extend"); plan.End(); return; }
+            var (next, why) = Seen(at); var fit = why is null ? Fit.Good : Fit.Bad; plan.Fine.Show(box, null, Line(fit), mouse, true, true, 1.1f); Note(why ?? $"+{next.Area - d.Area} m²", fit, why is null ? Cost(next) : "");
+        }
+        else if (Piece == "wall")
+        {
+            if (MathF.Abs(m.X - from.X) >= MathF.Abs(m.Y - from.Y)) m.Y = from.Y; else m.X = from.X; var bar = (Math.Min(from.X, m.X), Math.Min(from.Y, m.Y), Math.Max(from.X, m.X), Math.Max(from.Y, m.Y)); Tick((m - from).LengthSquared());
+            if (!drag || from == m) { if (rested is not null && !drag) { plan.End(); return; } Bar(bar, Line(Fit.Good) with { A = 0.7f }); Note("Wall", Fit.Good, "Drag to draw"); }
+            else { var (next, why) = Seen(at); if (why is null) View.Plans = next; Bar(bar, Line(why is null ? Fit.Good : Fit.Bad) with { A = 0.45f }); int n = (int)(m - from).Length(); Note(why ?? $"Wall, {n} m", why is null ? Fit.Good : Fit.Bad, why is null ? Cost(next) + Parts(next) : ""); }
+        }
+        else if (Piece == "box")
+        {
+            var box = Area(from, m); int w = (int)box.Size.X, h = (int)box.Size.Y; Tick(w * 100 + h); if (!drag) { if (rested is not null) { plan.End(); return; } plan.Fine.Show(box, null, Line(Fit.Good), mouse, false, true); Note("Walled room", Fit.Good, "Drag inside the building"); plan.End(); return; }
+            var (next, why) = Seen(at); if (why is null) View.Plans = next; plan.Fine.Show(box, null, Line(why is null ? Fit.Good : Fit.Bad), mouse, true, true); Note(why ?? $"{w * h} m²", why is null ? Fit.Good : Fit.Bad, why is null ? Cost(next) : "");
+        }
+        else if (Piece == "clear")
+        {
+            Tick(m.X * 1000 + m.Y); if (!drag || from == m) { if (WallNear(d, drag ? squareAt : at) is { } run) { Bar(run, Line(Fit.Bad) with { A = 0.6f }); var next = d.Copy(); next.Clear(run.x0, run.y0, run.x1, run.y1); Note("Remove this wall", Fit.Bad, Cost(next) + Parts(next)); } else Note("Click a wall, or drag over several", Fit.Bad); }
+            else { var (next, why) = Seen(at); if (why is null) View.Plans = next; var box = new Rect2(Grounds.X0 + Math.Min(from.X, m.X), Grounds.Y0 + Math.Min(from.Y, m.Y), Math.Abs(m.X - from.X), Math.Abs(m.Y - from.Y)).Grow(0.15f); plan.Fine.Show(box, null, Line(Fit.Bad), mouse, true, true, 0, false); Note(why ?? "Remove these walls", Fit.Bad, why is null ? Cost(next) + Parts(next) : ""); }
         }
         else if (Piece == "erase")
         {
-            Tick(m.X * 1000 + m.Y); var box = Area(from, m); var one = !drag || from == m ? PieceAt(d, drag ? squareAt : at) : null;
+            Tick(m.X * 1000 + m.Y); var box = Area(from, m); bool click = !drag || from == m; var one = click ? PieceAt(d, drag ? squareAt : at) : null;
             if (one is not null) { Mark(one, Fit.Bad); Note($"Remove the {one.Def.Name.ToLowerInvariant()}", Fit.Bad); }
-            else { plan.Fine.Show(box, null, Line(Fit.Bad), mouse, drag, true); Note(drag ? "Remove this part" : "Click a piece, or drag over the floor", Fit.Bad); }
+            else if (click && WallNear(d, drag ? squareAt : at) is { } run) { Bar(run, Line(Fit.Bad) with { A = 0.6f }); Note("Remove this wall", Fit.Bad); }
+            else { plan.Fine.Show(box, null, Line(Fit.Bad), mouse, drag, true); Note(drag ? "Remove this part" : "Click a piece or wall, or drag over the building", Fit.Bad); }
+        }
+        else if (IsRoom(Piece))
+        {
+            var def = HallPlan.Room(Piece); int room = d[m.X, m.Y]; if (room == 0) { Note(def.Name, Fit.Good, d.Empty ? "Build first" : "Click a room"); plan.End(); return; }
+            from = m; var (next, why) = Seen(at); Floors(room, Line(Fit.Good) with { A = why is null ? 0.3f : 0.14f }); bool same = d.KindAt(m.X, m.Y) == Piece; Note($"{def.Name}, {d.AreaOf(room)} m²", Fit.Good, same ? "" : d.AreaOf(room) < 4 ? "" : Cost(next) is var c && c.StartsWith("Free\n") ? c[5..] : "");
+        }
+        else if (IsFloor(Piece))
+        {
+            var box = Area(from, m); Tick((int)box.Size.X * 100 + (int)box.Size.Y); bool click = !drag || from == m; var def = HallPlan.Now.Floors[HallPlan.Floor(Piece)]; int room = d[m.X, m.Y];
+            if (click && room == 0) { Note(def.Name, Fit.Good, d.Empty ? "Build first" : "Click a room, or drag"); plan.End(); return; }
+            var (next, why) = Seen(at); if (click) { Floors(room, Line(Fit.Good) with { A = 0.22f }); Note(why ?? $"{def.Name}, {d.AreaOf(room)} m²", Fit.Good, why is null ? Extra(next) : ""); }
+            else { if (why is null) View.Plans = next; plan.Fine.Show(box, null, Line(why is null ? Fit.Good : Fit.Bad), mouse, true, true); Note(why ?? def.Name, why is null ? Fit.Good : Fit.Bad, why is null ? Extra(next) : ""); }
         }
         else if (IsFitting(Piece))
         {
@@ -153,18 +209,32 @@ public partial class FieldScreen
         else if (PieceAt(d, at) is { } over) { Mark(over, Fit.Good); Note(over.Def.Name, Fit.Good, over.Def.Seats > 1 ? $"{over.Def.Seats} seats" : over.Def.Wage > 0 ? $"{over.Def.Staff}, {Ui.Money(over.Def.Wage)}/day" : "", "Click to move"); }
         else if (d[m.X, m.Y] is > 0 and var room)
         {
-            int area = room == Hall.Open ? 0 : d.AreaOf(room), seats = d.Fittings.Where(o => d.RoomOf(o) == room).Sum(o => o.Def.Seats), holds = Judged.Holds.GetValueOrDefault(room); Hint = HallPlan.Room(d.KindAt(m.X, m.Y)).Name; HintPlain = true;
-            HintMore = room == Hall.Open ? "" : $"{area} m²" + (seats == 0 ? "" : holds == 0 ? ", can't be reached" : holds < seats ? $", {seats} seats but space for {holds}" : $", {seats} seats");
+            int area = d.AreaOf(room), seats = d.Fittings.Where(o => d.RoomOf(o) == room).Sum(o => o.Def.Seats), holds = Judged.Holds.GetValueOrDefault(room); Hint = HallPlan.Room(d.KindAt(m.X, m.Y)).Name; HintPlain = true;
+            HintMore = $"{area} m², {HallPlan.Now.Floors[d.FloorAt(m.X, m.Y)].Name.ToLowerInvariant()}" + (seats == 0 || HallPlan.Room(d.KindAt(m.X, m.Y)).Space == 0 ? "" : holds == 0 ? Judged.Needs.Count > 0 && area < HallPlan.Room(d.KindAt(m.X, m.Y)).Space ? ", too small" : ", can't be reached" : holds < seats ? $"\n{seats} seats, space for {holds}" : $"\n{seats} seats") + (Judged.Spacious.Contains(room) ? "\nSpacious" : "");
         }
         plan.End();
 
+        // What a change of walls does to the rooms.
+        string Parts(Hall next) => next.Rooms.Count == d.Rooms.Count ? "" : next.Rooms.Count > d.Rooms.Count ? $"\n{next.Rooms.Count} rooms" : d.Rooms.Where(r => r.Kind != "hall" && !next.Rooms.Exists(o => o.Id == r.Id)).Select(r => r.Def.Name).FirstOrDefault() is { } gone ? $"\n{gone} joins the next room" : "\nJoins the rooms";
         void Ghost(Hall h, Fitting f, Fit fit) { var face = Grounds.Dir(f.Rot); if (f.Def.Door && h.Outer(f) && h[f.Sides.Item1.x, f.Sides.Item1.y] != 0) face = -face; plan.Hold(PlanView.PieceOf(h, f), f.Center, face, fit); if (!f.Def.Door) plan.Fine.Under(Area(f.X, f.Y, f.W, f.H), Line(fit)); }
         void Mark(Fitting f, Fit fit) => plan.Fine.Under(f.Def.Door ? new(Flat(f.Center) - Vector2.One * 0.6f, Vector2.One * 1.2f) : Area(f.X, f.Y, f.W, f.H), Line(fit));
     }
 
+    Hall? named;
+    /// <summary>Writes what each room is for on its floor, while the terminal is being designed.</summary>
+    void ShowNames(Hall? d)
+    {
+        if (d == named) return; named = d; var names = View.Plan.Fine.Names; names.Clear(); if (d is null) return;
+        foreach (var r in d.Rooms)
+        {
+            var own = HallView.Plates(d, (i, j) => d[i, j] == r.Id).MaxBy(p => Math.Min(p.w, p.d) * 100 + p.w * p.d); if (Math.Min(own.w, own.d) < 2) continue;
+            var c = Hall.Corner(own.x, own.y) + new V2(own.w, own.d) / 2; int holds = Judged.Holds.GetValueOrDefault(r.Id); names.Add((new(c.X, 0.4f, c.Y), r.Def.Name + (holds > 0 && own.w >= 7 ? $", {holds} guests" : ""), r.Kind != "hall"));
+        }
+    }
+
     void DesignPress()
     {
-        var at = Mouse(); squareFrom = Square(); squareAt = at; pulled = false; View.Plan.Fine.Press(Flat(at)); Sounds.Play(Sound.Tick, 0.8f);
+        var at = Mouse(); squareFrom = null; squareFrom = Aim(); squareAt = at; pulled = false; View.Plan.Fine.Press(Flat(at)); Sounds.Play(Sound.Tick, 0.8f);
         if (Piece.Length == 0 && lifted is null)
         {
             if (PieceAt(Draft!, at) is not { } f) { squareFrom = null; return; }
@@ -174,9 +244,12 @@ public partial class FieldScreen
     (Vector2I, Vector2I) Snug(Vector2I a, Vector2I b) { var (x0, y0, x1, y1) = Draft!.Snug(a.X, a.Y, b.X, b.Y); return (new(x0, y0), new(x1, y1)); }
     void DesignRelease()
     {
-        if (squareFrom is not { } a) return; var b = Square(); var at = Mouse(); var next = Draft!.Copy(); string? why; View.Draft.Ripple = Flat(at); bool shape = false;
-        if (IsRoom(Piece)) { if (a != b) (a, b) = Snug(a, b); why = next.Paint(Piece, a.X, a.Y, b.X, b.Y) ?? NoRoom(next); shape = true; }
-        else if (Piece == "erase") { if (a == b && PieceAt(Draft, squareAt) is { } f) why = next.Take(f.Id); else { why = next.Erase(a.X, a.Y, b.X, b.Y); shape = true; } }
+        if (squareFrom is not { } a) return; var b = Aim(); var at = Mouse(); var next = Draft!.Copy(); string? why; View.Draft.Ripple = Flat(at); bool shape = false;
+        if (Piece.Length > 0 && !IsFitting(Piece))
+        {
+            if (Piece == "build" && a != b) (a, b) = Snug(a, b); if (Piece is "wall" or "box" && a == b) { squareFrom = null; return; }
+            (next, why) = Shape(a, b, squareAt); shape = Piece is "build" or "box" || a != b && Piece != "wall" && !IsRoom(Piece);
+        }
         else if (IsFitting(Piece)) (next, why, _) = Try(Piece, at);
         else if (lifted is { } f)
         {
@@ -185,7 +258,7 @@ public partial class FieldScreen
             why ??= next.PutAgain(f, x, y, rot);
         }
         else { squareFrom = null; return; }
-        squareFrom = null; if (shape) View.Plan.Fine.Release(why is null); Sounds.Play(why is null ? Piece == "erase" ? Sound.Drop : Sound.Place : Sound.Refuse); rested = b; if (why is null) Become(next); else Say(why, true);
+        squareFrom = null; if (shape) View.Plan.Fine.Release(why is null); Sounds.Play(why is null ? Piece is "erase" or "clear" ? Sound.Drop : Sound.Place : Sound.Refuse); rested = b; if (why is null) Become(next); else Say(why, true);
     }
     void DropLifted() { if (lifted is not { } f || Draft is not { } d) return; var next = d.Copy(); next.Take(f.Id); Become(next); Sounds.Play(Sound.Drop); }
 
@@ -206,13 +279,13 @@ public partial class FieldScreen
         }
     }
 
-    /// <summary>For screenshots and tests: opens the designer and draws from one place to another. A step is piece,x,y or piece,x,y,x,y in metres on the field.</summary>
+    /// <summary>For screenshots and tests: opens the designer and draws from one place to another. A step is tool,x,y or tool,x,y,x,y in metres on the field.</summary>
     async System.Threading.Tasks.Task DrawSteps(string steps, bool hold)
     {
         RenderingServer.RenderLoopEnabled = false; Design(); await Frames(3); var all = steps.Split('/', StringSplitOptions.RemoveEmptyEntries);
         for (int i = 0; i < all.Length; i++)
         {
-            var s = all[i].Split(','); Hold(s[0] == "move" ? "" : s[0]); float[] v = [.. s.Skip(1).Select(float.Parse)]; Point(OnScreen(v[0], v[1])); await Frames(2); DesignPress(); if (v.Length > 2) Point(OnScreen(v[2], v[3])); await Frames(hold && i == all.Length - 1 ? 14 : 2); if (!hold || i < all.Length - 1) DesignRelease();
+            var s = all[i].Split(','); Hold(s[0] == "move" ? "" : s[0]); hud.ShelfOf(Piece); float[] v = [.. s.Skip(1).Select(float.Parse)]; Point(OnScreen(v[0], v[1])); await Frames(2); DesignPress(); if (v.Length > 2) Point(OnScreen(v[2], v[3])); await Frames(hold && i == all.Length - 1 ? 14 : 2); if (!hold || i < all.Length - 1) DesignRelease();
         }
         RenderingServer.RenderLoopEnabled = true;      // nothing is drawn before this, to save time
     }

@@ -57,6 +57,30 @@ def hall_drinks():
     return t
 
 
+def hall_concierge():
+    """The desk of a quiet lounge: marble with a gold edge, a lamp and flowers."""
+    t, rnd = Thing('hall_concierge'), random.Random(8)
+    t.box(0, 0, -.13, 1.66, .98, .38, 'marble', r=.05, rough=.25); t.box(0, .1, -.325, 1.5, .78, .02, 'teal', r=.01, rough=.6)
+    for x in (-.5, 0, .5): t.box(x, .1, -.34, .02, .78, .015, 'brass', r=.003, metal=.8)
+    t.box(0, .98, -.15, 1.72, .05, .48, 'night', r=.02, rough=.25); t.box(0, .96, -.15, 1.74, .02, .5, 'brass', r=.005, metal=.8); t.box(0, .03, -.33, 1.6, .05, .02, 'warm', LAMP, .005)
+    screen(t, .18, 1.1, -.02, turn=1); t.rod((.66, 1.03, -.15), (.66, 1.32, -.15), .014, 'brass'); t.box(.66, 1.03, -.15, .14, .02, .14, 'brass', r=.008, metal=.8); t.box(.66, 1.28, -.15, .24, .2, .24, 'warm', LAMP, .03, top=(.7, .7))
+    t.box(-.6, 1.03, -.15, .13, .26, .13, 'brass', r=.04, metal=.7); blob(t, (-.6, 1.42, -.15), .2, 'fern', rnd, .8, 7, 4); [blob(t, (-.6 + dx, 1.46 + dy, -.15 + dz), .07, c, rnd, .9, 5, 3) for dx, dy, dz, c in ((-.13, .06, -.08, 'cream'), (.12, .1, -.06, 'clay'), (0, .16, .05, 'cream'), (.02, .02, -.17, 'clay'))]
+    return t
+
+
+def hall_buffet():
+    """Fresh food under glass, with coffee and glasses behind it."""
+    t = Thing('hall_buffet')
+    t.box(0, 0, .04, 1.7, .88, .62, 'walnut', r=.03); t.box(0, .88, .02, 1.74, .05, .7, 'marble', r=.015, rough=.2); t.box(0, .86, .02, 1.76, .02, .72, 'brass', r=.004, metal=.8)
+    for i in range(3): t.box(-.56 + i * .56, .1, -.285, .48, .68, .02, 'oak', r=.01)
+    for i, (dish, food) in enumerate((('white', ('red', 'safety', 'green')), ('steel', ('plank', 'rope', 'plank')), ('white', ('cream', 'clay', 'cream')))):
+        x = -.56 + i * .44; t.box(x, .93, -.12, .36, .04, .28, dish, r=.03, rough=.2); [t.box(x - .11 + k * .11, .97, -.12 + (k % 2) * .05, .1, .08, .16, c, r=.035) for k, c in enumerate(food)]
+    t.box(-.12, 1.28, -.14, 1.36, .025, .36, 'sky', PLAIN, .006, .15); [t.rod((x, .93, .03), (x, 1.28, .03), .014, 'brass', 5) for x in (-.78, .54)]
+    t.box(.66, .93, .06, .3, .44, .32, 'steel', r=.04, metal=.6); t.box(.66, 1.22, -.11, .2, .08, .012, 'screen', LIT, .003)
+    for i in range(6): t.box(-.7 + i * .2, .93, .25, .07, .14, .07, 'white' if i % 2 else 'sky', r=.025, rough=.15)
+    return t
+
+
 def hall_toilet():
     """Two rooms with doors. The roof is left off, so it reads from above."""
     t = Thing('hall_toilet'); w, d, h = 2.72, 1.72, 2.3
@@ -158,7 +182,7 @@ def hall_car_door():
     return t
 
 
-ALL = [hall_armchair, hall_sofa, hall_desk, hall_drinks, hall_toilet, hall_stove, hall_counter, hall_catering, hall_table, hall_plant, hall_door, hall_glass_door, hall_car_door]
+ALL = [hall_armchair, hall_sofa, hall_desk, hall_drinks, hall_toilet, hall_stove, hall_counter, hall_catering, hall_table, hall_plant, hall_concierge, hall_buffet, hall_door, hall_glass_door, hall_car_door]
 
 if __name__ == '__main__':
     main(ALL)

@@ -87,9 +87,9 @@ public sealed partial class Aerodrome
         var craft = Crafts.Find(c => t.Pilot != 0 ? c.Pilot == t.Pilot : c.Trip == t.Id); if (craft is null) return;
         int early = t.Visitor ? VisitorEarly : FieldTuning.ShowUpLatest + t.Id * 7 % (FieldTuning.ShowUpEarliest - FieldTuning.ShowUpLatest);
         if (BringGuests(t, m, craft)) return;
-        if (Now < m.At - early || craft.State != CraftState.Parked || craft.Trip != 0 && craft.Trip != t.Id) return;
+        if (Now < m.At - early) return; if (craft.State != CraftState.Parked || craft.Trip != 0 && craft.Trip != t.Id) { t.BusyUntil = Now; return; }
         craft.Trip = t.Id; t.Craft = craft.Id; craft.Fueled = craft.Fueled && t.Visitor; craft.PumpWait = -1;
-        var party = new Party { Trip = t.Id, Size = t.People }; Parties.Add(party);
+        var party = new Party { Trip = t.Id, Size = t.People }; Parties.Add(party); Forget(t); t.SentLate = Math.Max(0, t.BusyUntil - (m.At - early));
         if (t.Visitor) { party.State = PartyState.ToPlane; party.Pos = Shed.Center + Shed.Front * 6; party.Path = WalkPath(party.Pos, craft.Pos + new Vector2(3, 2)); return; }
         // By car, to a free space if there is one, else to the side of the public road.
         var car = new Car { Trip = t.Id, Paint = t.Paint };

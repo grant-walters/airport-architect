@@ -105,9 +105,9 @@ public sealed partial class Aerodrome
         if (timed is not null && spot is not null) { if (!timed.TryGetValue((p.Id, landing, spot.Id), out var known)) timed[(p.Id, landing, spot.Id)] = known = WorkOutMinutes(p, landing, spot); return known; }
         return WorkOutMinutes(p, landing, spot);
     }
-    (double lead, double takes) WorkOutMinutes(FieldPlane p, bool landing, Thing? spot)
+    (double lead, double takes) WorkOutMinutes(FieldPlane p, bool landing, Thing? spot, Strip? runway = null)
     {
-        var s = Ground.Strips.Find(s => s.CantUse(p) is null); if (s is null || spot is null) return (landing ? ApproachMinutes(p) : 0, 6);
+        var s = runway ?? Ground.Strips.Find(s => s.CantUse(p) is null); if (s is null || spot is null) return (landing ? ApproachMinutes(p) : 0, 6);
         static double Half(double seconds) => Math.Round(seconds / Tuning.SecondsPerGameMinute * 2, MidpointRounding.AwayFromZero) / 2;
         float taxi = s.AllPaved ? FieldTuning.PavedTaxi : FieldTuning.DirtTaxi;
         if (landing)
@@ -255,6 +255,7 @@ public sealed partial class Aerodrome
         {
             foreach (var c in Crafts.Where(c => c.State == CraftState.Circling).OrderBy(c => c.WaitFrom).ToList()) { TryLand(c); if (c.State == CraftState.Circling) NoteWait(c); }
             foreach (var c in Crafts.Where(c => c.State is CraftState.Parked or CraftState.Pumping).ToList()) { TryLeave(c); NoteWait(c); }
+            foreach (var c in Crafts) if (c.State == CraftState.Taxiing) NoteWait(c);
         }
         if (Ticks % 5 == 0) StepLive();
         foreach (var c in Crafts) StepCraft(c);

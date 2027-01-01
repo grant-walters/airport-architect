@@ -59,15 +59,18 @@ public sealed partial class Aerodrome
 
     /// <summary>
     /// Which room a group waits in. Guests who expect the best like a room of their own, others leave those free. If no room has space for all of them,
-    /// they take the one with the most seats left.
+    /// they take the one with the most seats left. A private room is for one group, so others only join them there when nothing else has space.
     /// </summary>
-    int RoomFor(Party p)
+    public int RoomFor(Party p)
     {
         if (Report is not { } r || Terminal?.Hall is not { } h || r.Holds.Count == 0) return 0; int expects = Trips.Find(t => t.Id == p.Trip)?.Type.Expects ?? 0;
         string[] likes = expects >= 4 ? ["private", "quiet", "lounge"] : expects == 3 ? ["quiet", "lounge", "private"] : ["lounge", "quiet", "private"];
-        int Left(int room) => r.Holds[room] - Parties.Where(o => o != p && o.Room == room && o.State is PartyState.Lounge or PartyState.Entering && o != p && o.Room == room).Sum(o => o.Size);
-        return r.Holds.Keys.OrderBy(k => Left(k) >= p.Size ? Array.IndexOf(likes, h.Room(k)!.Kind) : 9).ThenByDescending(Left).ThenBy(k => k).First();
+        int Left(int room) => r.Holds[room] - Parties.Where(o => o != p && o.Room == room && o.State is (PartyState.Lounge or PartyState.Entering)).Sum(o => o.Size);
+        int Rank(int k) => Left(k) < p.Size ? 9 : h.Room(k)!.Kind == "private" && NotAlone(p, k) ? 8 : Array.IndexOf(likes, h.Room(k)!.Kind);
+        return r.Holds.Keys.OrderBy(Rank).ThenByDescending(k => Left(k) >= p.Size && r.Spacious.Contains(k)).ThenByDescending(Left).ThenBy(k => k).First();
     }
+
+    bool NotAlone(Party p, int room) => Parties.Exists(o => o != p && o.Room == room && o.State is (PartyState.Lounge or PartyState.Entering));
 
     /// <summary>At the foot of the steps, on the plane's left.</summary>
     static Vector2 BesideDoor(Craft c) { var f = new Vector2(MathF.Cos(c.Heading), MathF.Sin(c.Heading)); return c.Pos + new Vector2(f.Y, -f.X) * 3.2f + f * (c.Type.Size == 2 ? 9 : c.Type.Jet ? 3.4f : -2.3f); }
@@ -94,7 +97,7 @@ public sealed partial class Aerodrome
         if (!t.Jet || !TerminalOpen) return false;
         if (Now < m.At - 38 || craft.State != CraftState.Parked || craft.Trip != 0 && craft.Trip != t.Id) return true;
         if (!SendRide(t, true)) return false;
-        craft.Trip = t.Id; t.Craft = craft.Id; craft.PumpWait = -1; Parties.Add(new Party { Trip = t.Id, Size = t.People, State = PartyState.Driving, Departing = true }); return true;
+        craft.Trip = t.Id; t.Craft = craft.Id; craft.PumpWait = -1; Parties.Add(new Party { Trip = t.Id, Size = t.People, State = PartyState.Driving, Departing = true }); Forget(t); return true;
     }
 
     void StepGuests()
@@ -121,12 +124,20 @@ public sealed partial class Aerodrome
             if (p.State == PartyState.Lounge)
             {
                 if (InLounge > Seats && Trips.Find(t => t.Id == p.Trip) is { } standing) standing.NoSeat = true;
+                if (Report is { } r && r.Holds.TryGetValue(p.Room, out int holds) && GuestsIn(p.Room) > holds && Trips.Find(t => t.Id == p.Trip) is { } packed) packed.Packed = true;
                 if (p.Departing && Ticks % 10 == 0) MaybeBoard(p, home); continue;
             }
             if (p.Swap > 0 && p.Leg >= p.Swap) { p.Cart = !p.Cart; p.Swap = 0; }
             if (!Go(ref p.Pos, ref p.Heading, p.Path, ref p.Leg, p.Cart ? ExecutiveTuning.CartSpeed : FieldTuning.Walk, 0.5f)) continue;
-            if (p.State == PartyState.Entering) { p.State = PartyState.Lounge; p.Cart = false; } else Parties.RemoveAt(i);
+            if (p.State == PartyState.Entering) { p.State = PartyState.Lounge; p.Cart = false; Settle(p, home); } else Parties.RemoveAt(i);
         }
+    }
+
+    /// <summary>A group takes its place in a room: that is when one notices how large it is, and when the carpet gets dirty.</summary>
+    void Settle(Party p, Thing home)
+    {
+        if (Report?.Spacious.Contains(p.Room) == true && !NotAlone(p, p.Room) && Trips.Find(t => t.Id == p.Trip) is { } t) t.Spacious = true; if (home.Hall is not { } h) return;
+        float sum = 0; int n = 0; for (int i = 0; i < h.Squares.Length; i++) if (h.Squares[i] == p.Room) { sum += HallPlan.Now.Floors[h.Floors[i]].Clean; n++; } if (n > 0) Cleaning += sum / n * p.Size;
     }
 
     /// <summary>Guests go out once the plane is fueled and it is nearly time.</summary>

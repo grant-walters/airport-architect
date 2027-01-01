@@ -75,7 +75,7 @@ public sealed partial class Aerodrome
 
     public string? CantBuild(Hall plan)
     {
-        if (plan.Empty) return "Draw a room first."; if (HallJob is not null) return "Work is already ordered.";
+        if (plan.Empty) return "Draw the building first."; if (HallJob is not null) return "Work is already ordered.";
         if (Terminal is { } t) { if (Jobs.Exists(j => j.Thing?.Id == t.Id)) return "Work is already ordered."; if (Hall.Change(t.Hall, plan) is (0, 0, 0)) return "No changes."; }
         return CantPlace(Planned(plan), Terminal?.Id ?? 0);
     }
@@ -116,8 +116,16 @@ public sealed partial class Aerodrome
     }
 
     /// <summary>How much more guests spend because the terminal is pretty.</summary>
-    [JsonIgnore] public float LookBonus => MathF.Min(HallPlan.Now.LookMost, (Terminal?.Hall?.Fittings.Sum(f => f.Def.Look) ?? 0) * HallPlan.Now.LookEach);
+    [JsonIgnore] public float LookBonus => MathF.Min(HallPlan.Now.LookMost, (Terminal?.Hall?.Look ?? 0) * HallPlan.Now.LookEach);
     /// <summary>What the guests of a visiting jet spent in the terminal. Nothing if they had to stand.</summary>
-    float LoungeBill(Trip t) => !t.Jet || t.NoSeat || !TerminalOpen ? 0 : MathF.Round(ComfortPlan.Now.Spend[Comfort] * t.People * (1 + LookBonus));
+    float LoungeBill(Trip t) => !t.Jet || t.NoSeat || !TerminalOpen ? 0 : MathF.Round(ComfortPlan.Now.Spend[Felt(t)] * t.People * (1 + LookBonus) * (t.Spacious && Comfort == ComfortPlan.Top ? 1 + HallPlan.Now.SpaciousSpend : 1));
+    /// <summary>The comfort one group found: a level more in a spacious room of their own, and one less in a packed one.</summary>
+    public int Felt(Trip t) => Comfort == 0 ? 0 : Math.Clamp(Comfort + (t.Spacious ? 1 : 0) - (t.Packed ? 1 : 0), 0, ComfortPlan.Top);
+    /// <summary>How many guests wait in a room.</summary>
+    public int GuestsIn(int room) => Parties.Where(p => p.State == PartyState.Lounge && p.Room == room).Sum(p => p.Size);
+    /// <summary>"Packed", "Normal" or "Roomy", for a room where guests wait.</summary>
+    public string Fullness(int room) => Report?.Holds.GetValueOrDefault(room) is not (> 0 and var holds) ? "" : GuestsIn(room) is var n && n > holds ? "Packed" : n * 2 > holds ? "Normal" : "Roomy";
+    /// <summary>What cleaning the carpets costs for the guests of today so far.</summary>
+    public float Cleaning;
     float TerminalWages => Terminal?.Hall?.Wages ?? 0;
 }

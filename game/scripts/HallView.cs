@@ -8,7 +8,7 @@ using V2 = System.Numerics.Vector2;
 namespace AirportGame;
 
 /// <summary>
-/// Draws a terminal that a player shaped: floors, walls wherever two rooms meet, doors, furniture and a roof. Walls are cut low when the roof is
+/// Draws a terminal that a player shaped: floors, walls, doors, furniture and a roof. Walls are cut low when the roof is
 /// off, so one can look inside. What is new pops up, starting from where the mouse let go.
 /// </summary>
 public partial class HallView : Node3D
@@ -26,8 +26,8 @@ public partial class HallView : Node3D
         floors = BoxBatch.Make(this, shadows: false, shader: "floor"); solid = BoxBatch.Make(this); glass = BoxBatch.Make(this, shader: "glass", shadows: false); pieces = ThingBatch.Make(this); lid = new Node3D(); AddChild(lid); roof = BoxBatch.Make(lid); if (hall is not null) { BuildRoof(); Build(); }
     }
 
-    /// <summary>What each kind of room has on its floor. The last number picks stone, carpet or paving.</summary>
-    public static Color Floor(string room) => room switch { "lounge" => new("8b9390", 0.6f), "kitchen" => new("dfe3df", 1), "quiet" => new("5f7a68", 0.6f), "private" => new("51688a", 0.6f), _ => new("cbbfa9", 1) };
+    /// <summary>What a floor looks like. Carpet takes a colour that suits the room. The last number picks the pattern.</summary>
+    public static Color Floor(string floor, string room) => floor switch { "tile" => room == "kitchen" ? new("dfe3df", 1) : new("cbbfa9", 1), "carpet" => room switch { "quiet" => new("5f7a68", 0.6f), "private" => new("51688a", 0.6f), _ => new("8b9390", 0.6f) }, "wood" => new("8c6746", 0.8f), _ => new("84888a", 0.1f) };
 
     static bool Outdoor(Hall h, int x, int y, int side) => h[x, y] == 0 || (side == 0 ? h[x, y - 1] : h[x - 1, y]) == 0;
     /// <param name="sudden">Everything is simply there, without popping up.</param>
@@ -44,7 +44,7 @@ public partial class HallView : Node3D
         var d = new Dictionary<(int, int, int, int), Vector2>();
         for (int y = h.Y; y <= h.Y + h.H; y++) for (int x = h.X; x <= h.X + h.W; x++)
         {
-            var at = To(Hall.Corner(x, y)); if (h[x, y] != 0) d[(x, y, 9, h.KindAt(x, y).GetHashCode())] = at;
+            var at = To(Hall.Corner(x, y)); if (h[x, y] != 0) d[(x, y, 9, h.FloorAt(x, y))] = at;
             foreach (int s in new[] { 0, 3 }) if (h.Wall(x, y, s)) d[(x, y, s, Outdoor(h, x, y, s) ? 1 : 0)] = at;
         }
         foreach (var f in h.Fittings) d[(f.X, f.Y, f.Rot + 10, f.Kind.GetHashCode())] = To(f.Center); return d;
@@ -79,8 +79,8 @@ public partial class HallView : Node3D
             float laid = Math.Clamp(grow / 0.3f, 0, 1), high = Mathf.Lerp(Full, Low, cut) * Math.Clamp((grow - 0.2f) / 0.55f, 0, 1); int all = h.Squares.Length;
             for (int y = h.Y; y <= h.Y + h.H; y++) for (int x = h.X; x <= h.X + h.W; x++)
             {
-                var o = Hall.Corner(x, y); string kind = h.KindAt(x, y);
-                if (kind.Length > 0 && ((y - h.Y) * h.W + x - h.X) < laid * all) { float k = Pop(Age((x, y, 9, kind.GetHashCode()))), s = 0.3f + 0.7f * k; if (k > 0) floors.Add(new(o.X + 0.5f, 0.01f + (1 - MathF.Min(1, k)) * 0.35f, o.Y + 0.5f), new(s, 0.07f, s), Floor(kind)); }
+                var o = Hall.Corner(x, y); string kind = h.KindAt(x, y); int floor = h.FloorAt(x, y);
+                if (kind.Length > 0 && ((y - h.Y) * h.W + x - h.X) < laid * all) { float k = Pop(Age((x, y, 9, floor))), s = 0.3f + 0.7f * k; if (k > 0) floors.Add(new(o.X + 0.5f, 0.01f + (1 - MathF.Min(1, k)) * 0.35f, o.Y + 0.5f), new(s, 0.07f, s), Floor(HallPlan.Now.Floors[floor].Id, kind)); }
                 if (high > 0.03f) { Wall(h, x, y, 0, high); Wall(h, x, y, 3, high); Post(h, x, y, high); }
             }
             if (grow >= 0.8f) foreach (var f in h.Fittings) Piece(h, f);
