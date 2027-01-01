@@ -30,7 +30,7 @@ The conflict to solve: keep the real-looking pace of planes, people and cars and
 
 | | Today | Trial |
 | --- | --- | --- |
-| Paying landings and takeoffs a day | about 32 | about 27 |
+| Paying landings and takeoffs a day | about 32 | about 25 |
 | Student touch-and-goes | 0 | about 45 |
 | Runway events in a busy hour | 4 to 5 | about 10 |
 | Waves | mild | 8:00 to 11:00 and 14:30 to 17:30 |
@@ -57,11 +57,11 @@ Two actions, the same everywhere: **clear** (left click) and **wait** (right cli
 - **You are taken at your word.** A plane cleared too close behind another has to go around. So clearing everybody at once is a bad plan.
 - **A lap is dearer than a hold.** Sending a plane in the air round again costs it a whole lap, holding one on the ground costs minutes.
 - **The ground matters.** A plane standing at the runway can block the way off for one that lands. A second taxiway off the runway, clear of the line, cures it.
-- **Patience differs.** Students hardly mind. Some visitors are low on fuel. A first solo needs the runway longer.
+- **Patience differs.** Students mind about a third as much as others. Some visitors are low on fuel. A first solo needs the runway longer.
 
 ### What happens if you do nothing
 
-Nobody crashes or gets stuck. A plane in the air flies another lap and then lands itself. One on the ground takes the next gap. That costs time. The first lap is free, and after that waiting costs goodwill.
+Nobody crashes or gets stuck. A plane in the air flies another lap and then lands itself. One on the ground takes the next gap. A plane on the ground that was told to wait and then forgotten goes after 30 minutes, and in any case before dark. That costs time. The first lap is free, and after that waiting costs goodwill.
 
 ### Choosing how busy it gets
 
@@ -93,34 +93,55 @@ Automatic players run whole days: one that judges gaps, one that says "go" to ev
 
 The audit found the idea worth a trial, but not as first written. Main changes: a fourth automatic player that simply goes in order; only choices between two planes count and ask; students stopped counting toward goals; the first lap became free; a clear first choice at 7:00; the clock slows ahead of time rather than at the last second; taxiing is automatic unless it gets in the way; and a timetable version of the same field to compare with. It also corrected this document: the usual game has about 30 paying flights a day, not 40.
 
+## What the review of the build changed
+
+Someone who didn't write it tried to break it. Fixed after that: a forgotten "wait" could hold planes all night, takeoffs were possible at night, waiting times could carry over to the next flight, planes could join the circuit inside one another, a closed runway accepted clearances, and making students wait was free.
+
 ## Results
 
-16 starts, 3 days each, three students at once. `dotnet run --project tools/SimRunner -c Release -- live 16 3`. Waiting is weighted by how much each plane minds.
+16 starts, 3 days each, three students at once: `dotnet run --project tools/SimRunner -c Release -- live 16 3`. Waiting is weighted by how much each plane minds.
 
-| A day | Judges gaps | In order | Clears everybody | Never answers | Timetable |
-| --- | --- | --- | --- | --- | --- |
-| Paying flights | 27 | 27 | 24 | 25 | 32 |
-| Decisions | 43 | 48 | | 0 | 18 |
-| Typical gap between decisions in a wave, at 3× | 12 s | 12 s | | | 55 s |
-| 19 of 20 gaps are under | 47 s | 54 s | | | 213 s |
-| Go-arounds | 2 | 2 | 53 | 4 | |
-| Waiting, weighted | 406 | 594 | 557 | 898 | |
-| Goodwill | +4.4 | +1.6 | -1.8 | -8.0 | +6.9 |
-| Landing fees and fuel | $3,072 | $3,084 | $2,578 | $2,633 | $2,887 |
-| Real minutes | 12 | 12 | 4 | 13 | 5 |
+| A day | Judges gaps | In order, students last | In order | Clears everybody | Never answers | Timetable |
+| --- | --- | --- | --- | --- | --- | --- |
+| Paying flights | 24 | 25 | 25 | 23 | 23 | 32 |
+| Decisions | 44 | 47 | 50 | | 0 | 19 |
+| Typical gap between decisions in a wave, at 3× | 12 s | 12 s | 12 s | | | 80 s |
+| 19 of 20 gaps are under | 47 s | 46 s | 50 s | | | 136 s |
+| Go-arounds | 2 | 3 | 2 | 53 | 3 | |
+| Waiting, weighted | 364 | 366 | 432 | 539 | 829 | |
+| Goodwill | +1.6 | +2.4 | +1.0 | -3.5 | -12.4 | +7.4 |
+| Landing fees and fuel | $2,675 | $2,728 | $2,744 | $2,372 | $2,390 | $2,971 |
+| Real minutes | 12 | 12 | 12 | 4 | 13 | 5 |
 
 Against the list above:
 
 1. **Nearly met.** A decision about every 12 seconds, but one gap in twenty is longer than 47.
 2. **Met.** 83% of the time outside waves can run at 20×.
-3. **Barely met**, at 12 minutes. A person who builds or thinks takes longer.
-4. **Nearly met.** 55% less waiting than never answering, 27% less than clearing everybody, where 30% was the goal.
-5. **Met.** With only one way off the runway, waiting is about 70% worse and there are ten times as many go-arounds.
-6. **Met.** 6% more than the same field with a timetable.
-7. **Met** in the runs made.
-8. **Met.** 32% less waiting than going in order.
+3. **Not quite**, at just under 12 minutes. A person who builds or thinks takes longer.
+4. **Met.** 56% less waiting than never answering, 32% less than clearing everybody.
+5. **Met.** With only one way off the runway, waiting is about 60% worse and there are about six times as many go-arounds.
+6. **Met.** 10% less than the same field with a timetable. Fewer visitors come, and goodwill grows more slowly.
+7. **Met** in the runs made, on the ground and the runway. In the air, ways still cross closely for a moment about once in fifty days.
+8. **Barely met, and not in the way that was hoped.** 16% less waiting than going in order. But one rule of thumb, "students last", does exactly as well as weighing every case.
 
-**What this says plainly:** today's number of flights alone is too few to direct. With one student there are about 15 decisions a day, with none only a handful. The students make the game. With three there is enough to do, and doing it well makes a difference. Whether that difference *feels* like choosing is something only a person can say.
+### The late day, when parking is full
+
+Players reported that once tie-downs fill up, the late day of the timetable game is mostly declining. With only two tie-downs left for visitors (`-spaces 2`), after 14:30:
+
+| | Live | Timetable |
+| --- | --- | --- |
+| Decisions | 23, as many as with plenty of parking | 3 |
+| Visitors who can't come | 4, without bothering the player | 1 |
+
+Live control doesn't run out of decisions when parking is full, because students and local pilots need the runway and not a tie-down. It earns less then, like the timetable.
+
+### What this says plainly
+
+- Today's number of flights alone is too few to direct: with one student there are about 15 decisions a day, with none only 4 or 5. The students make the game.
+- There is enough to do and attention pays, but **the choice itself is shallow** on one runway. Who has learned "students last" has learned most of it. It may be satisfying for a few days and then become routine.
+- The layout matters more than clever clicking: a second way off the runway saves far more waiting than the best choices do. So the depth has to come from building, and later from more runways.
+
+Whether it *feels* good is something only a person can say.
 
 ## Questions for a person who played a day
 

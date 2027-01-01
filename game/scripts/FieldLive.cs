@@ -11,7 +11,7 @@ namespace AirportGame;
 
 public partial class FieldScreen
 {
-    bool wasBusy; readonly HashSet<int> asking = []; 
+    bool wasBusy, toMorning; readonly HashSet<int> asking = []; 
     /// <summary>The clock while somebody needs an answer. Planes give more time to think than requests do, so it stays quicker than 1×.</summary>
     float SlowSpeed => A.Live ? 3 : 1;
 
@@ -35,12 +35,14 @@ public partial class FieldScreen
     /// <summary>Notices who started asking, slows the clock for them, and ends the day when everybody is down.</summary>
     void MindLive()
     {
-        if (!A.Live) return; bool busy = A.NeedsDirecting; if (busy && !wasBusy) Slow(); wasBusy = busy;
+        if (!A.Live) return;
+        if (toMorning && (Paused || Speed != 20 || A.Minute < A.Dusk && A.Minute > A.Dawn)) toMorning = false; else if (toMorning && A.Quiet) { toMorning = false; SetSpeed(100); }
+        bool busy = A.NeedsDirecting; if (busy && !wasBusy) Slow(); wasBusy = busy;
         foreach (var c in A.Askers) if (asking.Add(c.Id)) Sounds.Request(); asking.RemoveWhere(id => !A.Crafts.Exists(c => c.Id == id && c.Asks));
         if (!Paused && A.DayFlown && !A.LiveToday.Shown) { A.LiveToday.Shown = true; Paused = true; hud.Open(FieldWindow.Results); }
     }
     /// <summary>Runs on to the morning as fast as it may, and goes back to 3× when planes move again.</summary>
-    public void ToMorning() { hud.Close(); SetSpeed(3); if (A.Quiet) SetSpeed(100); else SetSpeed(20); }
+    public void ToMorning() { hud.Close(); SetSpeed(20); steady = 3; toMorning = true; }
 
     /// <summary>Tries the controls for directing planes with real input events.</summary>
     async System.Threading.Tasks.Task TryLive(Func<Vector2, Vector2, System.Threading.Tasks.Task> drag, Func<string, System.Threading.Tasks.Task> click, Action<bool, string> expect)
@@ -57,7 +59,7 @@ public partial class FieldScreen
         SlowForRequests = true; Until(() => !A.NeedsDirecting && !A.Asking.Any()); await click("20×"); double real = Time.GetTicksMsec(); while (!A.NeedsDirecting && Time.GetTicksMsec() - real < 60000) await Frames(1); await Frames(2); expect(Speed == 3 && Resume == 20, "the clock drops to 3× when planes meet");
         real = Time.GetTicksMsec(); Resume = 20; Until(() => !A.NeedsDirecting && !A.Asking.Any()); await Frames(4); expect(Speed == 20 || A.NeedsDirecting, "and goes back after it"); SlowForRequests = false; Paused = true;
         await click("1Student"); expect(A.Students == 1, "one student at a time"); await click("3Students"); expect(A.Students == 3, "or three");
-        expect(Until(() => A.DayFlown), "the day ends"); Paused = false; await Frames(20); expect(Paused && hud.Showing == "results", "and shows how it went"); await click("Skip to morning"); await Frames(10); expect(!Paused && Speed >= 20, "on to the morning");
+        expect(Until(() => A.DayFlown), "the day ends"); Paused = false; await Frames(20); expect(Paused && hud.Showing == "results", "and shows how it went"); await click("Skip to morning"); real = Time.GetTicksMsec(); while (Speed != 100 && Time.GetTicksMsec() - real < 30000) await Frames(1); expect(!Paused && Speed == 100, "on to the morning");
         Paused = true; Save(); var again = Aerodrome.Load(Saves.ReadAirport(slot, false)); expect(again.Save() == A.Save() && again.Live, "save and load");
     }
 }
@@ -122,7 +124,7 @@ public partial class CircuitBoard : Control
     public const float Tall = 200; const float Low = 150, Pad = 14; readonly FieldScreen g; Aerodrome A => g.A; int over;
     public CircuitBoard() : this(null!) { }
     public CircuitBoard(FieldScreen g) { this.g = g; }
-    Strip? S => A.Ground.Strips.FirstOrDefault(); float Length => (S?.Length ?? 30) * Grounds.Cell;
+    Strip? S => A.Ground.Strips.Find(s => !s.ClosedAt(A.Now)) ?? A.Ground.Strips.FirstOrDefault(); float Length => (S?.Length ?? 30) * Grounds.Cell;
     const float Squeeze = 0.4f, Back = LiveTuning.TurnIn + (LiveTuning.FlyOn + 60) * Squeeze; float Front => Length + LiveTuning.Beyond + 130;
     Vector2 At(float a, float b)
     {   // the outer parts, where planes join and fly on, are squeezed

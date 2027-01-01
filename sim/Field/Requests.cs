@@ -431,7 +431,7 @@ public sealed partial class Aerodrome
 
     void End(Trip t, string off = "")
     {
-        t.State = TripState.Over; t.Off = off;
+        t.State = TripState.Over; t.Off = off; ForgetOrders(t);
         if (t.MovingIn && !t.Moves[0].Done && Pilots.Find(p => p.Id == t.Pilot) is { } p) { t.MovingIn = false; Leave(p); }
         LetGo(t);
     }
@@ -464,7 +464,7 @@ public sealed partial class Aerodrome
     /// <summary>A takeoff that isn't going to happen today.</summary>
     void GiveUp(Trip t, Slot m, string why)
     {
-        Please(t, FieldTuning.LongWait);
+        ForgetOrders(t); Please(t, FieldTuning.LongWait);
         if (!t.Visitor) { Tell($"{t.Name} called off a flight: {why}.", -1); End(t, why); return; }
         foreach (var x in Parties) if (x.Trip == t.Id) GoHome(x);
         double at = Math.Floor(Now / 1440 + 1) * 1440 + FieldTuning.Dawn + 30;

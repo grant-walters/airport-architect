@@ -12,10 +12,12 @@ public class LiveTests
     [InlineData(1, LiveStyle.Silent)] [InlineData(2, LiveStyle.Silent)] [InlineData(3, LiveStyle.Everybody)] [InlineData(4, LiveStyle.InOrder)] [InlineData(5, LiveStyle.Thoughtful)] [InlineData(6, LiveStyle.Silent)]
     public void Three_days_run_with_one_plane_on_the_runway_at_a_time_and_everybody_gets_away(int seed, LiveStyle style)
     {
-        var a = Make(seed); var p = new LivePlayer(a, style); int flights = 0;
+        var a = Make(seed); var p = new LivePlayer(a, style); int flights = 0; var together = new Dictionary<(int, int), int>();
         while (a.Day <= 3)
         {
             a.Step(); p.Think(); Assert.True(a.Crafts.Count(c => c.Strip != 0 && (c.Height <= 0 || c.State is CraftState.Landing or CraftState.Touching)) <= 1);
+            // Ways may cross for a moment, but nobody flies inside somebody else.
+            var air = a.Crafts.Where(c => c.State is CraftState.Circuit).ToList(); foreach (var x in air) foreach (var y in air) if (x.Id < y.Id) { bool close = System.Numerics.Vector2.Distance(x.Pos, y.Pos) < 12 && Math.Abs(x.Height - y.Height) < 3; together[(x.Id, y.Id)] = close ? together.GetValueOrDefault((x.Id, y.Id)) + 1 : 0; Assert.True(together[(x.Id, y.Id)] < 15, $"day {a.Day} {a.Minute:F0} {x.Flies} and {y.Flies} fly as one"); }
             if (a.Ticks % 50 != 0) continue;
             var ground = a.Crafts.Where(c => c.State is CraftState.Taxiing or CraftState.Holding).ToList(); foreach (var x in ground) foreach (var y in ground) if (x.Id < y.Id) Assert.True(System.Numerics.Vector2.Distance(x.Pos, y.Pos) > 5, $"{x.State} and {y.State} touch");
             if (a.Minute is > 1230 or < 350) Assert.True(a.Crafts.TrueForAll(c => c.State is CraftState.Away or CraftState.Parked or CraftState.Pumping), string.Join("; ", a.Crafts.Where(c => c.State is not (CraftState.Away or CraftState.Parked or CraftState.Pumping)).Select(c => $"day {a.Day} {a.Minute:F0} {c.State} {c.Flies} told {c.Told} {c.Why} {c.Height:F0}")));      // nobody stays out for the night
@@ -34,7 +36,7 @@ public class LiveTests
     public void A_plane_told_to_wait_on_the_ground_stays_until_it_is_cleared()
     {
         var a = Make(1, 0); Until(a, () => a.Crafts.Exists(c => c.State == CraftState.Holding)); var c = a.Crafts.First(c => c.State == CraftState.Holding); Assert.Null(a.Order(c, false));
-        for (int i = 0; i < 1500; i++) a.Step(); Assert.Equal(CraftState.Holding, c.State); Assert.Contains("wait", c.Why); Assert.Null(a.Order(c, true)); Until(a, () => c.State == CraftState.TakingOff, 1500);
+        for (int i = 0; i < 1000; i++) a.Step(); Assert.Equal(CraftState.Holding, c.State); Assert.Contains("wait", c.Why); Assert.Null(a.Order(c, true)); Until(a, () => c.State == CraftState.TakingOff, 1500);
     }
 
     [Fact]
@@ -72,5 +74,29 @@ public class LiveTests
     {
         var a = Scenario.Get("timetable")!.Make("Port Merrow", "PMR", 1, "field"); var b = Make(); Assert.False(a.Live); Assert.Equal(a.Money, b.Money); Assert.Equal(a.Locals.Count(), b.Locals.Count()); Assert.Equal(a.Ground.Things.Count, b.Ground.Things.Count);
         for (int i = 0; i < 30_000; i++) a.Step(); Assert.DoesNotContain(a.Crafts, c => c.State == CraftState.Circuit); Assert.DoesNotContain("LiveDays", a.Save());
+    }
+
+    [Theory]
+    [InlineData(1)] [InlineData(2)] [InlineData(3)]
+    public void A_plane_told_to_wait_and_forgotten_still_gets_away_before_night(int seed)
+    {
+        var a = Make(seed); var p = new LivePlayer(a, LiveStyle.Thoughtful); while (a.Minute < 900) { a.Step(); p.Think(); } var told = new HashSet<int>();
+        while (a.Day == 1) { a.Step(); p.Think(); foreach (var c in a.Crafts) if (c.State == CraftState.Holding && told.Add(c.Trip)) a.Order(c, false); if (a.Minute > 1230) Assert.DoesNotContain(a.Crafts, c => c.State is CraftState.Holding or CraftState.Circuit); }
+        Assert.NotEmpty(told); Assert.InRange(a.LiveDays![0].Worst, 5, 120);
+    }
+
+    [Fact]
+    public void A_wait_ends_with_its_flight_and_an_idle_plane_takes_no_orders()
+    {
+        var a = Make(1); var p = new LivePlayer(a, LiveStyle.Silent); int idle = 0;
+        while (a.Day <= 4) { a.Step(); p.Think(); if (a.Ticks % 50 != 0) continue; foreach (var c in a.Crafts) { if (a.CanOrder(c) && c.Due > 0 && c.State == CraftState.Parked) a.Order(c, false); if (c.State == CraftState.Parked && !a.Trips.Exists(t => t.Craft == c.Id && t.State == TripState.Booked)) { idle++; Assert.False(a.CanOrder(c)); Assert.NotEqual(Told.Wait, c.Told); Assert.Equal(0, c.Due); } } }
+        Assert.True(idle > 0);
+    }
+
+    [Fact]
+    public void A_closed_runway_takes_no_clearances()
+    {
+        var a = Make(2); Until(a, () => a.Crafts.Exists(c => c.State == CraftState.Circuit && a.CanOrder(c))); var c = a.Crafts.First(c => c.State == CraftState.Circuit && a.CanOrder(c));
+        a.Ground.Strips[0].Closed = Closure.From; a.Ground.Strips[0].ClosedFrom = a.Now - 1; Assert.Equal("The runway is closed.", a.Order(c, true)); Assert.NotEqual(Told.Go, c.Told); Assert.Contains("closed", a.Describe(c));
     }
 }

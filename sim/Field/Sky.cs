@@ -90,7 +90,7 @@ public sealed partial class Aerodrome
     void WaitOut(Trip t, Slot m, Spell s) => WaitOut(t, m, s, s.To, s.Word);
     void WaitOut(Trip t, Slot m, Spell s, double end, string why)
     {
-        double was = m.At; bool here = t.Visitor && !m.Landing; var (first, second) = After(t, end);
+        ForgetOrders(t); double was = m.At; bool here = t.Visitor && !m.Landing; var (first, second) = After(t, end);
         if (!m.Landing) foreach (var x in Parties) if (x.Trip == t.Id) GoHome(x);
         foreach (var (x, at) in new[] { (t.Moves[0], first), (t.Moves[^1], second) }) if (!x.Done && x.At != at) { Agreed(t, x, at); x.At = at; x.Wanted = null; }
         m.HeldBy = s.Word; m.HeldFrom = was; if (t.Jet && !m.Landing) JetTrouble++;
@@ -112,7 +112,7 @@ public sealed partial class Aerodrome
     /// The weather turned while this plane was on its way to the runway, so it goes back to its parking place and waits there.
     /// False if there is no way back just now, because others are behind it.
     /// </summary>
-    bool TurnBack(Craft c, Spell s)
+    bool TurnBack(Craft c, Spell? s)
     {
         if (Trips.Find(t => t.Id == c.Trip) is not { State: TripState.Booked, Next: { Landing: false } m } t || Ground.Find(c.Pilot != 0 ? Pilots.Find(p => p.Id == c.Pilot)?.Home ?? 0 : t.Spot) is not { } home || !PlaceFree(home, c)) return false;
         if (c.Hold < 0 || c.Hold >= c.Route.Count || IsSection(c.Route[c.Hold]) || Doors(home) is not { Count: > 0 } doors || FindRoute([c.Route[c.Hold]], doors.Contains) is not { } r) return false;
@@ -120,7 +120,7 @@ public sealed partial class Aerodrome
         var wide = Widen(r, null, home); if (InTheWay(wide, c, wide.Count - 1, false, 5, -1, crossed.Count > 0 ? crossed[0].Id : 0) is not null) return false;
         var pts = new List<System.Numerics.Vector2> { c.Pos }; AddRoute(pts, r, 1); pts.Add(DoorPoint(home, c)); pts.Add(ParkPoint(home, c));
         c.Strip = crossed.Count > 0 ? crossed[0].Id : 0; Follow(c, pts, wide, home.Id, 7); c.State = CraftState.Taxiing; c.Hold = -1; c.Runway = 0; c.Why = ""; c.TurnedBack = true; m.Started = false;
-        WaitOut(t, m, s); return true;
+        if (s is null) GiveUp(t, m, "it got too dark"); else WaitOut(t, m, s); return true;
     }
 
     (double first, double second) After(Trip t, double end)

@@ -44,6 +44,7 @@ public partial class FieldScreen : Node3D
         var stand = A.Ground.Things.Find(t => t.Kind == ThingKind.JetStand); var park = (stand ?? A.Ground.Things.Find(t => t.Kind == ThingKind.TieDown))?.Center ?? default; Camera.Set(new(park.X + (stand is not null ? 0 : A.Stage >= 2 ? 110 : 45), 0, park.Y - 8), 0, 47, A.Stage >= 2 ? 190 : 150); if (A.Live) { var s = A.Ground.Strips[0]; var mid = s.Section(s.Length / 2); Camera.Set(new(mid.X, 0, mid.Y + 4), 0, 50, 215); }
         hud = new FieldHud(this); AddChild(hud);
         A.Paid = (at, sum) => { if (IsInsideTree()) Float(at, sum); };
+        A.WentAround = (_, _) => Sounds.Play(Sound.Refuse, 0.8f);
         asked = A.Trips.Count > 0 ? A.Trips.Max(t => t.Id) : 0; troubles = A.JetTrouble; impatient.UnionWith(A.Impatient.Select(t => t.Id));
         if (A.Ticks == 0 && !Main.Args.ContainsKey("nohud")) hud.Open(FieldWindow.Welcome);
         if (Main.Args.Count > 1) Automate();
@@ -111,7 +112,7 @@ public partial class FieldScreen : Node3D
                 if (A.Day != day) { day = A.Day; Save(); Saves.KeepPrevious(slot); hud.DayOver(); }
                 if (Time.GetTicksUsec() / 1000.0 > stopAt) carry = Math.Min(carry, Tuning.Tick);
             }
-            if (!A.StageDone && A.Ticks % 50 < 5 && A.NextStage().All(r => r.Done)) { A.StageDone = true; Paused = true; hud.Open(FieldWindow.Next); }
+            if (!A.StageDone && A.Ticks % 50 < 5 && A.NextStage().All(r => r.Done)) { A.StageDone = true; if (A.Live) Say("Mission complete. The trial ends here, but you can keep playing."); else { Paused = true; hud.Open(FieldWindow.Next); } }
         }
         View.Draw(A, (float)Math.Clamp(carry / Tuning.Tick, 0, 1), sdt, Camera.Cam.GlobalPosition, Chosen);
         sound.Hear(A, (float)delta, Paused ? 0 : Speed, Camera.Cam.GlobalPosition, View.Trees, View.Weather, View.UnderWay);

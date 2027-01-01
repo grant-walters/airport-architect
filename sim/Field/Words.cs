@@ -66,7 +66,7 @@ public sealed partial class Aerodrome
         if (Live && c.State is CraftState.Parked or CraftState.Pumping && c.Due > 0 && c.Why.Length > 0) return $"Ready to taxi. Waiting: {c.Why}.";
         return c.State switch
         {
-            CraftState.Circuit => t?.Student == true && c.Laps <= 0 ? "Done practising, flying home." : c.Over ? "Flying one more lap." : c.Told == Told.Go ? "Cleared to land." : c.Told == Told.Wait ? "Told to wait. Flying on, then one more lap." : c.Asks ? "Wants to land." : "Coming round to land.",
+            CraftState.Circuit => t?.Student == true && c.Laps <= 0 ? "Done practising, flying home." : LiveStrip(c) is null ? "Circling: the runway is closed." : c.Over ? "Flying one more lap." : c.Told == Told.Go ? "Cleared to land." : c.Told == Told.Wait ? "Told to wait. Flying on, then one more lap." : c.Asks ? "Wants to land." : "Coming round to land.",
             CraftState.Touching => "Practising a landing, and off again.",
             CraftState.Away => "Away flying." + next, CraftState.Circling => c.Why.Length > 0 ? $"Circling: {c.Why}." : "On the way in.",
             CraftState.Landing => c.Height > 0 ? "Landing." : "Slowing down on the runway.",
@@ -88,7 +88,7 @@ public sealed partial class Aerodrome
     /// <summary>What makes this flight worth more thought, or empty.</summary>
     public string LiveNote(Craft c)
     {
-        if (TripOf(c) is not { } t) return ""; var notes = new List<string>(); if (t.LowFuel && c.State == CraftState.Circuit) notes.Add("Low on fuel"); if (t.FirstSolo) notes.Add("First solo, needs the runway longer");
+        if (TripOf(c) is not { } t) return ""; var notes = new List<string>(); if (t.LowFuel && c.State == CraftState.Circuit) notes.Add("Low on fuel"); if (t.FirstSolo) notes.Add("First solo, needs the runway longer"); if (LiveStrip(c) is null) notes.Add("The runway is closed");
         if (ExitBlockedBy(c) is { } o) notes.Add($"{NameOf(o)} is in the way off the runway"); return string.Join(". ", notes);
     }
     /// <summary>How long it has waited, or how soon it could be down.</summary>

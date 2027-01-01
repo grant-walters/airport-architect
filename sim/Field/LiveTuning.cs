@@ -19,6 +19,10 @@ public static class LiveTuning
     public const double HurryBeforeDusk = 40;
     /// <summary>Game minutes before dark after which nobody sets off for the runway.</summary>
     public const double LastTaxi = 12;
+    /// <summary>Game minutes after dark in which whoever is in line at the runway still goes.</summary>
+    public const double LastLight = 40;
+    /// <summary>Game minutes after which a plane on the ground stops waiting for the player.</summary>
+    public const double WaitLasts = 30;
     /// <summary>Game minutes without anything to sort out before fast forward comes back.</summary>
     public const double CalmFor = 5;
 
@@ -28,6 +32,8 @@ public static class LiveTuning
 
     // Students. Real fees for a touch-and-go are mostly between nothing and $25, or a quarter to half of a landing.
     public const float StudentFee = 10, StudentGoodwill = 0.1f, StudentGoodwillDay = 2; public const int MostStudents = 3;
+    /// <summary>How much a student minds waiting, compared with others, and the most one landing can cost.</summary>
+    public const float StudentMinds = 0.3f, StudentWorst = -0.4f;
     public static readonly (int from, int to) Laps = (4, 6), BetweenLessons = (6, 20);
     public const double LowFuelShare = 0.12, FirstSoloShare = 0.25;
 

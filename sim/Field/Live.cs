@@ -16,6 +16,8 @@ public sealed partial class Craft
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool Asks;
     /// <summary>When it could have been down, or off, if nobody had been in the way. 0 before it is ready.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public double Due; [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public double AskedAt;
+    /// <summary>When the player last told it something, and its own height in the circuit, counted from the lowest.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public double ToldAt; [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public int Tier;
     /// <summary>Landings a student still wants, and laps flown without landing.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public int Laps, Rounds;
 }
@@ -59,17 +61,28 @@ public sealed partial class Aerodrome
     // ---- Orders ----
 
     /// <summary>Whether this plane is one the player can direct just now.</summary>
-    public bool CanOrder(Craft c) => Live && (c.State is CraftState.Circuit && !(TripOf(c)?.Student == true && c.Laps <= 0) || c.State == CraftState.Holding || c.State == CraftState.Taxiing && c.Dest == 0 && c.Strip == 0 || c.State is CraftState.Parked or CraftState.Pumping && c.Due > 0);
+    public bool CanOrder(Craft c) => Live && (c.State is CraftState.Circuit && !(TripOf(c)?.Student == true && c.Laps <= 0) || c.State == CraftState.Holding || c.State == CraftState.Taxiing && c.Dest == 0 && c.Strip == 0 || c.State is CraftState.Parked or CraftState.Pumping && c.Due > 0 && TripOf(c) is { State: TripState.Booked, Next: { Landing: false, Done: false } });
 
     /// <summary>Tells a plane to go ahead or to wait. Returns why it can't be told that, or null.</summary>
     public string? Order(Craft c, bool go)
     {
         if (!CanOrder(c)) return c.State switch { CraftState.Landing or CraftState.Touching => "It's too late to change that.", CraftState.TakingOff => "It's taking off already.", _ => "It doesn't need anything now." };
+        if (go && LiveStrip(c) is null) return "The runway is closed.";
         LiveToday.Orders++; if (c.Asks) LiveToday.Questions++;
-        c.Told = go ? Told.Go : Told.Wait; c.Asks = false;
-        if (c.State == CraftState.Circuit && c.Flies is CircuitLeg.Base or CircuitLeg.Final && !go && !c.Over) { c.Over = true; c.Told = Told.Nothing; }
+        c.Told = go ? Told.Go : Told.Wait; c.ToldAt = Now; c.Asks = false;
+        if (c.State == CraftState.Circuit && c.Flies is CircuitLeg.Base or CircuitLeg.Final && !go && !c.Over) { c.Over = true; c.Rounds++; LiveToday.GoArounds++; c.Told = Told.Nothing; }
         // Asked to wait on the ground: whoever wanted the runway at the same time is free to go, without another order.
         return null;
+    }
+
+    /// <summary>The flight is off or comes another time, so nothing that was said about it counts any more.</summary>
+    void ForgetOrders(Trip t) { if (Live) foreach (var c in Crafts) if (c.Trip == t.Id || c.Id == t.Craft) { c.Due = c.AskedAt = c.ToldAt = 0; c.Told = Told.Nothing; c.Asks = false; c.Rounds = 0; } }
+
+    /// <summary>Nobody waits for ever on the ground because the player forgot about them, least of all overnight.</summary>
+    void EndWaits()
+    {
+        foreach (var c in Crafts) if (c.Told == Told.Wait && c.State is CraftState.Holding or CraftState.Parked or CraftState.Pumping && (Now > c.ToldAt + LiveTuning.WaitLasts || Minute > Dusk - LiveTuning.HurryBeforeDusk))
+            { c.Told = Told.Nothing; if (c.State == CraftState.Holding) Tell($"{NameOf(c)} is done waiting and takes the next gap.", 0, c.Pos); }
     }
 
     // ---- Who wants the runway when ----
@@ -78,7 +91,7 @@ public sealed partial class Aerodrome
     /// <summary>A place beside the runway: metres along it from its start, and metres out to the side of the circuit.</summary>
     public static (float a, float b) Beside(Strip s, Vector2 p) { var d = p - s.Start; return (Vector2.Dot(d, s.Along), Vector2.Dot(d, Side(s))); }
     /// <summary>The day's flying is over and everybody is down.</summary>
-    [JsonIgnore] public bool DayFlown => Live && Minute > Dusk && !Crafts.Exists(c => c.State is not (CraftState.Parked or CraftState.Away or CraftState.Pumping));
+    [JsonIgnore] public bool DayFlown => Live && Minute > Dusk && (Minute > Dusk + 2 * LiveTuning.LastLight || !Crafts.Exists(c => c.State is not (CraftState.Parked or CraftState.Away or CraftState.Pumping)));
     static Vector2 Side(Strip s) => new(s.Along.Y, -s.Along.X);
     static float Touch => FieldTuning.TouchdownSection * Grounds.Cell;
     static float Turn(Strip s) => s.Length * Grounds.Cell + LiveTuning.Beyond;
@@ -128,7 +141,7 @@ public sealed partial class Aerodrome
 
     void StepLive()
     {
-        if (!Live) return; int spare = (int)LiveTuning.Margin; bool soon = false;
+        if (!Live) return; int spare = (int)LiveTuning.Margin; bool soon = false; EndWaits();
         var active = Crafts.Where(c => Wants(c) is not null).ToList();
         foreach (var c in active)
         {
@@ -175,9 +188,12 @@ public sealed partial class Aerodrome
     void Join(Craft c, Trip t, Slot m, Strip s)
     {
         c.Trip = t.Id; t.Craft = c.Id; c.State = CraftState.Circuit; c.Flies = CircuitLeg.Joining; c.Told = Told.Nothing; c.Over = c.Asks = false; c.Rounds = 0; c.AskedAt = 0; c.At = c.Dest = c.Strip = 0; c.Route = []; c.Lets.Clear(); c.Why = "";
-        c.Pos = s.Start + s.Along * (s.Length * Grounds.Cell / 2) + Side(s) * (LiveTuning.Wide + LiveTuning.JoinFrom); c.Heading = Angle(-Side(s)); c.Speed = c.Type.Speed; c.Height = LiveTuning.CircuitHeight + c.Id % 3 * 7; c.WaitFrom = m.At;
+        c.Pos = s.Start + s.Along * (s.Length * Grounds.Cell / 2) + Side(s) * (LiveTuning.Wide + LiveTuning.JoinFrom); c.Heading = Angle(-Side(s)); c.Speed = c.Type.Speed; c.Tier = Enumerable.Range(0, 99).First(k => !Crafts.Exists(o => o != c && o.State is CraftState.Circuit or CraftState.Touching && o.Tier == k)); c.Height = High(c); c.WaitFrom = m.At;
         c.Due = Now + ToGo(c, s) / c.Type.Speed / Tuning.SecondsPerGameMinute; m.Started = true; m.At = c.Due;
     }
+    static float High(Craft c) => LiveTuning.CircuitHeight + c.Tier * 6;
+    /// <summary>Nobody else is where planes join just now.</summary>
+    bool JoinFree(Strip s) { var at = s.Start + s.Along * (s.Length * Grounds.Cell / 2) + Side(s) * (LiveTuning.Wide + LiveTuning.JoinFrom); return !Crafts.Exists(c => c.State == CraftState.Circuit && Vector2.Distance(c.Pos, at) < LiveTuning.KeepBehind); }
     static double JoinMinutes(FieldPlane p, Strip s) => (LiveTuning.JoinFrom + s.Length * Grounds.Cell / 2 + 2 * LiveTuning.TurnIn + LiveTuning.Wide + Touch) / p.Speed / Tuning.SecondsPerGameMinute;
 
     void StepCircuit(Craft c)
@@ -193,7 +209,7 @@ public sealed partial class Aerodrome
             case CircuitLeg.Downwind when a <= -In + turn:
                 if (Minute > (t.Student ? Dusk - 30 : Dusk + 10) || Now > c.Due + FieldTuning.GiveUpAfter) { if (t.Student) c.Laps = 0; else { GiveUpLanding(c, t); return; } }
                 if (c.Told == Told.Go) c.Flies = CircuitLeg.Base; else if (a <= -In - LiveTuning.FlyOn || leaves) { c.Flies = CircuitLeg.Base; c.Over = true; c.Rounds++; if (c.Told == Told.Wait) c.Told = Told.Nothing; } break;
-            case CircuitLeg.Base when b <= turn: c.Flies = CircuitLeg.Final; break;
+            case CircuitLeg.Base when b <= turn + (c.Over ? 45 : 0): c.Flies = CircuitLeg.Final; break;
             case CircuitLeg.Final when c.Over && a > Touch: c.Flies = CircuitLeg.Upwind; break;
             case CircuitLeg.Final when !c.Over && a >= Touch - LiveTuning.Commit: if (Settle(c, t, s)) return; break;
         }
@@ -203,10 +219,11 @@ public sealed partial class Aerodrome
         float by = MathF.IEEERemainder(Angle(way) - c.Heading, MathF.Tau); c.Heading += Math.Clamp(by, -LiveTuning.TurnRate * Tuning.Tick, LiveTuning.TurnRate * Tuning.Tick);
         // Nobody flies into the plane in front.
         float speed = c.Type.Speed; var dir = new Vector2(MathF.Cos(c.Heading), MathF.Sin(c.Heading));
-        foreach (var o in Crafts) if (o != c && o.State == CraftState.Circuit && o.Over == c.Over)
-            { var d = o.Pos - c.Pos; float far = d.Length(); bool ahead = Vector2.Dot(d, dir) > 0.5f * far; if (o.Flies == c.Flies && ahead && far < LiveTuning.KeepBehind) speed = MathF.Min(speed, MathF.Max(c.Type.Speed * 0.7f, o.Speed * (far < 90 ? 0.9f : 1))); else if (c.Flies == CircuitLeg.Joining && o.Flies == CircuitLeg.Downwind && far < 260) speed = MathF.Min(speed, c.Type.Speed * 0.7f); }
+        foreach (var o in Crafts) if (o != c && o.State == CraftState.Circuit && (o.Over == c.Over || c.Flies is CircuitLeg.Upwind or CircuitLeg.Crosswind))
+            { var d = o.Pos - c.Pos; float far = d.Length(); bool ahead = Vector2.Dot(d, dir) > 0.5f * far; if ((o.Flies == c.Flies || o.Flies == c.Flies + 1 && c.Flies != CircuitLeg.Joining) && ahead && far < LiveTuning.KeepBehind) speed = MathF.Min(speed, MathF.Max(c.Type.Speed * 0.7f, o.Speed * (far < 90 ? 0.9f : 1))); else if (c.Flies == CircuitLeg.Joining && o.Flies == CircuitLeg.Downwind && far < 260) speed = MathF.Min(speed, c.Type.Speed * 0.7f); }
         c.Speed += Math.Clamp(speed - c.Speed, -2 * Tuning.Tick, 2 * Tuning.Tick); c.Pos += dir * c.Speed * Tuning.Tick;
-        float high = c.Over || c.Flies < CircuitLeg.Base ? LiveTuning.CircuitHeight + c.Id % 3 * 7 : MathF.Max((Touch - a) * 0.055f, c.Flies == CircuitLeg.Base ? 27 : 0); c.Height += Math.Clamp(high - c.Height, -LiveTuning.Climb * 1.6f * Tuning.Tick, LiveTuning.Climb * Tuning.Tick);
+        float high = c.Over || c.Flies < CircuitLeg.Base ? High(c) + (c.Over ? 21 : 0) : MathF.Max((Touch - a) * 0.055f, c.Flies == CircuitLeg.Base ? 27 : 0);
+        c.Height += Math.Clamp(high - c.Height, -LiveTuning.Climb * 1.6f * Tuning.Tick, LiveTuning.Climb * Tuning.Tick);
     }
 
     /// <summary>The last moment to decide: down, or round again. True if it lands.</summary>
@@ -227,6 +244,7 @@ public sealed partial class Aerodrome
                 if (t.WantsFuel && !c.Fueled && UsesPump(c.Type)) foreach (var pump in Ground.Things.Where(p => p.Kind == ThingKind.Pump)) if (PlaceFree(pump, c) && LandingRoute(s, c.Type, pump) is { } way && Free(way) && MeetsLanding(c, s, way, pump) is null) { to = pump; r = way; break; }
                 r ??= LandingRoute(s, c.Type, spot);
                 if (r is null) why = "there is no way from the runway to its parking place";
+                else if (!Free(r)) why = "another runway on its way in was busy";
                 else if (to == spot && MeetsLanding(c, s, r, to) is { } who) why = $"{NameOf(who)}'s plane blocked the way off the runway";
                 else { c.WantsFuel = t.WantsFuel && !c.Fueled; c.Told = Told.Nothing; double due = c.Due; Land(c, s, r, to); c.Due = due; return true; }
             }
@@ -246,7 +264,8 @@ public sealed partial class Aerodrome
             if (c.Height <= 0)
             {
                 c.Mark = 1; c.Laps--; var day = LiveToday; day.Touches++; day.Hours[(int)Minute / 60]++; Earn(MoneyKind.Landing, LiveTuning.StudentFee); Paid?.Invoke(c.Pos, LiveTuning.StudentFee);
-                if (day.StudentGoodwill < LiveTuning.StudentGoodwillDay) { day.StudentGoodwill += LiveTuning.StudentGoodwill; Goodwill = Math.Min(100, Goodwill + LiveTuning.StudentGoodwill); }
+                double wait = Now - c.Due; if (wait > LiveTuning.Lap) Please(MathF.Max(LiveTuning.StudentWorst, LiveTuning.PerMinute * LiveTuning.StudentMinds * (float)(wait - LiveTuning.Lap)));
+                else if (day.StudentGoodwill < LiveTuning.StudentGoodwillDay) { day.StudentGoodwill += LiveTuning.StudentGoodwill; Goodwill = Math.Min(100, Goodwill + LiveTuning.StudentGoodwill); }
             }
         }
         else if (c.Mark == 1) { c.Speed -= FieldTuning.DirtBrake * Tuning.Tick; if (c.Speed < v * (t.FirstSolo ? 0.45f : 0.65f)) c.Mark = 2; }
@@ -274,7 +293,7 @@ public sealed partial class Aerodrome
     void StepLessons()
     {
         int here = Trips.Count(t => t.Student && t.State == TripState.Booked); if (here >= Students || Now < NextLesson || !InWave(Now) || !InWave(Now + 30)) return;
-        if (Ground.Strips.Find(s => s.CantUse(FieldPlane.Get("guzzy-127")) is null && !s.ClosedAt(Now)) is not { } strip || Stops(FieldPlane.Get("guzzy-127"), true, Now) is not null) return;
+        if (Ground.Strips.Find(s => s.CantUse(FieldPlane.Get("guzzy-127")) is null && !s.ClosedAt(Now)) is not { } strip || !JoinFree(strip) || Stops(FieldPlane.Get("guzzy-127"), true, Now) is not null) return;
         var t = new Trip { Id = NextId++, Name = NewName(), Plane = "guzzy-127", Paint = Dice(300), State = TripState.Booked, Asked = Now, Student = true, FirstSolo = Dice() < LiveTuning.FirstSoloShare }; t.Moves.Add(new Slot { Landing = true, At = Now }); Measure(t); Trips.Add(t);
         var c = new Craft { Id = NextId++, Plane = t.Plane, Paint = t.Paint, Laps = LiveTuning.Laps.from + Dice(LiveTuning.Laps.to - LiveTuning.Laps.from + 1) }; Crafts.Add(c); Join(c, t, t.Moves[0], strip);
         NextLesson = Now + LiveTuning.BetweenLessons.from + Dice(LiveTuning.BetweenLessons.to - LiveTuning.BetweenLessons.from);
@@ -303,7 +322,7 @@ public sealed partial class Aerodrome
     /// <summary>Planes that are due to land come into the circuit, a few minutes early or late.</summary>
     void Arrive(Trip t, Slot m)
     {
-        if (Ground.Strips.Find(s => s.CantUse(t.Type) is null) is not { } s || Now < m.At + (t.Id * 37 % 17 - 8) - JoinMinutes(t.Type, s)) return;
+        if (Ground.Strips.Find(s => s.CantUse(t.Type) is null) is not { } s || Now < m.At + (t.Id * 37 % 17 - 8) - JoinMinutes(t.Type, s) || !JoinFree(s)) return;
         if (Minute > Dusk - 5 && !t.Visitor && m.At < Now - 60) return;
         if (t.Visitor && !(Ground.Find(t.Spot) is { Pilot: 0 } had && !Going(had)))
         {

@@ -453,7 +453,8 @@ public sealed partial class Aerodrome
             if (Now < sky.From + FieldTuning.TurnBackWithin) { c.Why = $"the {sky.Word} is too much for it, and others are in its way back"; return; }
         }
         if (s is null || s.ClosedAt(Now)) { c.Why = "the runway is closed"; return; }
-        if (TooDark(s) && !Live) { c.Why = "it got too dark to take off, so it waits here for the morning"; return; }      // directed live, whoever is in line already still goes in the last light
+        if (Live && Minute > Dusk + LiveTuning.LastLight && TurnBack(c, null)) return;
+        if (TooDark(s) && !(Live && Minute > Dusk - 60 && Minute < Dusk + LiveTuning.LastLight)) { c.Why = "it got too dark to take off, so it waits here for the morning"; return; }      // directed live, whoever is in line already still goes in the last light
         if (c.Strip != s.Id && !StripFree(s)) { c.Why = "the runway is busy"; return; }
         if (Live) { if (c.Told != Told.Go) { c.Why = c.Told == Told.Wait ? "you told it to wait" : c.Asks ? "it wants to know who goes first" : "letting other planes go first"; return; } c.Told = Told.Nothing; c.Asks = false; }
         c.Strip = s.Id; if (Trips.Find(t => t.Id == c.Trip)?.Next is { } now) { now.From = Now; now.Strip = s.Id; } c.Why = ""; c.Lets.Clear(); var along = s.Along; var pts = new List<Vector2> { c.Pos };
