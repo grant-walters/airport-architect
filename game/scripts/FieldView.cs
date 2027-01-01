@@ -334,8 +334,8 @@ public partial class FieldView : Node3D
             var (at, h) = Between(c, At(c.Pos, c.Height), c.Heading);
             float pitch = c.State == CraftState.TakingOff && c.Speed > c.Type.Speed - 3 ? Mathf.Min(0.2f, (c.Speed - c.Type.Speed + 3) * 0.02f) : c.Height > 0 ? 0.045f : 0;
             node.Place(at, new Quaternion(Vector3.Up, MathF.Atan2(-MathF.Cos(h), -MathF.Sin(h))) * new Quaternion(Vector3.Right, pitch));
-            node.Running = c.Moves; node.Moving = c.Speed > 0.3f; node.Strobes = c.State is CraftState.Landing or CraftState.TakingOff; node.Animate(dt, Night); node.AddLamps(lamps);
-            if (c.Moves && c.Height <= 0 && c.Speed > 9) Dust(at, h, c.Speed);
+            node.Running = c.Moves || c.State is CraftState.Circuit or CraftState.Touching; node.Moving = c.Speed > 0.3f; node.Strobes = c.State is CraftState.Landing or CraftState.TakingOff or CraftState.Circuit or CraftState.Touching; node.Animate(dt, Night); node.AddLamps(lamps);
+            if ((c.Moves || c.State == CraftState.Touching) && c.Height <= 0 && c.Speed > 9) Dust(at, h, c.Speed);
         }
         // Trucks and cars, which stop for people and planes on the move
         UnderWay.Clear(); driving.Clear(); foreach (var t in drivers.Values) driving.Add(t.Driver);

@@ -12,6 +12,7 @@ A public, AI-created airport building and management game in Godot 4.8 with C#. 
 - Only CC0 assets. Record each in `CREDITS.md`. No real airlines, airports, plane makers or liveries, and check invented names against real companies. The FAA may be named, without its seal or any hint of endorsement.
 - Prefer data files for definitions, such as `sim/data/aircraft.json` and `sim/data/airlines.json`, where it is easy. Modding is wanted later but must not derail development.
 - The README must always say clearly that this is an AI-created game.
+- Before a change merges, someone who didn't write it reviews it, with the `reviewer` role. The author fixes what is found, and the reviewer checks the fixes.
 - Say what was tested and what was not. Frame rates count only when measured on a real graphics card.
 
 ## Commands
@@ -23,6 +24,7 @@ dotnet run --project tools/SimRunner -c Release -- campaign 1 14      # seed, da
 dotnet run --project tools/SimRunner -c Release -- field 1 14         # the recreational airfield, same idea
 dotnet run --project tools/SimRunner -c Release -- tight              # a crowded small field: who waits, and for what
 dotnet run --project tools/SimRunner -c Release -- executive 1 14     # the executive stage, same idea
+dotnet run --project tools/SimRunner -c Release -- live 8 3           # directing planes live, a trial: automatic players compared with the timetable
 dotnet run --project tools/SimRunner -c Release -- fingerprint        # for speed work: every line must match before and after; also: fingerprint field
 dotnet run --project tools/SimRunner -c Release -- bench              # where the time goes; also: bench field, bench vehicles
 godot --path game -- --play starter --until 06:50 --shot out.png
@@ -38,3 +40,4 @@ Run the tests after changing `sim/`. Look at a screenshot after changing `game/`
 | 3D view, camera, tools, panels | `godot-builder` |
 | Models and surfaces | `3d-artist` |
 | Testing the game as a player would | `playtester` |
+| Checking someone else's change before it merges | `reviewer` |

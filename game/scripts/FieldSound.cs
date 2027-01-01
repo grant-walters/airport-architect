@@ -130,7 +130,7 @@ public partial class FieldSound : Node3D
         CraftState.TakingOff when c.Leg >= c.Mark => c.Height > 60 ? 0.85f : 1,
         CraftState.Landing when c.Height > 0 => 0.38f,
         CraftState.Landing => 0.12f,
-        CraftState.Holding => 0.14f,
+        CraftState.Holding => 0.14f, CraftState.Circuit => 0.45f, CraftState.Touching => c.Mark >= 2 ? 1 : 0.3f,
         _ => 0.12f + 0.16f * Mathf.Clamp(c.Speed / FieldTuning.PavedTaxi, 0, 1),
     };
 
@@ -143,7 +143,7 @@ public partial class FieldSound : Node3D
             else if (was == CraftState.Taxiing && c.State is (CraftState.Parked or CraftState.Pumping)) { if (!c.Type.Jet) Once(Channel.Planes, Noise.Stop, at, 0.5f, 45, c.Plane == "guzzy-127" ? 1 : 0.85f); }
         }
         if (planeWas.Count > a.Crafts.Count) foreach (int id in planeWas.Keys.Where(id => !a.Crafts.Exists(c => c.Id == id)).ToList()) planeWas.Remove(id);
-        var loudest = a.Crafts.Where(c => c.Moves).Select(c => (c, power: Power(c))).OrderByDescending(x => (0.25f + x.power) * Near(At(x.c.Pos, x.c.Height), 70)).Take(MostPlanes);
+        var loudest = a.Crafts.Where(c => c.Moves || c.State is CraftState.Circuit or CraftState.Touching).Select(c => (c, power: Power(c))).OrderByDescending(x => (0.25f + x.power) * Near(At(x.c.Pos, x.c.Height), 70)).Take(MostPlanes);
         foreach (var (c, power) in loudest)
         {
             bool turbine = c.Plane != "guzzy-127", jet = c.Type.Jet; var s = jet ? Find(Channel.Planes, 'p', c.Id, Noise.JetIdle, Noise.JetRun) : turbine ? Find(Channel.Planes, 'p', c.Id, Noise.PropIdle, Noise.Turbine) : Find(Channel.Planes, 'p', c.Id, Noise.PropIdle, Noise.PropRun); var at = At(c.Pos, c.Height + 1);

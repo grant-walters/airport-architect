@@ -17,7 +17,7 @@ namespace AirportGame;
 public partial class Main : Node
 {
     public static Dictionary<string, string> Args = [];
-    public const string Version = "build 11";
+    public const string Version = "build 11, live trial 1";
     Node? screen;
 
     public override void _Ready()

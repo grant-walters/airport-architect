@@ -41,9 +41,10 @@ public partial class FieldScreen : Node3D
     {
         if (!Main.Args.ContainsKey("play") || Main.Args.ContainsKey("log")) { log = new(A, l => noted.Append(l).Append('\n')); log.Begin($"{Main.Version}, {(A.Ticks == 0 ? "a new airport" : $"from day {A.Day}")}, stage {A.Stage}"); }
         View = new FieldView(); AddChild(View); Camera = new CameraRig(); AddChild(Camera); AddChild(sound = new FieldSound());
-        var stand = A.Ground.Things.Find(t => t.Kind == ThingKind.JetStand); var park = (stand ?? A.Ground.Things.Find(t => t.Kind == ThingKind.TieDown))?.Center ?? default; Camera.Set(new(park.X + (stand is not null ? 0 : A.Stage >= 2 ? 110 : 45), 0, park.Y - 8), 0, 47, A.Stage >= 2 ? 190 : 150);
+        var stand = A.Ground.Things.Find(t => t.Kind == ThingKind.JetStand); var park = (stand ?? A.Ground.Things.Find(t => t.Kind == ThingKind.TieDown))?.Center ?? default; Camera.Set(new(park.X + (stand is not null ? 0 : A.Stage >= 2 ? 110 : 45), 0, park.Y - 8), 0, 47, A.Stage >= 2 ? 190 : 150); if (A.Live) { var s = A.Ground.Strips[0]; var mid = s.Section(s.Length / 2); Camera.Set(new(mid.X, 0, mid.Y + 4), 0, 50, 215); }
         hud = new FieldHud(this); AddChild(hud);
         A.Paid = (at, sum) => { if (IsInsideTree()) Float(at, sum); };
+        A.WentAround = (_, _) => Sounds.Play(Sound.Refuse, 0.8f);
         asked = A.Trips.Count > 0 ? A.Trips.Max(t => t.Id) : 0; troubles = A.JetTrouble; impatient.UnionWith(A.Impatient.Select(t => t.Id));
         if (A.Ticks == 0 && !Main.Args.ContainsKey("nohud")) hud.Open(FieldWindow.Welcome);
         if (Main.Args.Count > 1) Automate();
@@ -77,14 +78,15 @@ public partial class FieldScreen : Node3D
         if (!pick.quietOnly) steady = s; Speed = s; Paused = false; Resume = 0;      // what the player picks counts, also while it was slowed down
     }
     /// <summary>Slows down for something the player should see.</summary>
-    void Slow(double seconds = 0) { if (!SlowForRequests) return; hold = Math.Max(hold, seconds); if (Speed <= 1 && Resume == 0) return; if (Resume == 0) Resume = steady; Speed = 1; carry = Math.Min(carry, Tuning.Tick); }
+    void Slow(double seconds = 0) { if (!SlowForRequests) return; hold = Math.Max(hold, seconds); if (Speed <= SlowSpeed && Resume == 0) return; if (Resume == 0) Resume = steady; Speed = SlowSpeed; carry = Math.Min(carry, Tuning.Tick); }
     /// <summary>Looks for jets that can't leave, and goes back to the speed from before once nobody waits for an answer.</summary>
     void Mind(double delta)
     {
+        MindLive();
         if (A.JetTrouble != troubles) { troubles = A.JetTrouble; Slow(NoticeSeconds); }
         foreach (var t in A.Impatient) if (impatient.Add(t.Id)) Slow();
         if (Resume == 0) { hold = 0; return; } if (!Paused) hold -= delta;
-        if (SlowForRequests && (hold > 0 || A.Asking.Any() || A.Impatient.Any())) return; Speed = steady = Resume; Resume = 0; hold = 0;
+        if (SlowForRequests && (hold > 0 || A.Asking.Any() || A.Impatient.Any() || A.NeedsDirecting)) return; Speed = steady = Resume; Resume = 0; hold = 0;
     }
 
     public void Save() => Saves.WriteAirport(slot, Whole());
@@ -110,7 +112,7 @@ public partial class FieldScreen : Node3D
                 if (A.Day != day) { day = A.Day; Save(); Saves.KeepPrevious(slot); hud.DayOver(); }
                 if (Time.GetTicksUsec() / 1000.0 > stopAt) carry = Math.Min(carry, Tuning.Tick);
             }
-            if (!A.StageDone && A.Ticks % 50 < 5 && A.NextStage().All(r => r.Done)) { A.StageDone = true; Paused = true; hud.Open(FieldWindow.Next); }
+            if (!A.StageDone && A.Ticks % 50 < 5 && A.NextStage().All(r => r.Done)) { A.StageDone = true; if (A.Live) Say("Mission complete. The trial ends here, but you can keep playing."); else { Paused = true; hud.Open(FieldWindow.Next); } }
         }
         View.Draw(A, (float)Math.Clamp(carry / Tuning.Tick, 0, 1), sdt, Camera.Cam.GlobalPosition, Chosen);
         sound.Hear(A, (float)delta, Paused ? 0 : Speed, Camera.Cam.GlobalPosition, View.Trees, View.Weather, View.UnderWay);
@@ -389,6 +391,7 @@ public partial class FieldScreen : Node3D
 
     void Click()
     {
+        if (A.Live && Pointed2() is { } plane) { Chosen = plane.Id; Direct(plane, true); return; }
         Chosen = Under();
         if (Chosen == 0 && A.Parties.Find(p => (p.State is PartyState.ToPlane or PartyState.Leaving or PartyState.Lounge or PartyState.Entering) && V2.Distance(p.Pos, Mouse()) < 4) is { } party) Say(A.Describe(party));
         if (A.Ground.Strips.Find(s => s.Id == Chosen) is { } s) hud.OpenRunway(s); else hud.CloseRunway();
@@ -409,13 +412,15 @@ public partial class FieldScreen : Node3D
         }
         // A right click puts the tool away. Dragging with the right button moves the camera.
         if (e is InputEventMouseMotion move && move.ButtonMask.HasFlag(MouseButtonMask.Right)) rightMoved += move.Relative.Length();
-        if (e is InputEventMouseButton { ButtonIndex: MouseButton.Right } r) { if (r.Pressed) rightMoved = 0; else if (rightMoved < 6) Back(); }
+        if (e is InputEventMouseButton { ButtonIndex: MouseButton.Right } r) { if (r.Pressed) rightMoved = 0; else if (rightMoved < 6) { if (A.Live && !Building && Pointed2() is { } plane) { Chosen = plane.Id; Direct(plane, false); } else Back(); } }
         if (e is InputEventKey { Pressed: true, Echo: false } q && Designing && q.Keycode is not (Key.Space or Key.H or (>= Key.Key1 and <= Key.Key6))) DesignKey(q);
         else if (e is InputEventKey { Pressed: true, Echo: false } k)
             switch (k.Keycode)
             {
                 case Key.Space: Paused = !Paused; break;
                 case >= Key.Key1 and <= Key.Key5: SetSpeed(Speeds[k.Keycode - Key.Key1].speed); break;
+                case Key.Tab when A.Live: NextAsker(); GetViewport().SetInputAsHandled(); break;
+                case Key.F or Key.V when A.Live: if (A.Crafts.Find(c => c.Id == Chosen) is { } told) Direct(told, k.Keycode == Key.F); break;
                 case Key.R: Rot = (Rot + 1) & 3; turned = true; break;
                 case Key.M: Pick(FieldTool.Move); break;
                 case Key.X: Pick(FieldTool.Remove); break;
@@ -456,10 +461,11 @@ public partial class FieldScreen : Node3D
         var a = Main.Args; hud.Close(); if (a.ContainsKey("storms")) A.Thunderstorms = true;      // --storms on allows thunderstorms, which are off otherwise
         if (a.ContainsKey("tryui")) { await TryUi(); return; }
         if (a.ContainsKey("beam")) A.Ground.Strips[0].Beam = true;      // --beam on starts with a landing beam, and --careless on approves everything
-        Action think; if (A.Stage >= 2) { var p = new ExecutivePlayer(A, !a.ContainsKey("careless")); think = p.Think; } else { var p = new FieldPlayer(A, !a.ContainsKey("careless")); think = p.Think; } double until = 0;
+        Action think; if (A.Stage >= 2) { var p = new ExecutivePlayer(A, !a.ContainsKey("careless")); think = p.Think; } else if (A.Live) { var p = new LivePlayer(A, a.ContainsKey("alone") ? LiveStyle.Silent : LiveStyle.Thoughtful); think = p.Think; } else { var p = new FieldPlayer(A, !a.ContainsKey("careless")); think = p.Think; } double until = 0;
         if (a.TryGetValue("days", out var days)) until = int.Parse(days) * 1440 + Aerodrome.StartMinute;
         if (a.TryGetValue("until", out var time) && time.Split(':') is [var h, var mm]) until = Math.Max(0, Math.Ceiling((until - Aerodrome.StartMinute) / 1440)) * 1440 + int.Parse(h) * 60 + int.Parse(mm);
         while (A.Now < until) { A.Step(); if (!a.ContainsKey("alone")) think(); }
+        if (a.TryGetValue("askers", out var some)) for (int i = 0; i < 200000 && A.Askers.Count() < int.Parse(some); i++) { think(); A.Step(); }      // --askers 2 waits until two planes want an answer
         if (a.TryGetValue("wait", out var state)) for (int i = 0; i < 60000 && !A.Crafts.Exists(c => c.State.ToString().Equals(state, StringComparison.OrdinalIgnoreCase) && (state != "landing" || c.Height is > 0 and < 5)); i++) { A.Step(); if (!a.ContainsKey("alone")) think(); }
         if (a.TryGetValue("site", out var part)) { var s = part.Split(','); var what = s.Length > 1 ? Enum.Parse<ThingKind>(s[1], true) : ThingKind.Hangar; for (int i = 0; i < 600000 && !A.Jobs.Exists(j => j.Thing?.Kind == what && j.Started && j.Progress >= float.Parse(s[0])); i++) { A.Step(); if (!a.ContainsKey("alone")) think(); } }      // --site 0.5 runs until a hangar is half built, and --site 0.5,Terminal until a terminal is
         if (a.ContainsKey("impatient")) for (int i = 0; i < 400000 && !A.Impatient.Any(); i++) { think(); A.Step(); }      // --impatient waits for a jet that wants to leave while the runway is taken
@@ -518,6 +524,7 @@ public partial class FieldScreen : Node3D
         {
             await Frames(5); Expect(Paused && A.Ticks == 0, "it starts paused");
             if (A.Stage >= 2) { await TryJets(Drag, x => Click(x), Tile, Expect); throw new OperationCanceledException(); }
+            if (A.Live) { await TryLive(Drag, x => Click(x), Expect); throw new OperationCanceledException(); }
             Camera.Set(new(80, 0, -100), 0, 65, 260); await Frames(3);
             await Click("Taxiways"); await Click("Dirt taxiway"); Expect(Tool == FieldTool.DirtTaxiway, "pick the taxiway tool");
             await Draw((50, 15), (60, 15), (60, 13), (60, 15), (71, 15), (71, 12)); Expect(A.Jobs.Count == 1 && A.Jobs[0].Tiles.Count == 25 && A.Money < 6000, "a taxiway follows the mouse, and dragging back undoes a part");

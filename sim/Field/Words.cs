@@ -33,6 +33,7 @@ public sealed partial class Aerodrome
         foreach (var c in Crafts.Where(c => c.Why.Length > 0).OrderBy(c => c.WaitFrom))
         {
             var t = Trips.Find(t => t.Id == c.Trip); if (t is null) continue; double late = Now - c.WaitFrom;
+            if (Live && c.Due > 0) { if (Now > c.Due + LiveTuning.Lap && !c.Asks) list.Add(new($"{t.Name} can't leave: {c.Why}. {Now - c.Due:F0} min.", c.Pos, c.Id)); continue; }
             if (c.State == CraftState.Circling && late > 1) list.Add(new($"{t.Name} is circling: {c.Why}. {late:F0} min.", null, c.Id));
             else if (c.State != CraftState.Circling && t.State == TripState.Booked && c.PumpWait >= 0) list.Add(new($"{t.Name} is waiting for fuel: {c.Why}. {Now - c.PumpWait:F0} min.", c.Pos, c.Id));
             else if (c.State != CraftState.Circling && t is { Next.Landing: false } && Now > t.Next.At + 3) list.Add(new($"{t.Name} can't leave: {c.Why}. {Now - t.Next.At:F0} min late.", c.Pos, c.Id));
@@ -62,8 +63,11 @@ public sealed partial class Aerodrome
         var t = Trips.Find(t => t.Id == c.Trip); string to = c.Dest != 0 && Ground.Find(c.Dest) is { } d ? Lower(d.Kind) : "runway";
         string next = t is { State: TripState.Booked, Next: { } n } ? $" {(n.Landing ? "Back" : "Leaves")} {When(n.At)}." : "";
         string why = c.Why.Length > 0 && t is { State: TripState.Booked } ? $" Waiting: {c.Why}." : "";
+        if (Live && c.State is CraftState.Parked or CraftState.Pumping && c.Due > 0 && c.Why.Length > 0) return $"Ready to taxi. Waiting: {c.Why}.";
         return c.State switch
         {
+            CraftState.Circuit => t?.Student == true && c.Laps <= 0 ? "Done practising, flying home." : LiveStrip(c) is null ? "Circling: the runway is closed." : c.Over ? "Flying one more lap." : c.Told == Told.Go ? "Cleared to land." : c.Told == Told.Wait ? "Told to wait. Flying on, then one more lap." : c.Asks ? "Wants to land." : "Coming round to land.",
+            CraftState.Touching => "Practising a landing, and off again.",
             CraftState.Away => "Away flying." + next, CraftState.Circling => c.Why.Length > 0 ? $"Circling: {c.Why}." : "On the way in.",
             CraftState.Landing => c.Height > 0 ? "Landing." : "Slowing down on the runway.",
             CraftState.Taxiing => c.Strip != 0 ? $"Rolling along the runway to the {to}. Nobody else can use it until it's clear." : c.Dest == 0 ? "Taxiing out to the runway." : $"Taxiing to the {to}.",
@@ -76,4 +80,19 @@ public sealed partial class Aerodrome
     public string Describe(Truck t) => Jobs.Find(j => j.Id == t.Job) is { } j ? $"{(t.State == BuilderState.Driving ? "Driving to: " : "Working on: ")}{JobTitle(j)}." : t.State == BuilderState.Driving ? "Returning to the office." : "Idle.";
     public string Describe(Party p) => Trips.Find(t => t.Id == p.Trip) is not { } t ? "Heading home." : p.State switch { PartyState.Lounge => $"{t.Name}{(p.Size > 1 ? $" and {p.Size - 1} more" : "")}, waiting in the terminal.", PartyState.Entering => $"{t.Name}, going into the terminal.", PartyState.Exiting => $"{t.Name}, leaving for town.",
         PartyState.ToPlane => $"{t.Name}{(p.Size > 1 ? $" and {p.Size - 1} {(p.Size == 2 ? "friend" : "friends")}" : "")}, walking to the plane.", PartyState.Leaving => $"{t.Name}{(p.Size > 1 ? " and company" : "")}, done flying.", _ => $"{t.Name}, getting ready." };
+
+    // ---- Directing planes live ----
+
+    public string NameFor(Craft c) => NameOf(c);
+    public string LiveWish(Craft c) => c.State switch { CraftState.Circuit when TripOf(c)?.Student == true => "Touch-and-go", CraftState.Circuit => "Landing", _ => "Takeoff" };
+    /// <summary>What makes this flight worth more thought, or empty.</summary>
+    public string LiveNote(Craft c)
+    {
+        if (TripOf(c) is not { } t) return ""; var notes = new List<string>(); if (t.LowFuel && c.State == CraftState.Circuit) notes.Add("Low on fuel"); if (t.FirstSolo) notes.Add("First solo, needs the runway longer"); if (LiveStrip(c) is null) notes.Add("The runway is closed");
+        if (ExitBlockedBy(c) is { } o) notes.Add($"{NameOf(o)} is in the way off the runway"); return string.Join(". ", notes);
+    }
+    /// <summary>How long it has waited, or how soon it could be down.</summary>
+    public string LiveWait(Craft c) => Now < c.Due + 0.5 ? c.State == CraftState.Circuit ? $"Down in {Math.Max(1, c.Due - Now):F0} min" : "Ready" : $"Waiting {Now - c.Due:F0} min";
+    /// <summary>The planes that want the runway at the same time as this one and haven't been told to wait.</summary>
+    public List<Craft> Rivals(Craft c) => [.. Crafts.Where(o => o != c && o.Told != Told.Wait && Meet(c, o, LiveTuning.Margin))];
 }

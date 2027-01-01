@@ -3,6 +3,7 @@
 // Or the first stage with an automatic player: field [seed] [days] [-v] [-news] [-clear] [-storms]
 // Or how long that stage takes, over many starts: pace [starts] [-clear: no weather] [-storms: thunderstorms too] [-runway: paves the runway before most else]
 // Or a save of an airfield with far more planes than a player can have today, to load in the game: busyfield 200 big.json
+// Or the trial of directing planes live, with four ways of playing and the usual game: live [starts] [days] [-students 2] [-layouts]
 // Or a whole campaign with the automatic player: campaign [seed] [days] [-v]
 using AirportSim;
 
@@ -12,6 +13,8 @@ if (args is ["busyfield", var count, var file]) { var big = FieldBench.Big(int.P
 if (args.FirstOrDefault() == "field") { FieldRun.Go(args); return; }
 if (args.FirstOrDefault() == "executive") { ExecutiveRun.Go(args); return; }
 if (args.FirstOrDefault() == "tight") { TightRun.Go(args); return; }
+if (args.FirstOrDefault() == "live") { LiveRun.Go(args); return; }
+if (args.FirstOrDefault() == "livewhy") { LiveWhy.Go(args); return; }
 if (args.FirstOrDefault() == "pace") { PaceRun.Go(args); return; }
 if (args.FirstOrDefault() == "campaign") { Campaign(args.Contains("-v"), [.. args.Skip(1).Where(a => a != "-v").Select(int.Parse)]); return; }
 
