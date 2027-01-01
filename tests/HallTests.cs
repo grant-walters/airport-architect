@@ -174,4 +174,11 @@ public class HallTests
         var a = Field(); a.Money = 50000; Assert.Null(a.OrderHall(HallDesigns.Ready(0).At(75, 23, 0).Hall!)); Assert.Null(a.OrderThing(ThingKind.Bench, 60, 30, 0)); var j = a.HallJob!; float had = a.Money;
         a.Withdraw(j); Assert.True(a.Money > had); a.Resume(j, 0); Assert.Equal(had, a.Money); Assert.Same(j, a.Jobs[0]); a.Resume(j, 0); Assert.Equal(2, a.Jobs.Count);
     }
+
+    [Fact]
+    public void A_room_drawn_a_metre_beside_the_building_joins_it()
+    {
+        var h = Draw(("lounge", 100, 100, 109, 105)); Assert.Equal((110, 101, 115, 104), h.Snug(111, 101, 115, 104)); Assert.Equal((115, 104, 110, 101), h.Snug(115, 104, 111, 101)); Assert.Equal((101, 99, 104, 95), h.Snug(101, 98, 104, 95)); Assert.Equal((101, 106, 104, 109), h.Snug(101, 107, 104, 109));
+        Assert.Equal((110, 101, 115, 104), h.Snug(110, 101, 115, 104)); Assert.Equal((112, 101, 115, 104), h.Snug(112, 101, 115, 104)); Assert.Equal((111, 107, 115, 109), h.Snug(111, 107, 115, 109)); Assert.Equal((1, 1, 3, 3), new Hall().Snug(1, 1, 3, 3));
+    }
 }

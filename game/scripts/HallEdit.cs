@@ -129,7 +129,7 @@ public partial class FieldScreen
         string Extra(Hall next) { float c = Hall.Change(basis, next).cost - Hall.Change(basis, d).cost; return c > 0 ? $"+{Ui.Money(c)}" : c < 0 ? $"-{Ui.Money(-c)}" : "Free"; }
         if (IsRoom(Piece))
         {
-            var def = HallPlan.Room(Piece); var box = Area(from, m); int w = (int)box.Size.X, h = (int)box.Size.Y, area = w * h; Tick(w * 100 + h);
+            var def = HallPlan.Room(Piece); if (drag && from != m) (from, m) = Snug(from, m); var box = Area(from, m); int w = (int)box.Size.X, h = (int)box.Size.Y, area = w * h; Tick(w * 100 + h);
             if (!drag) { if (rested is not null) { plan.End(); return; } plan.Fine.Show(box, null, Line(Fit.Good), mouse, false, true); Note(def.Name, Fit.Good, d.KindAt(m.X, m.Y) == Piece ? "Drag to extend" : "Drag to draw", ""); plan.End(); return; }
             if ((painted.draft, painted.piece, painted.from, painted.to) != (d, Piece, from, m)) { var made = d.Copy(); var no = made.Paint(Piece, from.X, from.Y, m.X, m.Y) ?? NoRoom(made); painted = (d, Piece, from, m, made, no); }
             var (next, why) = (painted.next, painted.why); var fit = why is null ? Fit.Good : Fit.Bad; plan.Fine.Show(box, null, Line(fit), mouse, true, true, 1.1f); int lost = d.Fittings.Count(f => !next.Fittings.Exists(o => o.Id == f.Id));
@@ -171,10 +171,11 @@ public partial class FieldScreen
             lifted = f; pieceRot = f.Rot; turned = false; without = Draft!.Copy(); without.Take(f.Id); pulled = true; Sounds.Play(Sound.Drop, 1.5f);
         }
     }
+    (Vector2I, Vector2I) Snug(Vector2I a, Vector2I b) { var (x0, y0, x1, y1) = Draft!.Snug(a.X, a.Y, b.X, b.Y); return (new(x0, y0), new(x1, y1)); }
     void DesignRelease()
     {
         if (squareFrom is not { } a) return; var b = Square(); var at = Mouse(); var next = Draft!.Copy(); string? why; View.Draft.Ripple = Flat(at); bool shape = false;
-        if (IsRoom(Piece)) { why = next.Paint(Piece, a.X, a.Y, b.X, b.Y) ?? NoRoom(next); shape = true; }
+        if (IsRoom(Piece)) { if (a != b) (a, b) = Snug(a, b); why = next.Paint(Piece, a.X, a.Y, b.X, b.Y) ?? NoRoom(next); shape = true; }
         else if (Piece == "erase") { if (a == b && PieceAt(Draft, squareAt) is { } f) why = next.Take(f.Id); else { why = next.Erase(a.X, a.Y, b.X, b.Y); shape = true; } }
         else if (IsFitting(Piece)) (next, why, _) = Try(Piece, at);
         else if (lifted is { } f)

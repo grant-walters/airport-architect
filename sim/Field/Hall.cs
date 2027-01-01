@@ -114,6 +114,20 @@ public sealed class Hall
         Reach(l, t, l + w, t + h); for (int y = t; y < t + h; y++) for (int x = l; x < l + w; x++) Squares[(y - Y) * W + x - X] = id;
         return Tidy();
     }
+    /// <summary>A stretch that was drawn one metre beside the building, made one metre larger so that it joins. Any other stretch stays as it is.</summary>
+    public (int x0, int y0, int x1, int y1) Snug(int x0, int y0, int x1, int y1)
+    {
+        if (Empty || Joins(x0, y0, x1, y1)) return (x0, y0, x1, y1); int w = x1 < x0 ? -1 : 1, h = y1 < y0 ? -1 : 1;
+        foreach (var o in new[] { (x0 - w, y0, x1, y1), (x0, y0, x1 + w, y1), (x0, y0 - h, x1, y1), (x0, y0, x1, y1 + h) }) if (Joins(o.Item1, o.Item2, o.Item3, o.Item4)) return o;
+        return (x0, y0, x1, y1);
+    }
+    /// <summary>Whether this stretch lies on the building or right beside it.</summary>
+    bool Joins(int x0, int y0, int x1, int y1)
+    {
+        int l = Math.Min(x0, x1), r = Math.Max(x0, x1), t = Math.Min(y0, y1), b = Math.Max(y0, y1);
+        for (int y = Math.Max(Y, t - 1); y <= Math.Min(Y + H - 1, b + 1); y++) for (int x = Math.Max(X, l - 1); x <= Math.Min(X + W - 1, r + 1); x++) if (this[x, y] != 0 && (x >= l && x <= r || y >= t && y <= b)) return true;
+        return false;
+    }
     /// <summary>Makes a whole stretch of plain floor into a room.</summary>
     string? Fill(string kind, int x, int y) { int id = NewRoom(kind); if (id == 0) return "There are too many rooms."; foreach (int i in Patch((y - Y) * W + x - X)) Squares[i] = (byte)id; return Tidy(); }
     int NewRoom(string kind) { for (int id = Open + 1; id < 250; id++) if (Room(id) is null) { Rooms.Add(new(id, kind)); return id; } return 0; }
