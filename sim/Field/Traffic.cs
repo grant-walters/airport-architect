@@ -253,8 +253,8 @@ public sealed partial class Aerodrome
         foreach (var c in Crafts) if (c.Lets.Count > 0) KeepPromises(c);
         if (Ticks % 5 == 0)
         {
-            foreach (var c in Crafts.Where(c => c.State == CraftState.Circling).OrderBy(c => c.WaitFrom).ToList()) TryLand(c);
-            foreach (var c in Crafts.Where(c => c.State is CraftState.Parked or CraftState.Pumping).ToList()) TryLeave(c);
+            foreach (var c in Crafts.Where(c => c.State == CraftState.Circling).OrderBy(c => c.WaitFrom).ToList()) { TryLand(c); if (c.State == CraftState.Circling) NoteWait(c); }
+            foreach (var c in Crafts.Where(c => c.State is CraftState.Parked or CraftState.Pumping).ToList()) { TryLeave(c); NoteWait(c); }
         }
         foreach (var c in Crafts) StepCraft(c);
         Crafts.RemoveAll(c => c.State == CraftState.Away && c.Pilot == 0 && Trips.Find(t => t.Id == c.Trip) is not { State: TripState.Booked });
@@ -427,7 +427,7 @@ public sealed partial class Aerodrome
             if (Crafts.Find(o => o.State == CraftState.Circling && Trips.Find(x => x.Id == o.Trip) is { } ot && ot.Next!.At < m.At && Ground.Find(ot.Spot) is { } os && SpotFree(os, o) && !s.ClosedAt(Now) && s.CantUse(o.Type) is null && LandingRoute(s, o.Type, os) is { } lr && Meetings(r, 0, hold, lr, 0).Count > 0) is { } soon) { c.Why = $"{NameOf(soon)} is about to land"; continue; }
             var wide = Widen(r, at, null); int more = wide.Count - r.Count;
             if (InTheWay(wide, c, Math.Max(0, hold + more), true, 5, -1, s.Id) is { } who) { c.Why = PassingBy(who); continue; }
-            m.Started = true;
+            m.Started = true; t.SetOff = Now; t.AtRunway = 0;
             var pts = new List<Vector2> { c.Pos, DoorPoint(at, c) };
             AddRoute(pts, r.Take(hold + 1).ToList(), 0);
             if (crosses) c.Strip = s.Id;
@@ -475,7 +475,7 @@ public sealed partial class Aerodrome
             case CraftState.Pumping:
                 if (c.FuelLeft > 0 && !Lightning && (c.FuelLeft -= Tuning.Tick / Tuning.SecondsPerGameMinute) <= 0) { c.Fueled = true; c.WantsFuel = false; Earn(MoneyKind.Fuel, c.Type.FuelProfit); if (Trips.Find(t => t.Id == c.Trip) is { } t) t.WantsFuel = false; Paid?.Invoke(c.Pos, c.Type.FuelProfit); }
                 break;
-            case CraftState.Holding: c.Speed = 0; if (Ticks % 5 == 0) LineUp(c); break;
+            case CraftState.Holding: c.Speed = 0; if (Ticks % 5 == 0) { if (Trips.Find(t => t.Id == c.Trip) is { AtRunway: 0 } there) there.AtRunway = Now; LineUp(c); if (c.State == CraftState.Holding) NoteWait(c); } break;
             case CraftState.Landing: StepLanding(c); break;
             case CraftState.Taxiing: StepTaxi(c); break;
             case CraftState.TakingOff: StepTakeOff(c); break;
@@ -517,6 +517,10 @@ public sealed partial class Aerodrome
     /// <summary>Goodwill for a flight, by how long it was kept waiting.</summary>
     void Judge(Trip t, Slot m)
     {
+        Score(t, m); Forget(t);
+    }
+    void Score(Trip t, Slot m)
+    {
         if (t.Jet) { JudgeJet(t, m); return; }
         double late = Now - m.At - (m.Landing ? 0 : 6); int benches = Math.Min(FieldTuning.UsefulBenches, Ground.Things.Count(b => b.Kind == ThingKind.Bench));
         if (m.SpotWait > FieldTuning.SpotPatience)
@@ -525,7 +529,7 @@ public sealed partial class Aerodrome
             Please(t, late > long1 ? Math.Min(cost, FieldTuning.LongWait) : cost);
             Tell(late > wait + 5 ? $"{t.Name} landed {late:F0} min late, {wait:F0} min of it waiting for a free {ParkingFor(t.Type)}." : $"{t.Name} circled {wait:F0} min for a free {ParkingFor(t.Type)}.", -1);
         }
-        else if (late > FieldTuning.LateAfter) { Please(t, FieldTuning.LongWait); Tell($"{t.Name} {(m.Landing ? "landed" : "took off")} {late:F0} min late.", -1); }
+        else if (late > FieldTuning.LateAfter) { Please(t, FieldTuning.LongWait); var (why, where) = BlameFor(t, m); Tell($"{t.Name} {(m.Landing ? "landed" : "took off")} {late:F0} min late.{why}", -1, where); }
         else Please(t, FieldTuning.GoodFlight + benches * FieldTuning.Bench);
     }
 

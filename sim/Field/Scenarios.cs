@@ -30,6 +30,7 @@ public sealed record Scenario(string Id, string Name, string About, Func<string,
     {
         var a = Aerodrome.NewExecutive(name, code, seed, title); var player = new ExecutivePlayer(a) { Steps = 16 };      // everything up to the large stands
         for (double until = 5 * 1440 + Aerodrome.StartMinute; a.Now < until;) { a.Step(); player.Think(); }
+        a.Money = MathF.Max(a.Money, ExecutiveTuning.BusyStartMoney);
         return a;
     }
 }

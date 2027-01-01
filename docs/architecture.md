@@ -73,6 +73,7 @@ The first campaign stage is its own simulation, in `sim/Field/`. It runs without
 | `Words.cs` | Turns it into sentences |
 | `FieldPlayer.cs` | Plays it by itself, for tests and balancing |
 | `Scenarios.cs` | Ready-made starts, listed under New airport. Each is made by code, so it can't go out of date. Add an entry to add one |
+| `Delays.cs` | Why a flight was late: the walk, the taxiing, fuel or a queue. Also how far a parking place is from people and runway, before it is built |
 | `PlayLog.cs` | Notes what the player does, see below |
 | `data/field-planes.json`, `data/field-things.json`, `data/pilots.json` | Planes, buildings and pilots |
 

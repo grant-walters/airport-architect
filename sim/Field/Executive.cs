@@ -274,7 +274,8 @@ public sealed partial class Aerodrome
         if (stars >= 4) HappyJets[t.Plane] = HappyJets.GetValueOrDefault(t.Plane) + 1;
         worst ??= (t.Id % 4) switch { 0 => "Quick, quiet and friendly. We'll be back.", 1 => "Everything was ready when we were.", 2 => "The best small airport around.", _ => "Nobody made us wait." };
         Reviews.Add(new(Now, t.Name, t.Plane, stars, worst)); if (Reviews.Count > 40) Reviews.RemoveAt(0);
-        if (t.Visitor && stars < 4) Tell($"{t.Name} gave you {stars} of 5 stars: \"{worst}\"", stars < 3 ? -1 : 0);
+        var (cause, where) = !m.Landing && late > ExecutiveTuning.LateLeaving ? BlameFor(t, m) : ("", null);
+        if (t.Visitor && stars < 4) Tell($"{t.Name} gave you {stars} of 5 stars: \"{worst}\"{(worst!.StartsWith("We left") ? cause : "")}", stars < 3 ? -1 : 0, where);
         t.LateLanding = 0; t.NoFuel = t.NoSeat = t.Dark = false;
     }
 
