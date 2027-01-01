@@ -262,6 +262,8 @@ public partial class FieldHud : CanvasLayer
 
     // ---- Windows ----
 
+    /// <summary>The open window in words, or empty.</summary>
+    public string Showing => open == FieldWindow.None ? "" : open.ToString().ToLowerInvariant();
     public void Open(FieldWindow w) { open = w; windowKey = ""; confirm = null; tomorrow = false; PickFlight(null); if (g.Designing) g.EndDesign(); if (g.Building) { g.Pick(FieldTool.Select); OpenCategory(""); } moved = false; Refresh(); Ui.Reveal(windowBox, true, new(0, 14), 0.22f, 0, 0.97f); }
     public bool Close() { bool was = open != FieldWindow.None; open = FieldWindow.None; if (windowBox is not null) Ui.Reveal(windowBox, false, new(0, 10), 0.2f, 0, 0.98f); chart = null; detail = flights = null; PickFlight(null); drafts.Clear(); windowLive.Clear(); return was; }
     public void CloseRunway() { if (open == FieldWindow.Runway) Close(); }

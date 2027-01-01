@@ -72,9 +72,15 @@ The first campaign stage is its own simulation, in `sim/Field/`. It runs without
 | `Works.cs` | Orders, builder trucks and runway closures |
 | `Words.cs` | Turns it into sentences |
 | `FieldPlayer.cs` | Plays it by itself, for tests and balancing |
+| `Scenarios.cs` | Ready-made starts, listed under New airport. Each is made by code, so it can't go out of date. Add an entry to add one |
+| `PlayLog.cs` | Notes what the player does, see below |
 | `data/field-planes.json`, `data/field-things.json`, `data/pilots.json` | Planes, buildings and pilots |
 
 `Aerodrome.Save` writes the entire state, including the random numbers still to come, so a loaded airfield carries on exactly as it would have. A new field on any of its classes is saved without extra work.
+
+#### The play log
+
+The game writes a small table beside each airfield's save, `user://airports/<airport>.log.csv`: what was ordered and finished, answers to requests and how long they took, money, goodwill, speeds, pauses and a summary of each day. It is for tuning the game to how people really play. It stays on the player's computer, nothing is ever sent, and deleting the airport deletes it. `PlayLog` only watches, which a test checks. Runs started with `--play` keep none unless `--log` is given.
 
 #### The executive stage
 
@@ -209,7 +215,7 @@ godot --path game -- --play starter --until 06:50 --why MA118 --shot out.png
 
 `--play campaign` and `--play sandbox` start an airport. `--days 9` lets the automatic player run it for nine days first, `--fire engine --until fire` stages an emergency, `--save` and `--load test-campaign` try a save, and `--menu new` opens a title page.
 
-`--play field` starts the recreational airfield, and takes the same `--days`, `--until`, `--view`, `--panel` and `--tryui`. `--alone` leaves the automatic player out, `--wait landing` runs until a plane is doing that, `--site 0.5` until a hangar is half built, `--site 0.5,Terminal` until a terminal is, and `--tool DirtTaxiway,10,-105,199,-132` holds a drag, which `--commit` lets go of.
+`--play` also takes the name of a scenario: `executive`, `terminal` or `busy`. `--play field` starts the recreational airfield, and takes the same `--days`, `--until`, `--view`, `--panel` and `--tryui`. `--alone` leaves the automatic player out, `--wait landing` runs until a plane is doing that, `--site 0.5` until a hangar is half built, `--site 0.5,Terminal` until a terminal is, and `--tool DirtTaxiway,10,-105,199,-132` holds a drag, which `--commit` lets go of.
 
 `--play executive` starts straight in the executive stage and takes the same options. `--impatient` waits for a jet that wants to leave while the runway is taken, and `--guests` for people in the terminal. `--design lounge,140,-40,152,-31/door,146,-40` opens the terminal designer and draws, each step from one place in metres to another, and `--holding on` keeps the last drag going. `--select Terminal --near 0,55,42` looks at the terminal: which way, how steep and how far.
 

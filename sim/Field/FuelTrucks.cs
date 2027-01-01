@@ -19,7 +19,7 @@ public sealed partial class Aerodrome
     static Vector2 Right(Thing t) => new(-t.Front.Y, t.Front.X);
     Vector2 BayOf(FuelTruck t) { var d = Ground.Find(t.Depot); return d is null ? t.Pos : d.Center + Right(d) * (-3 + FuelTrucks.Where(o => o.Depot == t.Depot).ToList().IndexOf(t) * 5.2f) + d.Front * 2; }
 
-    void AddFuelTruck(Thing depot) { var t = new FuelTruck { Id = NextId++, Depot = depot.Id, Heading = Angle(depot.Front) }; FuelTrucks.Add(t); t.Pos = BayOf(t); }
+    internal void AddFuelTruck(Thing depot) { var t = new FuelTruck { Id = NextId++, Depot = depot.Id, Heading = Angle(depot.Front) }; FuelTrucks.Add(t); t.Pos = BayOf(t); }
     public string? BuyFuelTruck(Thing depot)
     {
         if (FuelTrucks.Count(t => t.Depot == depot.Id) >= ExecutiveTuning.MostTrucks) return $"A depot has room for {ExecutiveTuning.MostTrucks} trucks.";

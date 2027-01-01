@@ -19,7 +19,9 @@ The campaign is being rebuilt from the start. Its first stage is a recreational 
 - Send builder trucks to each job. More builders finish sooner, and paving can wait for the night so the runway stays open
 - Hire someone for the front desk who answers the simple requests
 
-This branch also has a **first draft of the executive stage**, which nobody has played yet. Private jets come if the terminal is comfortable enough for them, and leave when their guests are ready. You draw that terminal yourself: drag out rooms, put in doors and furnish them. Start it from New airport, or reach it from the airfield.
+This branch also has a **first draft of the executive stage**, which nobody has played yet. Private jets come if the terminal is comfortable enough for them, and leave when their guests are ready. You draw that terminal yourself: drag out rooms, put in doors and furnish them. Start it from New airport, under Scenarios, or reach it from the airfield.
+
+Each airfield keeps a small log of how you play, in a file beside its save on your own computer. The game never sends it anywhere.
 
 ![Placing a hangar, with the build menu open](docs/images/airfield-building.png)
 

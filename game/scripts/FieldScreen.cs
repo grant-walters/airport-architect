@@ -32,10 +32,16 @@ public partial class FieldScreen : Node3D
     public FieldScreen() : this(null!, Aerodrome.New("Port Merrow", "PMR"), "test") { }
     public FieldScreen(Main main, Aerodrome a, string slot) { Main = main; A = a; this.slot = slot; }
 
+    /// <summary>Notes how this airport is played, in a file beside its save. Nothing is ever sent. Runs started by tests keep none, unless they ask with --log.</summary>
+    PlayLog? log; readonly System.Text.StringBuilder noted = new(); double noting;
+    void KeepLog() { if (noted.Length == 0) return; Saves.AppendLog(slot, noted.ToString()); noted.Clear(); noting = 0; }
+    public override void _ExitTree() { log?.End(); KeepLog(); log = null; }
+
     public override void _Ready()
     {
+        if (!Main.Args.ContainsKey("play") || Main.Args.ContainsKey("log")) { log = new(A, l => noted.Append(l).Append('\n')); log.Begin($"{Main.Version}, {(A.Ticks == 0 ? "a new airport" : $"from day {A.Day}")}, stage {A.Stage}"); }
         View = new FieldView(); AddChild(View); Camera = new CameraRig(); AddChild(Camera); AddChild(sound = new FieldSound());
-        var park = A.Ground.Things.Find(t => t.Kind == ThingKind.TieDown)?.Center ?? default; Camera.Set(new(park.X + (A.Stage >= 2 ? 110 : 45), 0, park.Y - 8), 0, 47, A.Stage >= 2 ? 190 : 150);
+        var stand = A.Ground.Things.Find(t => t.Kind == ThingKind.JetStand); var park = (stand ?? A.Ground.Things.Find(t => t.Kind == ThingKind.TieDown))?.Center ?? default; Camera.Set(new(park.X + (stand is not null ? 0 : A.Stage >= 2 ? 110 : 45), 0, park.Y - 8), 0, 47, A.Stage >= 2 ? 190 : 150);
         hud = new FieldHud(this); AddChild(hud);
         A.Paid = (at, sum) => { if (IsInsideTree()) Float(at, sum); };
         asked = A.Trips.Count > 0 ? A.Trips.Max(t => t.Id) : 0; troubles = A.JetTrouble; impatient.UnionWith(A.Impatient.Select(t => t.Id));
@@ -88,6 +94,7 @@ public partial class FieldScreen : Node3D
     public override void _Process(double delta)
     {
         float sdt = 0; Mind(delta);
+        if (log is not null) { log.Watch(delta, Speed, Resume > 0, Paused, !GetWindow().HasFocus(), Designing ? "the terminal designer" : hud.Showing); if ((noting += delta) > 5) KeepLog(); }
         if (!Paused)
         {
             sdt = (float)(Math.Min(delta, 0.1) * Speed); carry += sdt; double stopAt = Time.GetTicksUsec() / 1000.0 + StepBudget; int day = A.Day;
