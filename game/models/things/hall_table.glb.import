@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://btfs3gt6yoihn"
-path="res://.godot/imported/wing_roof.glb-5f74a5796d0478178ed64225cae88f3e.scn"
+uid="uid://dduy77ei6p77y"
+path="res://.godot/imported/hall_table.glb-a8d115192712197fc3f5adb79bb31950.scn"
 
 [deps]
 
-source_file="res://models/things/wing_roof.glb"
-dest_files=["res://.godot/imported/wing_roof.glb-5f74a5796d0478178ed64225cae88f3e.scn"]
+source_file="res://models/things/hall_table.glb"
+dest_files=["res://.godot/imported/hall_table.glb-a8d115192712197fc3f5adb79bb31950.scn"]
 
 [params]
 

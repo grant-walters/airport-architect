@@ -39,7 +39,7 @@ public partial class FieldHud : CanvasLayer
         // Build menu: a shelf of cards that slides up over a dock of buttons
         bottom = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore }; bottom.AddThemeConstantOverride("separation", 8); root.AddChild(bottom); bottom.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.CenterBottom); bottom.OffsetTop = bottom.OffsetBottom = -12; bottom.GrowHorizontal = Control.GrowDirection.Both; bottom.GrowVertical = Control.GrowDirection.Begin;      // it grows upward by itself; setting its size by hand would leave it hanging in the air
         shelf = Ui.Glass(new PanelContainer { Visible = false, SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter }); bottom.AddChild(shelf); items = new HBoxContainer(); items.AddThemeConstantOverride("separation", 8); shelf.AddChild(items);
-        var dock = Ui.Glass(new PanelContainer { SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter }); bottom.AddChild(dock); var row = new HBoxContainer(); row.AddThemeConstantOverride("separation", 6); dock.AddChild(row);
+        var dock = mainDock = Ui.Glass(new PanelContainer { SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter }); bottom.AddChild(dock); MakeDesignDock(); var row = new HBoxContainer(); row.AddThemeConstantOverride("separation", 6); dock.AddChild(row);
         void Always(string name, string tip, FieldTool t) { var b = WithIcon(Ui.Button(name, () => { g.Pick(t); if (category.Length > 0) OpenCategory(""); }, true), name.ToLowerInvariant()); Tall(b); b.TooltipText = tip; row.AddChild(b); tools.Add((b, t, default)); }
         Always("Select", "Select (Esc)", FieldTool.Select); Always("Move", "Move a building (M)", FieldTool.Move); Always("Remove", "Sell buildings, clear taxiways and roads, cancel work (X)", FieldTool.Remove);
         row.AddChild(new VSeparator());
@@ -49,10 +49,10 @@ public partial class FieldHud : CanvasLayer
 
         leftBox = Panel(Control.LayoutPreset.TopLeft, 10, 72, 0, 0); leftScroll = Side(leftBox, left = Column(300)); rightBox = Panel(Control.LayoutPreset.TopRight, 0, 72, -10, 0); rightBox.GrowHorizontal = Control.GrowDirection.Begin; rightScroll = Side(rightBox, right = Column(350));
         hintBox = new PanelContainer { MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false }; var lines = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore }; lines.AddThemeConstantOverride("separation", 1); hintBox.AddChild(lines); hint = Ui.Text("", 18); hintMore = Ui.Text("", 14); hintKeys = Ui.Text("", 13, Ui.Soft); foreach (var l in new[] { hint, hintMore, hintKeys }) lines.AddChild(l); 
-        var sizes = new SizeTags(g.View.Plan.Hand, () => g.Camera.Cam); sizes.SetAnchorsPreset(Control.LayoutPreset.FullRect); root.AddChild(sizes); root.MoveChild(sizes, 0); tags = new SiteTags(g); tags.SetAnchorsPreset(Control.LayoutPreset.FullRect); root.AddChild(tags); root.MoveChild(tags, 0); root.AddChild(hintBox);
+        var sizes = new SizeTags(g.View.Plan.Hand, () => g.Camera.Cam); sizes.SetAnchorsPreset(Control.LayoutPreset.FullRect); root.AddChild(sizes); root.MoveChild(sizes, 0); var fine = new SizeTags(g.View.Plan.Fine, () => g.Camera.Cam); fine.SetAnchorsPreset(Control.LayoutPreset.FullRect); root.AddChild(fine); root.MoveChild(fine, 0); tags = new SiteTags(g); tags.SetAnchorsPreset(Control.LayoutPreset.FullRect); root.AddChild(tags); root.MoveChild(tags, 0); root.AddChild(hintBox);
         today = new TodayStrip(this, A, () => Open(FieldWindow.Schedule)); root.AddChild(today);
         windowBox = Panel(Control.LayoutPreset.Center, 0, 0, 0, 0); windowBox.GrowHorizontal = windowBox.GrowVertical = Control.GrowDirection.Both; window = Column(700); windowBox.AddChild(window); windowBox.Visible = false;
-        message = Ui.Text("", 16); messageBox = Panel(Control.LayoutPreset.CenterTop, 0, 124, 0, 0); messageBox.GrowHorizontal = Control.GrowDirection.Both; messageBox.MouseFilter = Control.MouseFilterEnum.Ignore; messageBox.AddChild(message); messageBox.Visible = false;
+        message = Ui.Text("", 16); messageBox = Panel(Control.LayoutPreset.CenterTop, 0, 124, 0, 0); messageBox.GrowHorizontal = Control.GrowDirection.Both; messageBox.MouseFilter = Control.MouseFilterEnum.Ignore; messageBox.AddChild(message); messageBox.Visible = false; MakeDeskNotice();
         peek = Ui.Text("", 14); peekBox = new PanelContainer { MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false }; peekBox.AddThemeStyleboxOverride("panel", Ui.Theme.GetStylebox("panel", "TooltipPanel")); peekBox.AddChild(peek); root.AddChild(peekBox);
         news = A.News.LastOrDefault(); shownMoney = A.Money; Refresh();
     }
@@ -76,30 +76,40 @@ public partial class FieldHud : CanvasLayer
     /// <summary>Opens a shelf of cards: a picture, a name and a price for each thing, and what it does beside them.</summary>
     public void OpenCategory(string name)
     {
-        category = name; tools.RemoveRange(always, tools.Count - always); Ui.Reveal(shelf, name.Length > 0, new(0, 26), 0.24f);
-        if (name.Length == 0) return;
-        Ui.Clear(items); tips.Clear(); Callable.From(() => { shelf.ResetSize(); }).CallDeferred();
-        about = Ui.Text("", 15, Ui.Soft, true); about.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter; about.CustomMinimumSize = new(290, 0);
+        category = name; tools.RemoveRange(always, tools.Count - always); if (name.Length == 0) { Ui.Reveal(shelf, false, new(0, 26), 0.24f); return; }
+        if (g.Designing) g.EndDesign(); category = name; NewShelf(name);
         string first = name switch { "Buildings" or "Private jets" => "Click to place one, drag to place a row.", "Runways" => "Click a runway to pave, light or close it.", _ => "Drag to draw. Drag back to undo." }; about.Text = first;
         HBoxContainer into = items;
-        void Pick(string label, string price, string tip, FieldTool t, ThingKind k = default)
+        void Pick(string label, string price, string tip, FieldTool t, ThingKind k = default, Action? go = null)
         {
-            var b = Ui.Button("", () => g.Pick(t, k), true); b.CustomMinimumSize = new(134, 116); b.Lift = 5; b.Round(11); b.Rest = new(1, 1, 1, 0.05f); b.Name = label.Replace(" ", ""); var v = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore }; v.AddThemeConstantOverride("separation", 0); v.SetAnchorsPreset(Control.LayoutPreset.FullRect); v.OffsetTop = 4; b.AddChild(v);
-            v.AddChild(Pictures.Of(t, k, new(124, 62))); foreach (var l in new[] { Ui.Text(label, 14), Ui.Text(price, 13, Ui.Soft) }) { l.HorizontalAlignment = HorizontalAlignment.Center; l.MouseFilter = Control.MouseFilterEnum.Ignore; v.AddChild(l); }
-            b.Labels = [.. v.GetChildren().OfType<Label>()]; tips[b] = tip;
-            into.AddChild(b); tools.Add((b, t, k)); b.Appear(0.03f * tips.Count);
+            var b = PictureCard(label, price, tip, go is null ? Pictures.Of(t, k, new(124, 62)) : Pictures.Piece("terminal", new(124, 62), this), go ?? (() => g.Pick(t, k)), new(134, 116)); into.AddChild(b); if (go is null) tools.Add((b, t, k)); else b.ToggleMode = false;
         }
         switch (name)
         {
             case "Taxiways & roads":
                 Pick("Dirt taxiway", $"${FieldTuning.DirtTaxiCost} / tile", "Gets planes off the runway and to their parking.", FieldTool.DirtTaxiway);
                 Pick("Paved taxiway", $"${FieldTuning.PavedTaxiCost} / tile", "Faster than dirt. Drag over a dirt taxiway to pave it.", FieldTool.Taxiway); Pick("Road", $"${FieldTuning.RoadCost} / tile", "For cars and trucks.", FieldTool.Road); break;
-            case "Buildings": case "Private jets": foreach (var d in ThingDef.All.Where(d => d.Cost > 0 && (d.Stage > 1) == (name == "Private jets"))) Pick(d.Name, $"${d.Cost:N0}", $"{d.Help}{(d.Needs.Length > 0 ? $"\nNeeds: {d.Needs.Split(' ')[0]}" : "")}\nBuild time: {Time(d.Hours / 2)} with 1 truck", FieldTool.Thing, d.Kind); break;
+            case "Buildings": case "Private jets": foreach (var d in ThingDef.All.Where(d => d.Cost > 0 && (d.Stage > 1) == (name == "Private jets"))) Pick(d.Name, $"${d.Cost:N0}", $"{d.Help}{(d.Needs.Length > 0 ? $"\nNeeds: {d.Needs.Split(' ')[0]}" : "")}\nBuild time: {Time(d.Hours / 2)} with 1 truck", FieldTool.Thing, d.Kind);
+                if (name != "Private jets") break; bool has = A.Terminal is not null || A.HallJob is not null; items.AddChild(new VSeparator()); Pick(has ? "Edit terminal" : "Private terminal", has ? "" : $"From ${HallPlan.Now.BuildingCost} / m²", has ? "Change rooms, walls and furniture. Stays open while you build." : "Draw your own building and furnish it. Guests wait here for their planes.", FieldTool.Select, default, () => g.Design());
+                if (!has) { var t = Thing.New(ThingKind.Terminal, 0, 0, 0); Pick("Ready-made terminal", $"${t.Cost:N0}", "A small basic terminal. Can be changed later.", FieldTool.Thing, ThingKind.Terminal); }
+                break;
             case "Runways":
                 int dirt = FieldTuning.DirtRunwayCost * 2, tar = dirt + FieldTuning.PavedRunwayCost * 2; bool any = A.Ground.Strips.Exists(s => s.AllPaved);
                 Pick("Dirt runway", $"${dirt} / 9 m", "For small planes. Can be paved later.", FieldTool.Runway); Pick("Paved runway", $"${tar} / 9 m", "For every plane, if it's long enough.", FieldTool.PavedRunway); Pick("Extend runway", $"${(any ? tar : dirt)} / 9 m", "Drag from the end of a runway. The builders work while it's closed.", FieldTool.Lengthen); break;
         }
         items.AddChild(about); aboutNothing = first;
+    }
+    /// <summary>Clears the shelf for other cards, and shows it.</summary>
+    void NewShelf(string name)
+    {
+        tools.RemoveRange(always, tools.Count - always); Ui.Reveal(shelf, true, new(0, 26), 0.24f); Ui.Clear(items); tips.Clear(); Callable.From(() => { shelf.ResetSize(); }).CallDeferred();
+        about = Ui.Text("", 15, Ui.Soft, true); about.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter; about.CustomMinimumSize = new(g.Designing ? 230 : 290, 0);
+    }
+    SoftButton PictureCard(string label, string price, string tip, Control picture, Action go, Vector2 size)
+    {
+        var b = Ui.Button("", go, true); b.CustomMinimumSize = size; b.Lift = 5; b.Round(11); b.Rest = new(1, 1, 1, 0.05f); b.Name = label.Replace(" ", ""); var v = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore }; v.AddThemeConstantOverride("separation", 0); v.SetAnchorsPreset(Control.LayoutPreset.FullRect); v.OffsetTop = 4; b.AddChild(v);
+        v.AddChild(picture); foreach (var l in new[] { Ui.Text(label, 14), Ui.Text(price, 13, Ui.Soft) }) { l.HorizontalAlignment = HorizontalAlignment.Center; l.MouseFilter = Control.MouseFilterEnum.Ignore; v.AddChild(l); }
+        b.Labels = [.. v.GetChildren().OfType<Label>()]; tips[b] = tip; b.Appear(0.03f * tips.Count); return b;
     }
     readonly Dictionary<Button, string> tips = []; string aboutNothing = "";
     static string Time(double hours) => hours < 1 ? $"{Math.Max(5, Math.Round(hours * 12) * 5):F0} minutes" : hours < 1.5 ? "an hour" : $"{hours:F0} hours";
@@ -121,12 +131,12 @@ public partial class FieldHud : CanvasLayer
         if (hintBox.Visible) { if (hint.Text != g.Hint || hintMore.Text != g.HintMore || hintKeys.Text != g.HintKeys) { hint.Text = g.Hint; hintMore.Text = g.HintMore; hintKeys.Text = g.HintKeys; hintMore.Visible = g.HintMore.Length > 0; hintKeys.Visible = g.HintKeys.Length > 0; hintBox.ResetSize(); } hint.LabelSettings.FontColor = g.HintPlain ? Ui.White : g.HintFit switch { AirportGame.Fit.Bad => Ui.Bad, AirportGame.Fit.Warn => Ui.Gold, _ => Ui.Good }; var at = root.GetLocalMousePosition() + new Vector2(22, 18); hintBox.Position = new(MathF.Min(at.X, root.Size.X - hintBox.Size.X - 8), MathF.Min(at.Y, root.Size.Y - hintBox.Size.Y - 8)); }
         // While a tool is in hand the field matters more than the notes on the left.
         Ui.Reveal(leftBox, !g.Building && open != FieldWindow.Schedule, new(-24, 0), 0.22f); Fit(leftBox, leftScroll, left); Fit(rightBox, rightScroll, right);
-        if (category.Length > 0) { var card = tips.Keys.FirstOrDefault(b => b.IsHovered()) ?? tools.Skip(always).FirstOrDefault(x => g.Tool == x.t && (x.t != FieldTool.Thing || x.k == g.Kind)).b; string text = card is null ? aboutNothing : tips[card]; if (about.Text != text) about.Text = text; }
+        UpdateDesign(); if (category.Length > 0) { var card = tips.Keys.FirstOrDefault(b => b.IsHovered()) ?? tools.Skip(always).FirstOrDefault(x => g.Tool == x.t && (x.t != FieldTool.Thing || x.k == g.Kind)).b; string text = card is null ? aboutNothing : tips[card]; if (about.Text != text) about.Text = text; }
         foreach (var (w, b) in doors) b.SetPressedNoSignal(open == w);
         var under = GetViewport().GuiGetHoveredControl(); hoverRequest = cards.FirstOrDefault(c => IsInstanceValid(c.card) && Over(c.card, under)).t; if (open == FieldWindow.Schedule && hoverRequest is not null) Pointed = hoverRequest; else if (under is not (FieldChart or SoftButton)) Pointed = null;
         string info = under is FieldChart fc ? fc.Under(fc.GetLocalMousePosition()) : under is TodayStrip ts ? ts.Under(ts.GetLocalMousePosition()) : "";
         if (peekBox.Visible = info.Length > 0) { if (peek.Text != info) { peek.Text = info; peekBox.ResetSize(); } var at = root.GetLocalMousePosition() + new Vector2(16, 20); if (at.Y + peekBox.Size.Y > root.Size.Y - 8) at.Y -= peekBox.Size.Y + 34; peekBox.Position = new(MathF.Min(at.X, root.Size.X - peekBox.Size.X - 8), at.Y); }
-        today.Position = new(356, 72); today.Size = new(root.Size.X - 356 - 404, 42); today.Look = hoverRequest ?? Pointed ?? (open == FieldWindow.Schedule ? Picked : null);
+        today.Position = new(356, 72); today.Size = new(root.Size.X - 356 - 404, 42); today.Look = hoverRequest ?? Pointed ?? (open == FieldWindow.Schedule ? Picked : Noticed); ShowDeskNotice((float)delta);
         timer -= delta; if (timer <= 0) { timer = 0.3; Refresh(); }
         chart?.QueueRedraw();
     }
@@ -187,9 +197,10 @@ public partial class FieldHud : CanvasLayer
     static string PlaneName(string id) => AircraftType.Get(id).Name;
     void FillRight()
     {
-        var asking = A.Asking.OrderBy(t => t.Deadline).ToList(); string key = $"{g.Chosen} {ChosenKey()} " + string.Join(',', asking.Select(t => t.Id)) + "!" + string.Join(',', A.Impatient.Select(t => $"{t.Id} {t.Next!.At}"));
+        var asking = A.Asking.OrderBy(t => t.Deadline).ToList(); string key = $"{DesignKey()}{g.Chosen} {ChosenKey()} " + string.Join(',', asking.Select(t => t.Id)) + "!" + string.Join(',', A.Impatient.Select(t => $"{t.Id} {t.Next!.At}"));
         if (key == rightKey) return;
-        rightKey = key; cards.Clear(); Ui.Clear(right); rightLive.Clear(); FillChosen(); FillImpatient();
+        rightKey = key; cards.Clear(); Ui.Clear(right); rightLive.Clear(); FillDesign(); FillChosen(); FillImpatient();
+        if (g.Designing && asking.Count == 0) return;
         var count = Ui.Text(asking.Count == 0 ? "No requests" : asking.Count == 1 ? "1 request" : $"{asking.Count} requests", 18, asking.Count == 0 ? Ui.Soft : Ui.Gold); count.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         var bell = Cross(() => { Sounds.RequestPop = !Sounds.RequestPop; rightKey = ""; Refresh(); }, "RequestSound"); bell.Icon = Pictures.Icon(Sounds.RequestPop ? "bell" : "muted"); bell.AddThemeConstantOverride("icon_max_width", 17); bell.Modulate = new(1, 1, 1, Sounds.RequestPop ? 0.85f : 0.5f); bell.TooltipText = Sounds.RequestPop ? "Request sound: on" : "Request sound: off";
         right.AddChild(Row(count, bell));
@@ -219,10 +230,10 @@ public partial class FieldHud : CanvasLayer
         var card = Card(v); cards.Add((card, t)); return card;
     }
 
-    string ChosenKey() => A.Crafts.Find(c => c.Id == g.Chosen) is { } c ? "" : A.Ground.Find(g.Chosen) is { } t ? $"{t.Pilot} {A.FuelTrucks.Count} {A.Locals.Count()} {A.Jobs.Exists(j => j.Thing?.Id == t.Id)}" : A.Jobs.FindIndex(j => j.Id == g.Chosen) is >= 0 and var at ? $"job {at} of {A.Jobs.Count}" : "";
+    string ChosenKey() => A.Crafts.Find(c => c.Id == g.Chosen) is { } c ? "" : A.Ground.Find(g.Chosen) is { } t ? $"{t.Pilot} {A.FuelTrucks.Count} {A.Locals.Count()} {A.Jobs.Exists(j => j.Thing?.Id == t.Id)} {(t.Hall is null ? "" : GuestsKey())}" : A.Jobs.FindIndex(j => j.Id == g.Chosen) is >= 0 and var at ? $"job {at} of {A.Jobs.Count}" : "";
     void FillChosen()
     {
-        if (g.Chosen == 0) return;
+        if (g.Chosen == 0 || g.Designing) return;
         var v = Column(326); v.AddThemeConstantOverride("separation", 4);
         if (A.Crafts.Find(c => c.Id == g.Chosen) is { } c)
         {
@@ -243,15 +254,17 @@ public partial class FieldHud : CanvasLayer
             else if (t.Def.Stage == 1 && A.CantRemove(t) is null) v.AddChild(Sell(t));
         }
         else if (A.Jobs.Find(j => j.Id == g.Chosen) is { } j) JobPanel(v, j);
-        else return;
+        else { v.Free(); return; }
         right.AddChild(Card(v)); right.AddChild(new HSeparator());
     }
-    Button Sell(Thing t) { var b = Ui.Danger(Ui.Button($"Sell {Ui.Money(t.Def.Cost * FieldTuning.SellShare)}", () => g.Did(A.OrderRemove(t)))); b.SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin; b.Name = "Sell"; return b; }
+    Button Sell(Thing t) { var b = Ui.Danger(Ui.Button($"Sell {Ui.Money(t.Cost * FieldTuning.SellShare)}", () => g.Did(A.OrderRemove(t)))); b.SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin; b.Name = "Sell"; return b; }
     static string Mood(Pilot p) => $"{(p.Mood > 75 ? "Very happy" : p.Mood > 55 ? "Happy" : p.Mood >= FieldTuning.RenewMood ? "Unsure" : "Unhappy, won't renew")}  ·  {p.Flights} {(p.Flights == 1 ? "flight" : "flights")}. {p.Habits}";
 
     // ---- Windows ----
 
-    public void Open(FieldWindow w) { open = w; windowKey = ""; confirm = null; tomorrow = false; PickFlight(null); if (g.Building) { g.Pick(FieldTool.Select); OpenCategory(""); } moved = false; Refresh(); Ui.Reveal(windowBox, true, new(0, 14), 0.22f, 0, 0.97f); }
+    /// <summary>The open window in words, or empty.</summary>
+    public string Showing => open == FieldWindow.None ? "" : open.ToString().ToLowerInvariant();
+    public void Open(FieldWindow w) { open = w; windowKey = ""; confirm = null; tomorrow = false; PickFlight(null); if (g.Designing) g.EndDesign(); if (g.Building) { g.Pick(FieldTool.Select); OpenCategory(""); } moved = false; Refresh(); Ui.Reveal(windowBox, true, new(0, 14), 0.22f, 0, 0.97f); }
     public bool Close() { bool was = open != FieldWindow.None; open = FieldWindow.None; if (windowBox is not null) Ui.Reveal(windowBox, false, new(0, 10), 0.2f, 0, 0.98f); chart = null; detail = flights = null; PickFlight(null); drafts.Clear(); windowLive.Clear(); return was; }
     public void CloseRunway() { if (open == FieldWindow.Runway) Close(); }
     public void OpenRunway(Strip s) { runway = s.Id; closeAt = Math.Ceiling(A.Now / 60 + 1) * 60; Open(FieldWindow.Runway); }
@@ -370,6 +383,7 @@ public partial class FieldHud : CanvasLayer
     {
         v.AddChild(Ui.Text(A.JobTitle(j), 18, Ui.Head)); var p = new ProgressBar { MaxValue = 1, ShowPercentage = false, CustomMinimumSize = new(326, 10) }; rightLive.Add(() => p.Value = j.Progress); p.Value = j.Progress; v.AddChild(p); v.AddChild(Live(rightLive, () => JobState(j), 15, Ui.White, true, 326));
         var where = Ui.Text($"Queue: {A.Jobs.IndexOf(j) + 1} of {A.Jobs.Count}", 15, Ui.Soft); where.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill; v.AddChild(Row(where, Order(j)));
+        if (j.Thing?.Hall is not null && !j.Started && j.Kind is JobKind.Build or JobKind.Hall) v.AddChild(Ui.Button("Edit plan", g.Design));
         v.AddChild(Row(Ui.Danger(Ui.Button("Cancel", () => { float back = MathF.Round(j.Cost * (1 - j.Progress)); A.Withdraw(j); g.Chosen = 0; g.Say($"Cancelled. {Ui.Money(back)} refunded."); Refresh(); })), Ui.Button("Work queue", () => Open(FieldWindow.Builders))));
     }
 
@@ -391,7 +405,7 @@ public partial class FieldHud : CanvasLayer
     void Money()
     {
         Head("Money", "Rent, wages and upkeep are paid at midnight."); moneyBack = Math.Clamp(moneyBack, 0, Math.Max(0, A.Books.Count - 5));
-        var older = Ui.Button("Earlier", () => { moneyBack += 5; Refresh(); }); older.Disabled = moneyBack >= A.Books.Count - 5; older.Name = "EarlierDays"; var newer = Ui.Button("Later", () => { moneyBack -= 5; Refresh(); }); newer.Disabled = moneyBack == 0; newer.Name = "LaterDays"; if (A.Books.Count > 5) window.AddChild(Row(older, newer));
+        if (A.Books.Count > 5) { var older = Ui.Button("Earlier", () => { moneyBack += 5; Refresh(); }); older.Disabled = moneyBack >= A.Books.Count - 5; older.Name = "EarlierDays"; var newer = Ui.Button("Later", () => { moneyBack -= 5; Refresh(); }); newer.Disabled = moneyBack == 0; newer.Name = "LaterDays"; window.AddChild(Row(older, newer)); }
         var grid = new GridContainer { Columns = 6 }; grid.AddThemeConstantOverride("h_separation", 22); grid.AddThemeConstantOverride("v_separation", 5); window.AddChild(grid);
         var books = A.Books.SkipLast(moneyBack).TakeLast(5).ToList(); void Cell(string s, Color c, bool right = true) { var l = Ui.Text(s, 15, c); l.CustomMinimumSize = new(right ? 84 : 150, 0); if (right) l.HorizontalAlignment = HorizontalAlignment.Right; grid.AddChild(l); }
         void Line2(string name, Func<DayBook, string> text, Func<DayBook, Color> c, bool live = true) { Cell(name, Ui.Soft, false); for (int i = 0; i < 5; i++) { var b = i < books.Count ? books[i] : null; var l = Ui.Text(b is null ? "" : text(b), 15, b is null ? Ui.Soft : c(b)); l.CustomMinimumSize = new(84, 0); l.HorizontalAlignment = HorizontalAlignment.Right; grid.AddChild(l); if (b is not null && live) windowLive.Add(() => l.Text = text(b)); } }

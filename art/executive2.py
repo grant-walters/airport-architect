@@ -3,7 +3,6 @@
     pip install bpy && python art/executive2.py [name ...]
 
 Uses the same kit as executive.py. A jet hangar covers 54 x 36 m and a depot 27 x 18 m, both open toward -Z.
-The wings stand beside the private terminal and use its axes, so the game places them with it.
 """
 from executive import *
 
@@ -77,60 +76,7 @@ def fuel_depot():
     return t
 
 
-def wing(name, make):
-    t = Thing(name); rnd = random.Random(9); W, D, y = 9.6, 12.0, .18
-    t.box(0, 0, 0, W + .3, .18, D + .4, 'concrete', r=.03, rough=.9)
-    t.box(0, y, D / 2 - .12, W, H, .24, 'plaster', r=.01, rough=.9)
-    make(t, y, W, D, rnd)
-    for i in range(6): t.box(-W / 2 + .1 + i * (W - .2) / 5, y, -D / 2 + .1, .1, H, .2, 'dark', r=.015, metal=.4)
-    for yy, h in ((.18, .12), (2.72, .1), (H + .06, .14)): t.box(0, yy, -D / 2 + .1, W, h, .16, 'dark', r=.015, metal=.4)
-    for i in range(9): blob(t, (-4 + i * 1.0, .3, -D / 2 - .7), .36, 'bush' if i % 3 else 'fern', rnd, .85, 7, 4)
-    return t
-
-
-def quiet(t, y, W, D, rnd):
-    """The quiet lounge, on the left of the terminal."""
-    t.box(-W / 2 + .12, y, 0, .24, H, D - .1, 'walnut', r=.01, rough=.8); t.box(W / 2 - .1, y, 0, .16, H, D - .1, 'plaster', r=.01, rough=.9)
-    t.box(0, .18, 0, W - .3, .035, D - .3, 'navy', r=.01, rough=.95); t.box(0, .2, -1, 5.6, .04, 6.4, 'rug', r=.01, rough=.95)
-    for x, z, turn in ((-2.6, -3, 90), (-2.6, -1, 90), (2.6, -3, -90), (2.6, -1, -90), (-2.6, 1, 90), (2.6, 1, -90)): turned(t, x, z, turn, lambda: sofa(t, 1.05, 'leather'))
-    for z in (-3, -1, 1): t.box(0, .22, z, .9, .42, .9, 'walnut', r=.04); t.box(0, .66, z, .22, .2, .22, 'warm', LAMP, .04)
-    t.box(0, y, 5.1, 5, 1.05, .6, 'walnut', r=.03); t.box(0, 1.23, 5.05, 5.2, .06, .75, 'marble', r=.02, rough=.2)
-    t.box(-4.45, .4, 0, .3, 2.6, 5, 'oak', r=.02)
-    for i in range(24): t.box(-4.27, .6 + (i % 3) * .75, -2.3 + (i // 3) * .62, .12, .5, .4, ('red', 'teal', 'cream', 'navy')[i % 4], r=.01)
-    for x, z in ((-1.8, 3.2), (1.8, 3.2), (0, -2), (0, 0)): pendant(t, x, z, 2.8)
-    plant(t, -3.9, -5.2, 1.5, 3); plant(t, 3.9, 5.1, 1.5, 5)
-
-
-def meeting(t, y, W, D, rnd):
-    """The private rooms, on the right of the terminal."""
-    t.box(W / 2 - .12, y, 0, .24, H, D - .1, 'navy', r=.01, rough=.8); t.box(-W / 2 + .1, y, 0, .16, H, D - .1, 'plaster', r=.01, rough=.9)
-    t.box(0, .18, 0, W - .3, .035, D - .3, 'oak', r=.01, rough=.6); t.box(.7, y, .4, 7.8, H - .1, .14, 'plaster', r=.01, rough=.9); t.box(.8, y, 3.2, .14, H - .1, 5.4, 'plaster', r=.01, rough=.9)
-    t.box(.6, .2, -2.8, 6.2, .03, 4.2, 'rug2', r=.01, rough=.95); t.box(.6, .92, -2.8, 4.4, .08, 1.5, 'walnut', r=.04); [t.box(.6 + s * 1.5, .2, -2.8, .3, .72, .9, 'dark', r=.02) for s in (-1, 1)]
-    for i in range(4):
-        for s in (-1, 1): x, z = -1.0 + i * 1.07, -2.8 + s * 1.25; t.box(x, .62, z, .55, .1, .55, 'leather', r=.04); t.box(x, .72, z + s * .25, .52, .6, .09, 'leather', r=.03); t.rod((x, .2, z), (x, .62, z), .04)
-    t.box(4.5, 1.2, -2.8, .06, 1.2, 2.2, 'dark', r=.02); t.box(4.46, 1.25, -2.8, .02, 1.1, 2.1, 'sky', LIT, .003)
-    for x in (-1.9, 2.9): t.box(x, .3, 4.3, 2.0, .35, 2.2, 'white', r=.08); t.box(x, .62, 3.9, 1.9, .06, 1.4, 'teal', r=.03); t.box(x, .2, 5.5, 2.1, 1.0, .12, 'walnut', r=.03); t.box(x, .64, 5.0, 1.2, .14, .4, 'white', r=.06)
-    for x, z in ((-.4, -2.8), (1.6, -2.8), (-1.9, 3), (2.9, 3)): pendant(t, x, z, 2.8)
-    plant(t, -3.9, -5.0, 1.4, 6)
-
-
-def wing_roof():
-    t = Thing('wing_roof'); y = H + .1
-    t.box(0, y, -.4, 10.2, .3, 13.6, 'white', r=.03, rough=.6); t.box(0, y - .04, -.4, 10.0, .05, 13.4, 'oak', r=.01, rough=.7); t.box(0, y + .28, -.4, 9.9, .05, 13.2, 'gravel', r=.01, rough=1)
-    for x, z, w, d in ((0, -7.15, 10.2, .14), (0, 6.35, 10.2, .14), (-5.05, -.4, .14, 13.6), (5.05, -.4, .14, 13.6)): t.box(x, y + .26, z, w, .18, d, 'dark', r=.02, metal=.4)
-    t.box(0, y + .32, -1, 2.4, .3, 4, 'dark', r=.03); t.panel([(-1.05, y + .64, -2.85), (1.05, y + .64, -2.85), (1.05, y + .64, .85), (-1.05, y + .64, .85)], 'glass', HOME, away=(0, -9, 0))
-    return t
-
-
-def wing_quiet():
-    return wing('wing_quiet', quiet)
-
-
-def wing_rooms():
-    return wing('wing_rooms', meeting)
-
-
-ALL = [jet_hangar, fuel_depot, wing_quiet, wing_rooms, wing_roof]
+ALL = [jet_hangar, fuel_depot]
 
 if __name__ == '__main__':
     main(ALL)

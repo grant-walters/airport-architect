@@ -72,9 +72,16 @@ The first campaign stage is its own simulation, in `sim/Field/`. It runs without
 | `Works.cs` | Orders, builder trucks and runway closures |
 | `Words.cs` | Turns it into sentences |
 | `FieldPlayer.cs` | Plays it by itself, for tests and balancing |
+| `Scenarios.cs` | Ready-made starts, listed under New airport. Each is made by code, so it can't go out of date. Add an entry to add one |
+| `Delays.cs` | Why a flight was late: the walk, the taxiing, fuel or a queue. Also how far a parking place is from people and runway, before it is built |
+| `PlayLog.cs` | Notes what the player does, see below |
 | `data/field-planes.json`, `data/field-things.json`, `data/pilots.json` | Planes, buildings and pilots |
 
 `Aerodrome.Save` writes the entire state, including the random numbers still to come, so a loaded airfield carries on exactly as it would have. A new field on any of its classes is saved without extra work.
+
+#### The play log
+
+The game writes a small table beside each airfield's save, `user://airports/<airport>.log.csv`: what was ordered and finished, answers to requests and how long they took, money, goodwill, speeds, pauses and a summary of each day. It is for tuning the game to how people really play. It stays on the player's computer, nothing is ever sent, and deleting the airport deletes it. `PlayLog` only watches, which a test checks. Runs started with `--play` keep none unless `--log` is given.
 
 #### The executive stage
 
@@ -83,8 +90,9 @@ The second stage runs on the same `Aerodrome`, from `BeginExecutive` onward (`St
 | File | Job |
 | --- | --- |
 | `ExecutiveTuning.cs` | Its numbers. All are guesses |
-| `data/comfort.json` | The comfort levels and the rooms that count for each. Levels, rooms, prices and wages can be changed here without touching code |
-| `Comfort.cs` | Reads that file and works out the comfort level |
+| `data/comfort.json`, `data/terminal.json` | The comfort levels and what guests spend, and the rooms, furniture, prices and wages of a terminal. They can be changed without touching code |
+| `Hall.cs`, `HallCheck.cs`, `HallDesigns.cs` | The shape of a terminal, what it is good for, and ready-made ones |
+| `Comfort.cs` | The comfort level the airport has now, and ordering changes to the terminal |
 | `Executive.cs` | Which jets come, leaving at short notice, jet owners and what the next stage asks for |
 | `Guests.cs` | Guests in the terminal, their stars and what they say |
 | `FuelTrucks.cs`, `Lights.cs` | Fuel trucks from the depot, and runway lights with their longer day |
@@ -95,6 +103,20 @@ What each plane expects is `expects` in `data/field-planes.json`. A visiting jet
 The same stand can be booked again from that rough time on. `Tight` in `Requests.cs` then says how likely it is that the stand is still taken (`StillThere` in `Executive.cs`), and the next jet circles if it is. The front desk never takes that risk by itself.
 
 Without a terminal, guests can only use the shed. Then only the plane that expects least comes, and seldom (`ShedShare`).
+
+#### Private terminals
+
+Players draw their own terminal. They pay for the building by its size and for its floors, and divide it for free. `Hall` stores squares of one metre in three lists: which room each square belongs to (0 is outside), which inner walls stand on its north and west side, and which floor lies on it. The outside wall is never stored: it is wherever a square has nothing beside it. Doors are holes in a wall and furniture stands on squares (`Fitting`).
+
+After every change of shape `Hall.Tidy` finds the rooms again, by filling each part that walls close off. Doors count as closed. A room cut in two becomes two of its kind, and where rooms become one the largest that has a name keeps it. A part without a name is a hallway.
+
+A room holds as many guests as it has both seats and space for. A group in a fuller room finds one comfort level less, and a group alone in a spacious private room one more (`Felt` in `Comfort.cs`). That is the only thing extra size does.
+
+`HallMap.Judge` reads a plan and says which comfort level it reaches, what the next one needs, how many guests each room holds and whether anybody can use it at all. The designer calls it for a plan and the simulation for the real building, so the checklist can't promise something else than what guests find. Seats only count when people can reach them, and every seated guest needs some floor.
+
+Changing a terminal is one job (`JobKind.Hall`) that holds the whole new plan. `Hall.Change` compares both plans: only what is new costs money, what goes pays half back, and moving furniture only takes work. The terminal stays in use until the builders are done. An airport can have one terminal for now, but nothing about its size or shape is fixed, so it can grow part by part.
+
+Guests walk to their room over the same squares. Older saves are converted in `ShapeTerminals`. The oldest had a fixed list of rooms and get the ready-made terminal with the same ones. Later ones had shapes but no stored walls or floors, and get a wall wherever two rooms met and the usual floor in each (`Hall.Modernize`).
 
 #### Who goes first on a taxiway
 
@@ -131,6 +153,8 @@ A visitor that has to stay longer keeps its parking place, and whoever is booked
 | --- | --- |
 | `FieldScreen.cs` | The recreational airfield: clock, tools and the control test |
 | `FieldHud.cs` | Its panels |
+| `DeskNotice.cs` | The small note under the timeline when the front desk books a flight by itself |
+| `HallEdit.cs`, `HallHud.cs`, `HallView.cs` | Designing a terminal: the mouse and keys, the cards and checklist, and drawing its floors, walls, furniture and roof |
 | `ExecutiveHud.cs`, `ExecutiveView.cs`, `ExecutiveTry.cs` | The panels, the drawing and the control test of the executive stage |
 | `FieldSchedule.cs` | The schedule window and its draggable timeline, the strip with today at the top, and the bar on a request that burns down |
 | `FieldView.cs` | Draws it: ground, buildings, building sites, planes, people, and the farmland around it |
@@ -197,9 +221,9 @@ godot --path game -- --play starter --until 06:50 --why MA118 --shot out.png
 
 `--play campaign` and `--play sandbox` start an airport. `--days 9` lets the automatic player run it for nine days first, `--fire engine --until fire` stages an emergency, `--save` and `--load test-campaign` try a save, and `--menu new` opens a title page.
 
-`--play field` starts the recreational airfield, and takes the same `--days`, `--until`, `--view`, `--panel` and `--tryui`. `--alone` leaves the automatic player out, `--wait landing` runs until a plane is doing that, `--site 0.5` until a hangar is half built, and `--tool DirtTaxiway,10,-105,199,-132` holds a drag, which `--commit` lets go of.
+`--play` also takes the name of a scenario: `executive`, `terminal` or `busy`. `--play field` starts the recreational airfield, and takes the same `--days`, `--until`, `--view`, `--panel` and `--tryui`. `--alone` leaves the automatic player out, `--wait landing` runs until a plane is doing that, `--site 0.5` until a hangar is half built, `--site 0.5,Terminal` until a terminal is, and `--tool DirtTaxiway,10,-105,199,-132` holds a drag, which `--commit` lets go of.
 
-`--play executive` starts straight in the executive stage and takes the same options. `--impatient` waits for a jet that wants to leave while the runway is taken, and `--guests` for people in the terminal.
+`--play executive` starts straight in the executive stage and takes the same options. `--impatient` waits for a jet that wants to leave while the runway is taken, and `--guests` for people in the terminal. `--design build,140,-40,152,-31/lounge,146,-35/door,146,-40` opens the terminal designer and draws, each step from one place in metres to another, and `--holding on` keeps the last drag going. A tool with a question mark, such as `build?,235,-42`, only points there. `--desk 1` waits until the front desk has booked a flight. `--select Terminal --near 0,55,42` looks at the terminal: which way, how steep and how far.
 
 `--tryui` clicks through the building tools, or through a first campaign day, and says which work. `--view x,z,turn,tilt,distance` places the camera, `--overlay crowding` colors the floor, `--panel review` opens a window and `--crowdtest 12` runs the performance test with 12 seconds a step.
 
@@ -213,7 +237,8 @@ All of them are made by scripts, so a change is an edit and a rerun, not a new d
 | --- | --- |
 | `python art/planes.py` | A model for each plane in `game/models/planes/`, and `planes.json` with door, lamp and size facts |
 | `python art/things.py` | Vehicles, cars and furniture in `game/models/things/` |
-| `python art/executive.py` | The private terminal with its lounge, its roof as a separate model so it can be lifted off, and a private plane's folding steps. Only the steps are in the game so far |
+| `python art/executive.py` | A private plane's folding steps |
+| `python art/hall.py` | Doors and furniture for private terminals. The game draws the floors, walls and roof itself, from the player's plan |
 | `python art/lights.py` | Airfield lamps, slope lights, the beacon, street lamps and the windsock. Also in `game/models/things/` |
 | `python art/field.py` | Everything on and around the small airfield: hangars and their half-built stages, office, pump, builder truck, fences, trees, homes and barns. Also in `game/models/things/` |
 | `python art/liveries.py` | Pictures for each airline in `game/liveries/<airline id>/`, and `liveries.json` with colors |

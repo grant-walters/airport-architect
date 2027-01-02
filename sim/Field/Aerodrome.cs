@@ -145,7 +145,7 @@ public sealed partial class Aerodrome
 
     public float RentPerDay => Locals.Sum(p => p.Rent);
     public float WagesPerDay => Trucks.Count * FieldTuning.BuildersPerTruck * FieldTuning.BuilderWage + (Clerk ? FieldTuning.ClerkWage : 0) + JetWages;
-    public float UpkeepPerDay => Ground.Things.Sum(t => t.Def.Upkeep) + TerminalUpkeep;
+    public float UpkeepPerDay => Ground.Things.Sum(t => t.Upkeep);
 
     void Midnight()
     {
@@ -156,7 +156,7 @@ public sealed partial class Aerodrome
             if (p.Mood >= FieldTuning.RenewMood) { p.Until = Day - 1 + FieldTuning.LeaseDays; Tell($"{p.Name} renewed their lease for {FieldTuning.LeaseDays} days.", 1); }
             else { Tell($"{p.Name} was unhappy and didn't renew.", -1); Leave(p); }
         }
-        Earn(MoneyKind.Wages, -WagesPerDay); Terminal?.Worked.Clear(); Earn(MoneyKind.Upkeep, -UpkeepPerDay);
+        Earn(MoneyKind.Wages, -WagesPerDay); foreach (var f in Terminal?.Hall?.Fittings ?? []) f.Worked = false; Earn(MoneyKind.Upkeep, -UpkeepPerDay - MathF.Round(Cleaning)); Cleaning = 0;
         // Good news travels slowly. Without flights, people forget either way.
         Goodwill += (50 - Goodwill) * 0.03f;
         Today.Goodwill = Goodwill;
@@ -270,18 +270,20 @@ public sealed partial class Aerodrome
     static readonly JsonSerializerOptions Json = new() { IncludeFields = true };
     sealed record Header(string Name, string Code, string Title, int Day, string Mode);
     sealed record File(int Version, Header Career, Aerodrome Field);
-    public const int SaveVersion = 3;
+    public const int SaveVersion = 5;
     public string Save() => JsonSerializer.Serialize(new File(SaveVersion, new(Name, Code, Title, Day, "Airfield"), this), Json);
     public static bool IsField(string json) { using var d = JsonDocument.Parse(json); return d.RootElement.TryGetProperty("Field", out _); }
     public static Aerodrome Load(string json)
     {
+        // The trial of directing planes live keeps its airports in the same folder. Opened here, they would lose that.
+        using (var d = JsonDocument.Parse(json)) if (d.RootElement.TryGetProperty("Field", out var field) && field.TryGetProperty("Live", out var live) && live.ValueKind == JsonValueKind.True) throw new InvalidDataException("This airport belongs to the live directing trial. Open it there.");
         var f = JsonSerializer.Deserialize<File>(SaveFile.Renamed(json), Json) ?? throw new InvalidDataException("The save is empty.");
         if (f.Version > SaveVersion) throw new InvalidDataException("This airport was saved by a newer version of the game.");
         foreach (var t in f.Field.Trips.Where(t => t.State != TripState.Over)) f.Field.Measure(t);      // older saves know less about each flight
         if (f.Version < 2) foreach (var p in f.Field.Pilots.Where(p => !p.Jet)) p.Rent = MathF.Round(p.Rent * (p.WantsHangar ? 2 : 1.4f));       // rents were lower before build 9
         if (f.Version < 3) foreach (var p in f.Field.Pilots) p.Rent = MathF.Round(p.Rent * (p.Plane switch { "bybelcraft-jack-air" => 2.08f, "guzzy-violation" => 1.97f, "waltstream-w560" => 1.58f, _ => p.WantsHangar ? 1 : 1.8f }));       // and tie-down and jet rents before build 10
         if (f.Field.SkyLuck == 0) { f.Field.SkyLuck = f.Field.Luck | 1; f.Field.SkyFrom = f.Field.Day + FieldTuning.FirstWeatherDay - 1; }      // saved before there was weather
-        f.Field.Mend(); return f.Field;
+        f.Field.ShapeTerminals(); f.Field.Mend(); return f.Field;
     }
 
     static float Angle(Vector2 v) => MathF.Atan2(v.Y, v.X);

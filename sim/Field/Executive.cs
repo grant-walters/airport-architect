@@ -19,6 +19,8 @@ public sealed partial class Trip
     /// <summary>They wanted to leave at a time that was taken. Until then they can still be let go first.</summary>
     public double DecideBy;
     public float LateLanding; public bool NoFuel, NoSeat, Dark;
+    /// <summary>The guests waited in a room that was too full, or in a spacious one of their own.</summary>
+    public bool Packed, Spacious;
 }
 
 public sealed partial class Pilot
@@ -205,7 +207,8 @@ public sealed partial class Aerodrome
         m.At = FirstFree(t, m, want, 240) ?? want; StaysOn(t, m.At);
         if (m.At <= want) return;      // nothing to decide, and the schedule shows it
         JetTrouble++; t.DecideBy = Math.Min(Now + ExecutiveTuning.DecideWithin, want - 15);
-        Tell($"{t.Name} wants to leave at {Planner.Clock(day)}, but the runway is taken. They'll wait until {Planner.Clock(m.At % 1440)} unless you let them go first.", -1, at);
+        Spell? past = null; for (double at2 = want; at2 < m.At && past is null; at2 += FieldTuning.SlotStep) past = Stops(t.Type, false, at2);      // the wait may be longer because of the weather
+        Tell($"{t.Name} wants to leave at {Planner.Clock(day)}, but the runway is taken{(past is null ? "" : $", and then comes the {past.Word}")}. They'll wait until {Planner.Clock(m.At % 1440)} unless you let them go first.", -1, at);
     }
 
     double? FirstFree(Trip t, Slot m, double from, int within)
@@ -265,7 +268,7 @@ public sealed partial class Aerodrome
         int stars = 5; string? worst = null; void Off(int n, string why) { stars -= n; worst ??= why; }
         if (t.Dark) Off(2, "We had to stay a night because there are no runway lights.");
         if (!m.Landing && late > ExecutiveTuning.LateLeaving) Off(late > ExecutiveTuning.VeryLateLeaving ? 2 : 1, $"We left {late:F0} minutes later than we wanted.");
-        if (Misses(t.Type.Expects) is { } miss) Off(1, $"There was {miss}.");
+        if (Misses(t.Type.Expects) is { } miss) { if (Felt(t) < t.Type.Expects) Off(1, $"There was {miss}."); } else if (t.Packed && !t.NoSeat && Felt(t) < t.Type.Expects) Off(1, "The lounge was packed.");
         if (t.LateLanding > ExecutiveTuning.LateLanding) Off(1, $"We circled for {t.LateLanding:F0} minutes before landing.");
         if (t.NoFuel) Off(1, "Nobody came to fuel the plane."); if (t.NoSeat) Off(1, "We had to stand while we waited.");
         stars = Math.Max(1, stars); Please(t, ExecutiveTuning.StarGoodwill[stars]);
@@ -274,8 +277,9 @@ public sealed partial class Aerodrome
         if (stars >= 4) HappyJets[t.Plane] = HappyJets.GetValueOrDefault(t.Plane) + 1;
         worst ??= (t.Id % 4) switch { 0 => "Quick, quiet and friendly. We'll be back.", 1 => "Everything was ready when we were.", 2 => "The best small airport around.", _ => "Nobody made us wait." };
         Reviews.Add(new(Now, t.Name, t.Plane, stars, worst)); if (Reviews.Count > 40) Reviews.RemoveAt(0);
-        if (t.Visitor && stars < 4) Tell($"{t.Name} gave you {stars} of 5 stars: \"{worst}\"", stars < 3 ? -1 : 0);
-        t.LateLanding = 0; t.NoFuel = t.NoSeat = t.Dark = false;
+        var (cause, where) = !m.Landing && late > ExecutiveTuning.LateLeaving ? BlameFor(t, m) : ("", null);
+        if (t.Visitor && stars < 4) Tell($"{t.Name} gave you {stars} of 5 stars: \"{worst}\"{(worst!.StartsWith("We left") ? cause : "")}", stars < 3 ? -1 : 0, where);
+        t.LateLanding = 0; t.NoFuel = t.NoSeat = t.Dark = t.Packed = t.Spacious = false;
     }
 
     // ---- Owners who lease ----

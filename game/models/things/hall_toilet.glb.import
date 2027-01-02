@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://cyvfjx17ta6y"
-path="res://.godot/imported/terminal_roof.glb-06ace758662733ca8d14d05aa7a28e79.scn"
+uid="uid://bctjcrti76x4o"
+path="res://.godot/imported/hall_toilet.glb-9b39b271d211119a4943b5b679e3e1d4.scn"
 
 [deps]
 
-source_file="res://models/things/terminal_roof.glb"
-dest_files=["res://.godot/imported/terminal_roof.glb-06ace758662733ca8d14d05aa7a28e79.scn"]
+source_file="res://models/things/hall_toilet.glb"
+dest_files=["res://.godot/imported/hall_toilet.glb-9b39b271d211119a4943b5b679e3e1d4.scn"]
 
 [params]
 

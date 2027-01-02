@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://dgvyb0ojeeu0r"
-path="res://.godot/imported/terminal.glb-d9a018d00174c2d7e8b831d9c1798f4b.scn"
+uid="uid://dgylg6phvwnhm"
+path="res://.godot/imported/hall_buffet.glb-f47069021643af26d708d2c835b2f626.scn"
 
 [deps]
 
-source_file="res://models/things/terminal.glb"
-dest_files=["res://.godot/imported/terminal.glb-d9a018d00174c2d7e8b831d9c1798f4b.scn"]
+source_file="res://models/things/hall_buffet.glb"
+dest_files=["res://.godot/imported/hall_buffet.glb-f47069021643af26d708d2c835b2f626.scn"]
 
 [params]
 

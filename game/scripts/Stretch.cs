@@ -58,6 +58,8 @@ public partial class Stretch : Node3D
     readonly List<Echo> echoes = []; readonly Stack<Sheet> spare = [];
     /// <summary>The length of each side, and where on the ground to show it.</summary>
     public readonly List<(Vector3 at, string text)> Sizes = [];
+    /// <summary>What is written on the ground all the time, such as the names of rooms. The last one says whether it matters.</summary>
+    public readonly List<(Vector3 at, string text, bool strong)> Names = [];
     double Now;
 
     public Stretch() : this(1, default) { }
@@ -101,6 +103,10 @@ public partial class Stretch : Node3D
         }
     }
 
+    Sheet? under; bool underUsed;
+    /// <summary>A plate under something in the hand or under the mouse, for this frame.</summary>
+    public void Under(Rect2 r, Color c) { under ??= new(this, cell, origin); under.Set(r, r, c, 0.16f); underUsed = true; }
+
     /// <summary>The drag is over: what was drawn is placed, or refused.</summary>
     public void Release(bool ok) => Leave(ok ? End.Placed : End.Refused);
     /// <summary>The drag is called off, and the area shrinks back to where it began.</summary>
@@ -116,7 +122,7 @@ public partial class Stretch : Node3D
         Now += delta; float dt = (float)delta; press *= MathF.Exp(-dt * 9);
         if (!wanted) { shown *= MathF.Exp(-dt * 26); Sizes.Clear(); }
         if (shown > 0.02f) sheet.Set(Part(0), Part(4), color, held ? 0.24f : 0.16f, shown, press * 0.8f, press > 0.02f ? new(from.X, from.Y, (1 - press) * cell * 2.5f) : null, MathF.Max(0, height.V), solid); else sheet.Hide();
-        wanted = false;
+        wanted = false; if (!underUsed) under?.Hide(); underUsed = false;
         for (int i = echoes.Count - 1; i >= 0; i--)
         {
             var e = echoes[i]; float age = (float)(Now - e.Born); if (age < 0) { e.Sheet.Hide(); continue; }
@@ -140,6 +146,6 @@ public partial class SizeTags : Control
 {
     readonly Stretch s = null!; readonly Func<Camera3D> cam = null!; public SizeTags() { }
     public SizeTags(Stretch s, Func<Camera3D> cam) { this.s = s; this.cam = cam; MouseFilter = MouseFilterEnum.Ignore; }
-    bool any; public override void _Process(double delta) { bool now = s.Sizes.Count > 0; if (now || any) QueueRedraw(); any = now; }
-    public override void _Draw() { var c = cam(); foreach (var (at, text) in s.Sizes) if (!c.IsPositionBehind(at)) Ui.Pill(this, c.UnprojectPosition(at), text, Ui.White); }
+    bool any; public override void _Process(double delta) { bool now = s.Sizes.Count + s.Names.Count > 0; if (now || any) QueueRedraw(); any = now; }
+    public override void _Draw() { var c = cam(); foreach (var (at, text, strong) in s.Names) if (!c.IsPositionBehind(at)) Ui.Pill(this, c.UnprojectPosition(at), text, strong ? Ui.White : Ui.Soft, 13); foreach (var (at, text) in s.Sizes) if (!c.IsPositionBehind(at)) Ui.Pill(this, c.UnprojectPosition(at), text, Ui.White); }
 }

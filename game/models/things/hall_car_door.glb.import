@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://etd22rts6ilf"
-path="res://.godot/imported/wing_rooms.glb-56f2039437c58b87afa31665a250ab07.scn"
+uid="uid://dkf4t2brj4nap"
+path="res://.godot/imported/hall_car_door.glb-17a3560970bb157161b2a9c5de4bcb9a.scn"
 
 [deps]
 
-source_file="res://models/things/wing_rooms.glb"
-dest_files=["res://.godot/imported/wing_rooms.glb-56f2039437c58b87afa31665a250ab07.scn"]
+source_file="res://models/things/hall_car_door.glb"
+dest_files=["res://.godot/imported/hall_car_door.glb-17a3560970bb157161b2a9c5de4bcb9a.scn"]
 
 [params]
 

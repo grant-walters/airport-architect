@@ -44,7 +44,7 @@ public sealed partial class Aerodrome
 
     /// <summary>What stands on each tile, for searches that ask about thousands of them. Only right until something is built or moved.</summary>
     readonly Thing?[] placed = new Thing?[Grounds.Cells];
-    void MapThings() { Array.Clear(placed); for (int i = Ground.Things.Count - 1; i >= 0; i--) { var t = Ground.Things[i]; for (int y = Math.Max(0, t.Y); y < Math.Min(Grounds.H, t.Y + t.H); y++) for (int x = Math.Max(0, t.X); x < Math.Min(Grounds.W, t.X + t.W); x++) placed[Grounds.At(x, y)] = t; } }
+    void MapThings() { Array.Clear(placed); for (int i = Ground.Things.Count - 1; i >= 0; i--) { var t = Ground.Things[i]; if (t.Hall is not null) { foreach (int c in t.Cells()) placed[c] = t; continue; } for (int y = Math.Max(0, t.Y); y < Math.Min(Grounds.H, t.Y + t.H); y++) for (int x = Math.Max(0, t.X); x < Math.Min(Grounds.W, t.X + t.W); x++) placed[Grounds.At(x, y)] = t; } }
 
     static int CellAt(Vector2 p) { var (x, y) = Grounds.CellOf(p); return Grounds.At(Math.Clamp(x, 0, Grounds.W - 1), Math.Clamp(y, 0, Grounds.H - 1)); }
 
@@ -85,11 +85,11 @@ public sealed partial class Aerodrome
     {
         if (Parties.Exists(p => p.Trip == t.Id)) return;
         var craft = Crafts.Find(c => t.Pilot != 0 ? c.Pilot == t.Pilot : c.Trip == t.Id); if (craft is null) return;
-        int early = t.Visitor ? 22 : FieldTuning.ShowUpLatest + t.Id * 7 % (FieldTuning.ShowUpEarliest - FieldTuning.ShowUpLatest);
+        int early = t.Visitor ? VisitorEarly : FieldTuning.ShowUpLatest + t.Id * 7 % (FieldTuning.ShowUpEarliest - FieldTuning.ShowUpLatest);
         if (BringGuests(t, m, craft)) return;
-        if (Now < m.At - early || craft.State != CraftState.Parked || craft.Trip != 0 && craft.Trip != t.Id) return;
+        if (Now < m.At - early) return; if (craft.State != CraftState.Parked || craft.Trip != 0 && craft.Trip != t.Id) { t.BusyUntil = Now; return; }
         craft.Trip = t.Id; t.Craft = craft.Id; craft.Fueled = craft.Fueled && t.Visitor; craft.PumpWait = -1;
-        var party = new Party { Trip = t.Id, Size = t.People }; Parties.Add(party);
+        var party = new Party { Trip = t.Id, Size = t.People }; Parties.Add(party); Forget(t); t.SentLate = Math.Max(0, t.BusyUntil - (m.At - early));
         if (t.Visitor) { party.State = PartyState.ToPlane; party.Pos = Shed.Center + Shed.Front * 6; party.Path = WalkPath(party.Pos, craft.Pos + new Vector2(3, 2)); return; }
         // By car, to a free space if there is one, else to the side of the public road.
         var car = new Car { Trip = t.Id, Paint = t.Paint };
@@ -127,7 +127,7 @@ public sealed partial class Aerodrome
         if (p.State >= PartyState.Lounge || p.Departing && p.State == PartyState.Driving) return;      // jet guests turn round in the terminal
         var car = Cars.Find(x => x.Trip == p.Trip);
         if (p.State == PartyState.Driving && car is not null) { p.State = PartyState.Leaving; p.Pos = car.Path[^1]; p.Path = [p.Pos]; p.Leg = 0; return; }
-        p.State = PartyState.Leaving; p.Path = WalkPath(p.Pos, car?.Pos ?? Shed.Center + Shed.Front * 6); p.Leg = 0;
+        p.State = PartyState.Leaving; p.Swap = 0; p.Path = WalkPath(p.Pos, car?.Pos ?? Shed.Center + Shed.Front * 6); p.Leg = 0;
     }
 
     static bool Go(ref Vector2 pos, ref float heading, Vector2[] path, ref int leg, float speed, float turn)
@@ -157,8 +157,10 @@ public sealed partial class Aerodrome
         for (int i = Parties.Count - 1; i >= 0; i--)
         {
             var p = Parties[i]; if (p.State is PartyState.Driving or PartyState.Aboard or >= PartyState.Lounge) continue;
+            if (p.Swap > 0 && p.Leg >= p.Swap) { p.Cart = !p.Cart; p.Swap = 0; }
+            if (p.WalkFrom == 0 && p.State == PartyState.ToPlane) p.WalkFrom = Now;
             if (!Go(ref p.Pos, ref p.Heading, p.Path, ref p.Leg, p.Cart ? ExecutiveTuning.CartSpeed : FieldTuning.Walk, 0.5f)) continue;
-            if (p.State == PartyState.ToPlane) { p.State = PartyState.Aboard; continue; }
+            if (p.State == PartyState.ToPlane) { p.State = PartyState.Aboard; if (Trips.Find(t => t.Id == p.Trip) is { } off) { off.Ready = Now; off.Walked = Now - p.WalkFrom; } continue; }
             var car = Cars.Find(c => c.Trip == p.Trip);
             if (car is { State: CarState.Coming }) continue;       // called off on the way here: turn round once parked
             Parties.RemoveAt(i);

@@ -1,5 +1,5 @@
 shader_type spatial;
-// Terminal floors. COLOR.a picks the pattern: 1 stone tiles, 0.6 carpet, 0.3 outdoor paving. Lines fade out before they can shimmer.
+// Terminal floors. COLOR.a picks the pattern: 1 stone tiles, 0.8 wood, 0.6 carpet, 0.3 outdoor paving, 0.1 bare concrete. Lines fade out before they can shimmer.
 uniform sampler2D mirror : filter_linear, repeat_disable;
 uniform float mirror_on = 0.0;
 global uniform float wet;      // only the paving outside gets wet
@@ -18,17 +18,27 @@ void fragment() {
 	vec3 c = COLOR.rgb;
 	float px = max(fwidth(at.x), fwidth(at.z));
 	SPECULAR = 0.4;
-	if (kind > 0.8) {
+	if (kind > 0.9) {
 		float speck = n(at.xz * 28.0) * n(at.xz * 17.0 + 5.0), shade = h(floor(at.xz / 1.5));
 		c *= 0.95 + shade * 0.07 - speck * 0.16 * clamp(1.0 - px * 14.0, 0.0, 1.0);
 		c *= 1.0 - max(line(at.x, 1.5, 0.012), line(at.z, 1.5, 0.012)) * 0.35;
 		ROUGHNESS = 0.32 + shade * 0.08;
+	} else if (kind > 0.7) {
+		// boards of different lengths, each with its own shade and grain
+		float row = floor(at.z / 0.22), along = at.x + h(vec2(row, 3.0)) * 2.4, board = h(vec2(row, floor(along / 2.4)));
+		float grain = n(vec2(at.x * 3.0 + board * 40.0, at.z * 70.0));
+		c *= 0.80 + board * 0.32 + (grain - 0.5) * 0.22 * clamp(1.0 - px * 20.0, 0.0, 1.0);
+		c *= 1.0 - max(line(at.z, 0.22, 0.006), line(along, 2.4, 0.006)) * 0.5;
+		ROUGHNESS = 0.42 + board * 0.1;
 	} else if (kind > 0.45) {
 		// long soft waves, like airport carpet
 		float w = sin(at.x * 1.3 + sin(at.z * 0.9) * 1.6) * 0.5 + 0.5;
 		c *= 0.86 + smoothstep(0.35, 0.65, w) * 0.16 + (n(at.xz * 60.0) - 0.5) * 0.14 * clamp(1.0 - px * 25.0, 0.0, 1.0);
 		c = mix(c, vec3(0.62, 0.34, 0.12), line(at.z + sin(at.x * 1.3) * 0.25, 4.0, 0.05) * 0.55);
 		ROUGHNESS = 0.95;
+	} else if (kind < 0.2) {
+		c *= 0.86 + n(at.xz * 0.9) * 0.14 + (n(at.xz * 7.0) - 0.5) * 0.08;
+		c *= 1.0 - max(line(at.x, 3.0, 0.02), line(at.z, 3.0, 0.02)) * 0.3; ROUGHNESS = 0.85;
 	} else {
 		c *= 0.93 + h(floor(at.xz)) * 0.1;
 		c *= 1.0 - max(line(at.x, 1.0, 0.012), line(at.z, 1.0, 0.012)) * 0.4;

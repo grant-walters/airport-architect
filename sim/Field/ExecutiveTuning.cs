@@ -8,6 +8,8 @@ public static class ExecutiveTuning
 {
     // Starting straight in this stage
     public const float StartingMoney = 12_000, StartingGoodwill = 68;
+    /// <summary>Guesses: enough to try several levels of terminal in one sitting, and to go on building right away.</summary>
+    public const float TerminalStartMoney = 25_000, BusyStartMoney = 15_000;
 
     // Who comes
     public const float JetsPerDay = 7f;           // at a goodwill of 50, on a weekday, shared between the planes that can come
