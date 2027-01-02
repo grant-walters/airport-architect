@@ -207,7 +207,8 @@ public sealed partial class Aerodrome
         m.At = FirstFree(t, m, want, 240) ?? want; StaysOn(t, m.At);
         if (m.At <= want) return;      // nothing to decide, and the schedule shows it
         JetTrouble++; t.DecideBy = Math.Min(Now + ExecutiveTuning.DecideWithin, want - 15);
-        Tell($"{t.Name} wants to leave at {Planner.Clock(day)}, but the runway is taken. They'll wait until {Planner.Clock(m.At % 1440)} unless you let them go first.", -1, at);
+        Spell? past = null; for (double at2 = want; at2 < m.At && past is null; at2 += FieldTuning.SlotStep) past = Stops(t.Type, false, at2);      // the wait may be longer because of the weather
+        Tell($"{t.Name} wants to leave at {Planner.Clock(day)}, but the runway is taken{(past is null ? "" : $", and then comes the {past.Word}")}. They'll wait until {Planner.Clock(m.At % 1440)} unless you let them go first.", -1, at);
     }
 
     double? FirstFree(Trip t, Slot m, double from, int within)
