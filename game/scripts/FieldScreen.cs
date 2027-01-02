@@ -30,7 +30,7 @@ public partial class FieldScreen : Node3D
     readonly List<(Label3D label, double born)> floating = [];
 
     public FieldScreen() : this(null!, Aerodrome.New("Port Merrow", "PMR"), "test") { }
-    public FieldScreen(Main main, Aerodrome a, string slot) { Main = main; A = a; this.slot = slot; }
+    public FieldScreen(Main main, Aerodrome a, string slot) { Main = main; A = a; this.slot = slot; if (a.Sketch is { } plan) kept = (a.Terminal?.Hall, a.HallJob?.Thing!.Hall, plan); }
 
     /// <summary>Notes how this airport is played, in a file beside its save. Nothing is ever sent. Runs started by tests keep none, unless they ask with --log.</summary>
     PlayLog? log; readonly System.Text.StringBuilder noted = new(); double noting;
@@ -89,7 +89,10 @@ public partial class FieldScreen : Node3D
 
     public void Save() => Saves.WriteAirport(slot, Whole());
     /// <summary>The airport as a save. An order that is being edited just now is in it, as if nobody had touched it.</summary>
-    string Whole() { if (taken is null) return A.Save(); A.Resume(taken, A.Behind(ahead)); string save = A.Save(); A.Withdraw(taken); return save; }
+    string Whole()
+    {
+        if (taken is not null) A.Resume(taken, A.Behind(ahead)); A.Sketch = Unfinished(); string save = A.Save(); if (taken is not null) A.Withdraw(taken); return save;
+    }
 
     public override void _Process(double delta)
     {
@@ -467,6 +470,7 @@ public partial class FieldScreen : Node3D
         if (a.ContainsKey("risky")) for (int i = 0; i < 400000 && !A.Asking.Any(t => t.Jet && A.CantApprove(t) is null && A.Tight(t)?.StartsWith("Risky") == true); i++) { think(); A.Step(); }      // --risky waits for a jet that could use a stand whose guests may not have left
         if (a.ContainsKey("tight")) for (int i = 0; i < 400000 && !A.Asking.Any(t => t.Visitor && A.CantApprove(t) is null && A.Tight(t) is not null); i++) A.Step();      // --tight waits for a request that fits a tie-down with little time to spare
         if (a.TryGetValue("asking", out var many)) for (int i = 0; i < 60000 && A.Asking.Count() < (int.TryParse(many, out int n) ? n : 1); i++) A.Step();        // --asking 2 waits for two open requests
+        if (a.TryGetValue("desk", out var took)) { A.AutoLocals = A.AutoVisitors = true; int n = int.Parse(took); var tell = A.DeskBooked!; A.DeskBooked = t => { n--; tell(t); }; for (int i = 0; i < 400000 && n > 0; i++) A.Step(); A.DeskBooked = tell; }      // --desk 1 waits for the front desk to book a flight
         foreach (var (l, _) in floating) l.QueueFree(); floating.Clear();
         if (a.TryGetValue("view", out var view)) { var v = view.Split(',').Select(float.Parse).ToArray(); Camera.Set(new(v[0], 0, v[1]), v[2], v[3], v[4]); }
         if (a.ContainsKey("nohud")) hud.Visible = false;

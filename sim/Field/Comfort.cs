@@ -58,6 +58,9 @@ public sealed partial class Aerodrome
     /// <summary>The job that builds or changes the terminal, if there is one.</summary>
     [JsonIgnore] public Work? HallJob => Jobs.Find(j => j.Kind is JobKind.Build or JobKind.Hall && j.Thing!.Kind == ThingKind.Terminal);
 
+    /// <summary>A terminal plan that was drawn but never ordered, so that it is still there after a break. It changes nothing by itself.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Hall? Sketch;
+
     /// <summary>The terminal as it would stand after this plan. For a new one, a building that isn't there yet.</summary>
     public Thing Planned(Hall plan) => (Terminal is { } t ? t.With(plan) : new Thing { Kind = ThingKind.Terminal, Hall = plan }).Settled();
     /// <summary>What a plan would be good for, counting roads that are ordered but not built yet.</summary>

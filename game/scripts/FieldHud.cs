@@ -52,7 +52,7 @@ public partial class FieldHud : CanvasLayer
         var sizes = new SizeTags(g.View.Plan.Hand, () => g.Camera.Cam); sizes.SetAnchorsPreset(Control.LayoutPreset.FullRect); root.AddChild(sizes); root.MoveChild(sizes, 0); var fine = new SizeTags(g.View.Plan.Fine, () => g.Camera.Cam); fine.SetAnchorsPreset(Control.LayoutPreset.FullRect); root.AddChild(fine); root.MoveChild(fine, 0); tags = new SiteTags(g); tags.SetAnchorsPreset(Control.LayoutPreset.FullRect); root.AddChild(tags); root.MoveChild(tags, 0); root.AddChild(hintBox);
         today = new TodayStrip(this, A, () => Open(FieldWindow.Schedule)); root.AddChild(today);
         windowBox = Panel(Control.LayoutPreset.Center, 0, 0, 0, 0); windowBox.GrowHorizontal = windowBox.GrowVertical = Control.GrowDirection.Both; window = Column(700); windowBox.AddChild(window); windowBox.Visible = false;
-        message = Ui.Text("", 16); messageBox = Panel(Control.LayoutPreset.CenterTop, 0, 124, 0, 0); messageBox.GrowHorizontal = Control.GrowDirection.Both; messageBox.MouseFilter = Control.MouseFilterEnum.Ignore; messageBox.AddChild(message); messageBox.Visible = false;
+        message = Ui.Text("", 16); messageBox = Panel(Control.LayoutPreset.CenterTop, 0, 124, 0, 0); messageBox.GrowHorizontal = Control.GrowDirection.Both; messageBox.MouseFilter = Control.MouseFilterEnum.Ignore; messageBox.AddChild(message); messageBox.Visible = false; MakeDeskNotice();
         peek = Ui.Text("", 14); peekBox = new PanelContainer { MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false }; peekBox.AddThemeStyleboxOverride("panel", Ui.Theme.GetStylebox("panel", "TooltipPanel")); peekBox.AddChild(peek); root.AddChild(peekBox);
         news = A.News.LastOrDefault(); shownMoney = A.Money; Refresh();
     }
@@ -136,7 +136,7 @@ public partial class FieldHud : CanvasLayer
         var under = GetViewport().GuiGetHoveredControl(); hoverRequest = cards.FirstOrDefault(c => IsInstanceValid(c.card) && Over(c.card, under)).t; if (open == FieldWindow.Schedule && hoverRequest is not null) Pointed = hoverRequest; else if (under is not (FieldChart or SoftButton)) Pointed = null;
         string info = under is FieldChart fc ? fc.Under(fc.GetLocalMousePosition()) : under is TodayStrip ts ? ts.Under(ts.GetLocalMousePosition()) : "";
         if (peekBox.Visible = info.Length > 0) { if (peek.Text != info) { peek.Text = info; peekBox.ResetSize(); } var at = root.GetLocalMousePosition() + new Vector2(16, 20); if (at.Y + peekBox.Size.Y > root.Size.Y - 8) at.Y -= peekBox.Size.Y + 34; peekBox.Position = new(MathF.Min(at.X, root.Size.X - peekBox.Size.X - 8), at.Y); }
-        today.Position = new(356, 72); today.Size = new(root.Size.X - 356 - 404, 42); today.Look = hoverRequest ?? Pointed ?? (open == FieldWindow.Schedule ? Picked : null);
+        today.Position = new(356, 72); today.Size = new(root.Size.X - 356 - 404, 42); today.Look = hoverRequest ?? Pointed ?? (open == FieldWindow.Schedule ? Picked : Noticed); ShowDeskNotice((float)delta);
         timer -= delta; if (timer <= 0) { timer = 0.3; Refresh(); }
         chart?.QueueRedraw();
     }
