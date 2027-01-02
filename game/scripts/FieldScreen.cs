@@ -85,16 +85,15 @@ public partial class FieldScreen : Node3D
         foreach (var t in A.Impatient) if (impatient.Add(t.Id)) Slow();
         if (A.Ranges) MindPlan();
         if (Resume == 0) { hold = 0; return; } if (!Paused) hold -= delta;
-        if (SlowForRequests && (hold > 0 || A.Asking.Any(Pressing) || A.Impatient.Any())) return; Speed = steady = Resume; Resume = 0; hold = 0;
+        if (SlowForRequests && (hold > 0 || A.Asking.Any(t => !t.Planned) || A.Impatient.Any())) return; Speed = steady = Resume; Resume = 0; hold = 0;
     }
 
-    /// <summary>Somebody who needs an answer soon. Requests for tomorrow don't hold up the clock until the evening.</summary>
-    bool Pressing(Trip t) => !t.Planned || t.Deadline < A.Now + RangeTuning.RemindBefore;
     int broken, reminded;
+    /// <summary>Slows the clock for a broken plan, and once before the requests for tomorrow leave. Leaving people out takes no clicks, so those never hold the clock up.</summary>
     void MindPlan()
     {
         if (A.PlanBroken != broken) { broken = A.PlanBroken; Sounds.Play(Sound.Refuse); Slow(NoticeSeconds); }
-        if (reminded != A.Day && A.Ticks > 0 && A.Asking.Count(t => t.Planned && Pressing(t)) is > 0 and var n) { reminded = A.Day; Say($"{n} planned {(n == 1 ? "request leaves" : "requests leave")} at {Planner.Clock(A.Asking.First(t => t.Planned).Deadline % 1440)}."); Slow(NoticeSeconds); }
+        if (reminded != A.Day && A.Ticks > 0 && A.Asking.Count(t => t.Planned && t.Deadline < A.Now + RangeTuning.RemindBefore) is > 0 and var n) { reminded = A.Day; Say($"{n} planned {(n == 1 ? "request leaves" : "requests leave")} at {Planner.Clock(A.Asking.First(t => t.Planned).Deadline % 1440)}."); Slow(NoticeSeconds); }
     }
 
     public void Save() => Saves.WriteAirport(slot, Whole());
@@ -120,7 +119,7 @@ public partial class FieldScreen : Node3D
                 if (A.Day != day) { day = A.Day; Save(); Saves.KeepPrevious(slot); hud.DayOver(); }
                 if (Time.GetTicksUsec() / 1000.0 > stopAt) carry = Math.Min(carry, Tuning.Tick);
             }
-            if (!A.StageDone && A.Ticks % 50 < 5 && A.NextStage().All(r => r.Done)) { A.StageDone = true; Paused = true; hud.Open(FieldWindow.Next); }
+            if (!A.StageDone && !A.Trial && A.Ticks % 50 < 5 && A.NextStage().All(r => r.Done)) { A.StageDone = true; Paused = true; hud.Open(FieldWindow.Next); }
         }
         View.Draw(A, (float)Math.Clamp(carry / Tuning.Tick, 0, 1), sdt, Camera.Cam.GlobalPosition, Chosen);
         sound.Hear(A, (float)delta, Paused ? 0 : Speed, Camera.Cam.GlobalPosition, View.Trees, View.Weather, View.UnderWay);

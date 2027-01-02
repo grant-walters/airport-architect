@@ -3,7 +3,7 @@ using System.Numerics;
 namespace AirportSim;
 
 /// <summary>Something that needs the player, and where to look.</summary>
-public sealed record Alert(string Text, Vector2? At, int Craft = 0, bool Bad = true);
+public sealed record Alert(string Text, Vector2? At, int Craft = 0, bool Bad = true, bool Plan = false);
 
 public sealed partial class Aerodrome
 {
@@ -39,7 +39,8 @@ public sealed partial class Aerodrome
         }
         foreach (var j in Jobs.Where(j => j.Kind == JobKind.Build && j.Thing!.Parks)) if (Trips.Where(t => t.State == TripState.Booked && t.Spot == j.Thing!.Id && !t.Moves[0].Started).MinBy(t => t.Moves[0].At) is { } next && ReadyAt(j) > next.Moves[0].At)
             list.Add(new($"{next.Name} lands {When(next.Moves[0].At)}, but {PlaceName(j.Thing!)} won't be ready.", j.Thing!.Center));
-        foreach (var (a, b) in ParkingClashes()) list.Add(new($"{b.Name} lands {When(b.Moves[0].At)}, but {a.Name} is on {PlaceName(Spot(b.Spot)!)} until {Planner.Clock(Math.Max(Now, a.Moves[^1].At) % 1440)}. Move one of them.", Spot(b.Spot)!.Center));
+        foreach (var (a, b) in ParkingClashes()) list.Add(new($"{b.Name} lands {When(b.Moves[0].At)}, but {a.Name} is on {PlaceName(Spot(b.Spot)!)} until {Planner.Clock(Math.Max(Now, a.Moves[^1].At) % 1440)}. Move one of them.", Spot(b.Spot)!.Center, Plan: true));
+        if (Ranges) foreach (var t in Trips) if (t.Visitor && t.State == TripState.Booked && !t.Moves[0].Done && Spot(t.Spot) is null) list.Add(new($"{t.Name} lands {When(t.Moves[0].At)} and has no tie-down.", null, Plan: true));
         if (WeatherAt(Now) is { } sky) list.Add(new(Explain(sky), null, 0, false));
         foreach (int d in new[] { Day, Day + 1 }) if (Forecast(d) is { } s && s.To > Now && Caught(s) is { Count: > 0 } hit)
             list.Add(new($"{hit.Count} booked {(hit.Count == 1 ? "flight is" : "flights are")} due in the {s.Word} {(d == Day ? "today" : "tomorrow")}. Move {(hit.Count == 1 ? "it" : "them")} in Schedule, or {(hit.Count == 1 ? "it waits" : "they wait")} until {Planner.Clock(s.To % 1440)}.", null, 0, false));
@@ -50,7 +51,7 @@ public sealed partial class Aerodrome
         foreach (var j in Jobs.Where(j => j.Why == "The truck can't get there")) list.Add(new($"{JobTitle(j)}: the truck can't get there.", SiteOf(j)));
         foreach (bool hangar in new[] { true, false })
         {
-            int n = Waiting.Count(p => !p.Jet && p.WantsHangar == hangar); if (n == 0) continue; string what = hangar ? "hangar" : "tie-down"; bool free = FreeHomes.Any(h => h.Kind == (hangar ? ThingKind.Hangar : ThingKind.TieDown));
+            int n = Waiting.Count(p => !p.Jet && p.WantsHangar == hangar); if (n == 0 || Trial && !hangar) continue; string what = hangar ? "hangar" : "tie-down"; bool free = FreeHomes.Any(h => h.Kind == (hangar ? ThingKind.Hangar : ThingKind.TieDown));
             list.Add(new($"{n} {(n == 1 ? "pilot wants" : "pilots want")} to lease a {what}{(free ? ". One is free." : ".")}", null, 0, false));
         }
         JetAlerts(list); FarAlerts(list);

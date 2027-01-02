@@ -507,7 +507,7 @@ public sealed partial class Aerodrome
     void TouchDown(Craft c)
     {
         var t = Trips.Find(t => t.Id == c.Trip)!; var m = t.Next!; Handled++; Today.Landings++;
-        float pay = LandingPay(t, t.Moves[0].At); if (t.Ranged && t.Visitor) { Today.Visits++; if (t.AtBest(t.Moves[0].At)) Today.BestVisits++; } Earn(MoneyKind.Landing, pay);
+        float pay = LandingPay(t, t.Moves[0].At); if (t.Ranged && t.Visitor) { Today.Visits++; if (t.Best > 0) Today.BestAsked++; if (t.AtBest(t.Moves[0].At)) Today.BestVisits++; } Earn(MoneyKind.Landing, pay);
         if (t.Visitor && t.Nights > 0) { Earn(MoneyKind.VisitorParking, t.Nights * NightFee(t)); pay += t.Nights * NightFee(t); }
         Paid?.Invoke(c.Pos, pay);
         Judge(t, m); m.Done = true; if (Pilots.Find(p => p.Id == t.Pilot) is { } p) p.Flights++;

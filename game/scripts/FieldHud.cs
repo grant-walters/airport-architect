@@ -168,10 +168,10 @@ public partial class FieldHud : CanvasLayer
         {
             int n = i; var a = alerts[i]; string Text() => A.Alerts().ElementAtOrDefault(n)?.Text ?? "";
             if (a.At is null && a.Craft == 0) left.AddChild(Live(leftLive, Text, 15, a.Bad ? Ui.White : Ui.Soft, true, 300));
-            else { var b = (Button)Ui.LinkText(a.Text, a.Bad ? Ui.White : Ui.Soft, () => { if (A.Alerts().ElementAtOrDefault(n) is { } now) Fly(now.At, now.Craft); }, 300); leftLive.Add(() => { if (Text() is { Length: > 0 } t && b.Text != t) b.Text = t; }); left.AddChild(b); }
+            else { var b = (Button)Ui.LinkText(a.Text, a.Bad ? Ui.White : Ui.Soft, () => { if (A.Alerts().ElementAtOrDefault(n) is { } now) { Fly(now.At, now.Craft); if (now.Plan) Open(FieldWindow.Schedule); } }, 300); leftLive.Add(() => { if (Text() is { Length: > 0 } t && b.Text != t) b.Text = t; }); left.AddChild(b); }
         }
-        left.AddChild(new HSeparator()); { var fold = Fold(A.Stage >= 2 ? "Mission: Regional Airport" : "Mission: Executive Airport", ref hideNext, () => hideNext = !hideNext); fold.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill; left.AddChild(Row(fold, Ui.Text($"{next.Count(r => r.Done)} / {next.Count}", 14, Ui.Soft))); }
-        if (!hideNext) for (int i = 0; i < next.Count; i++)
+        if (!A.Trial) left.AddChild(new HSeparator()); if (!A.Trial) { var fold = Fold(A.Stage >= 2 ? "Mission: Regional Airport" : "Mission: Executive Airport", ref hideNext, () => hideNext = !hideNext); fold.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill; left.AddChild(Row(fold, Ui.Text($"{next.Count(r => r.Done)} / {next.Count}", 14, Ui.Soft))); }
+        if (!hideNext && !A.Trial) for (int i = 0; i < next.Count; i++)
         {   // a box that is ticked or empty, the goal, and how far it is
             int n = i; bool done = next[i].Done; var box = new TextureRect { Texture = Pictures.Icon(done ? "done" : "todo"), CustomMinimumSize = new(17, 17), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, Modulate = done ? Ui.Good : Ui.Soft };
             var goal = Ui.Text(next[i].Text, 15, done ? Ui.Soft : Ui.White); goal.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill; left.AddChild(Row(box, goal, Live(leftLive, () => A.NextStage()[n].Detail, 15, done ? Ui.Good : Ui.Gold)));
@@ -284,7 +284,7 @@ public partial class FieldHud : CanvasLayer
         windowKey = key; Ui.Clear(window); windowLive.Clear(); chart = null; Board = null; detail = flights = null; window.CustomMinimumSize = new(open == FieldWindow.Schedule ? Wide2 : Wd, 0);
         switch (open)
         {
-            case FieldWindow.Welcome: if (A.Stage >= 2) JetWelcome(); else if (A.Ranges) RangeWelcome(); else Welcome(); break; case FieldWindow.Help: Help(); break; case FieldWindow.Menu: Menu(); break; case FieldWindow.Schedule: Schedule(); break; case FieldWindow.Pilots: Pilots(); break;
+            case FieldWindow.Welcome: if (A.Stage >= 2) JetWelcome(); else if (A.Ranges) RangeWelcome(); else if (A.Trial) CompareWelcome(); else Welcome(); break; case FieldWindow.Help: Help(); break; case FieldWindow.Menu: Menu(); break; case FieldWindow.Schedule: Schedule(); break; case FieldWindow.Pilots: Pilots(); break;
             case FieldWindow.Builders: Builders(); break; case FieldWindow.Office: Office(); break; case FieldWindow.Money: Money(); break; case FieldWindow.Runway: Runway(); break; case FieldWindow.Next: Next(); break; case FieldWindow.Guests: Guests(); break;
         }
         windowBox.ResetSize(); Callable.From(() =>

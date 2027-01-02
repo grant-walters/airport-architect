@@ -68,4 +68,43 @@ public class RangeTests
         var a = Field(); for (int i = 0; i < 3000; i++) a.Step(); var b = Aerodrome.Load(a.Save()); Assert.True(b.Ranges); Assert.Equal(a.Save(), b.Save()); Assert.Contains($"\"Version\":{Aerodrome.RangeVersions + Aerodrome.SaveVersion}", a.Save());
         var plain = Scenario.Get("timetable")!.Make("Port Merrow", "PMR", 1, "field"); while (plain.Day < 2) plain.Step(); Assert.DoesNotContain(plain.Trips, t => t.Ranged); Assert.Contains($"\"Version\":{Aerodrome.SaveVersion}", plain.Save());
     }
+
+    [Fact]
+    public void SomebodyWhoCallsToSayTheyAreLateCantComeEarlierAfterAll()
+    {
+        int calls = 0; for (int seed = 1; seed < 9; seed++)
+        {
+            var a = Field(seed); var p = new RangePlayer(a, RangeStyle.StarOrGap) { Fixes = false }; var told = new Dictionary<Trip, double>();
+            while (a.Day < 3) { a.Step(); p.Think(); foreach (var t in a.Trips.Where(t => t.RunsLate > 0)) if (told.TryAdd(t, t.Moves[0].At)) { calls++; Assert.True(a.Fixed(t) || a.CanStart(t).from >= t.Moves[0].At); } else Assert.True(t.Moves[0].At >= told[t]); }
+        }
+        Assert.True(calls > 3);
+    }
+
+    [Fact]
+    public void VisitsWhoseTieDownIsGoneAreNamedAndCanMove()
+    {
+        var a = Empty(); int s = Spots(a)[0]; var t = Visit(a, "Ann", 600, 720, 60); var u = Visit(a, "Ben", 600, 720, 60); Assert.Null(a.Fit(t, 620, s)); Assert.Null(a.Fit(u, 620, Spots(a)[1])); t.Spot = u.Spot = 99999;
+        Assert.Empty(a.ParkingClashes()); Assert.Contains(a.Alerts(), x => x.Text.Contains("Ann") && x.Text.Contains("no tie-down") && x.Plan); a.Step(); Assert.Null(a.Fit(t, 620, s)); Assert.DoesNotContain(a.Alerts(), x => x.Text.Contains("Ann"));
+    }
+
+    [Fact]
+    public void WhoIsTakenOutStaysOutAndOnlyWhileItCanStillMove()
+    {
+        var a = Empty(); a.Clerk = a.AutoVisitors = true; var t = Visit(a, "Ann", 420, 600, 60); t.Planned = true; t.Deadline = 600; Assert.Null(a.Fit(t, 500, Spots(a)[0])); Assert.True(a.Unbook(t)); for (int i = 0; i < 100; i++) a.Step(); Assert.Equal(TripState.Asking, t.State);
+        Assert.Null(a.Fit(t, 420, Spots(a)[0])); while (a.Now < 392) a.Step(); Assert.False(a.CanUnbook(t));
+    }
+
+    [Fact]
+    public void WhoSleepsOverComesLateAndLeavesInTheMorning()
+    {
+        int nights = 0; for (int seed = 1; seed < 13; seed++) foreach (var t in Field(seed).Asking.Where(t => t.Nights > 0)) { nights++; Assert.Equal(1, t.Nights); foreach (double x in new[] { t.Early, t.Late }) { Assert.InRange(x % 1440, FieldTuning.Dawn, FieldTuning.Dusk); Assert.InRange((x + t.Length) % 1440, FieldTuning.Dawn, FieldTuning.Dusk); } }
+        Assert.True(nights > 3);
+    }
+
+    [Fact]
+    public void TheTrialKeepsItsThreeTieDowns()
+    {
+        foreach (string id in new[] { "ranges", "timetable" }) { var a = Scenario.Get(id)!.Make("Port Merrow", "PMR", 1, "field"); Assert.Equal("No more tie-downs in this trial.", a.OrderThing(ThingKind.TieDown, 30, 20, 0)); Assert.True(Aerodrome.Load(a.Save()).Trial); }
+        Assert.NotEqual("No more tie-downs in this trial.", Aerodrome.New("Port Merrow", "PMR", 1, "field").OrderThing(ThingKind.TieDown, 30, 20, 0));
+    }
 }

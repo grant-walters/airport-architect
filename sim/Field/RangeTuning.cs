@@ -6,9 +6,11 @@ public static class RangeTuning
     /// <summary>How wide a range is. Visitors differ a lot, pilots who live here less.</summary>
     public const int VisitorLeast = 60, VisitorMost = 240, LocalLeast = 30, LocalMost = 90;
     /// <summary>How long ahead visitors ask, and how long those stay who don't stay the night. Earlier than with fixed times, so there is something to slide about.</summary>
-    public const int AskLeast = 90, AskMost = 420, StayLeast = 40, StayMost = 220; public const double OvernightShare = 0.15;
+    public const int AskLeast = 90, AskMost = 420, StayLeast = 40, StayMost = 360; public const double OvernightShare = 0.15;
+    /// <summary>How long those stay who sleep over. They come late in the day and leave in the morning.</summary>
+    public const int NightLeast = 14 * 60, NightMost = 17 * 60;
     /// <summary>The share of visitors who ask the day before, between these times, and until when they all wait for an answer. So tomorrow can be laid out in one go.</summary>
-    public const double PlannedShare = 0.7; public const int PlannedFrom = 13 * 60, PlannedTo = 18 * 60, PlannedUntil = 20 * 60;
+    public const double PlannedShare = 0.5; public const int PlannedFrom = 13 * 60, PlannedTo = 18 * 60, PlannedUntil = 20 * 60;
     /// <summary>How long before that the game reminds the player.</summary>
     public const int RemindBefore = 45;
     /// <summary>On the first day of the trial those requests are there at once, and wait until then.</summary>

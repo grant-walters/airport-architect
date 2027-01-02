@@ -17,10 +17,17 @@ public partial class FieldHud
     void RangeWelcome()
     {
         Head(A.FullName, "A trial. Your airfield is filling up, and pilots now give you a time range instead of a fixed time.");
-        Line("Plan", Ui.Head, 17); Line("Drag requests onto your 3 tie-downs, anywhere in their range. Visits that are already there slide aside if they can. See how many you can fit.");
+        Line("Plan", Ui.Head, 17); Line("Drag requests onto your 3 tie-downs, anywhere in their range. Visits that are already there slide aside if they can. Short stays pay more for their time, and some requests won't fit.");
         Line("Best time", Ui.Head, 17); Line("Gold marks the time a pilot pays more for. Outside the range you can go up to an hour further, for half the landing fee.");
         Line("The day", Ui.Head, 17); Line("Plans change: some visitors run late, and some call from the air and pay double. Requests for tomorrow come in the afternoon.");
         window.AddChild(Row(Ui.Main(Ui.Button("Plan today", () => Open(FieldWindow.Schedule))), Ui.Button("Later", () => Close())));
+    }
+
+    void CompareWelcome()
+    {
+        Head(A.FullName, "The airfield of the time range trial, with today's scheduling. Play it to compare the two.");
+        Line("Requests", Ui.Head, 17); Line("Pilots ask for exact times. Approve, decline or reschedule them on the right. Your 3 tie-downs are for visitors, and the front desk books the locals.");
+        window.AddChild(Row(Ui.Main(Ui.Button("Start", () => { Close(); g.SetSpeed(1); })), Ui.Button("Stay paused", () => Close())));
     }
 
     /// <summary>One card for everybody who wants to come tomorrow, so they don't crowd out the ones who want to come now.</summary>
@@ -29,24 +36,26 @@ public partial class FieldHud
         if (!A.Ranges || g.Designing) return; var all = A.Asking.Where(t => t.Planned).ToList(); if (all.Count == 0) return; bool now = (int)(all[0].Moves[0].At / 1440) == (int)(A.Now / 1440);
         var v = Column(326); v.AddThemeConstantOverride("separation", 4); var head = Ui.Text(now ? "Today" : "Tomorrow", 16); head.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill; double until = all[0].Deadline;
         v.AddChild(Row(head, Live(rightLive, () => $"{Aerodrome.Span(Math.Max(0, until - A.Now))} left", 13, Ui.Soft)));
-        v.AddChild(Wide($"{all.Count} {(all.Count == 1 ? "request" : "requests")}, until {Planner.Clock(until % 1440)}", 14, Ui.Soft, 326));
+        v.AddChild(Wide($"{all.Count} {(all.Count == 1 ? "request" : "requests")}, answer by {Planner.Clock(until % 1440)}", 14, Ui.Soft, 326));
         var b = Ui.Main(Ui.Button(now ? "Plan today" : "Plan tomorrow", () => { Open(FieldWindow.Schedule); tomorrow = !now; windowKey = ""; Refresh(); })); b.SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin; v.AddChild(b); right.AddChild(Card(v));
     }
 
-    internal static string Range(Trip t) => $"{Planner.Clock(t.Early % 1440)} to {Planner.Clock(t.Late % 1440)}";
+    internal static string Range(Trip t) => $"between {Planner.Clock(t.Early % 1440)} and {Planner.Clock(t.Late % 1440)}";
+    /// <summary>"45 min", or for somebody who sleeps over "1 night, 15 h".</summary>
+    static string Stay(Trip t) => t.Nights > 0 ? $"1 night, {Aerodrome.Span(t.Length)}" : Aerodrome.Span(t.Length);
     Control RangedRequest(Trip t)
     {
         var v = Column(326); v.AddThemeConstantOverride("separation", 4); var name = Ui.Text(t.Name, 16); name.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill; double given = t.Deadline - t.Asked;
         v.AddChild(Row(name, Live(rightLive, () => $"{Aerodrome.Span(Math.Max(0, t.Deadline - A.Now))} left", 13, Ui.Soft))); v.AddChild(new Fuse(() => (float)((t.Deadline - A.Now) / given)));
-        v.AddChild(Wide($"{(t.DropIn ? "In the air nearby" : t.Visitor ? "Visitor" : "Local")}  ·  {PlaneName(t.Plane)}", 14, t.DropIn ? Ui.Gold : Ui.Soft, 326));
-        bool other = (int)(t.Early / 1440) != (int)(A.Now / 1440); v.AddChild(Wide($"{(t.Visitor ? "Lands" : "Takes off")} {(other ? "tomorrow " : "")}{Range(t)}", 16, Ui.White, 326));
-        v.AddChild(Wide($"{(t.Visitor ? "Stay" : "Flight")}: {Aerodrome.Span(t.Length)}", 14, Ui.Soft, 326)); if (t.Best > 0) v.AddChild(Wide($"Best time {Planner.Clock(t.Best % 1440)}: {Ui.Money(A.LandingPay(t, t.Best) - t.Type.LandingFee)} more", 14, Ui.Gold, 326));
+        v.AddChild(Wide($"{(t.DropIn ? "Drop-in, pays double" : t.Visitor ? "Visitor" : "Local")}  ·  {PlaneName(t.Plane)}", 14, t.DropIn ? Ui.Gold : Ui.Soft, 326));
+        bool other = (int)(t.Early / 1440) != (int)(A.Now / 1440); v.AddChild(Wide($"{(t.Visitor ? "Land" : "Take off")} {(other ? "tomorrow " : "")}{Range(t)}", 16, Ui.White, 326));
+        v.AddChild(Wide($"{(t.Visitor ? "Stay" : "Flight")}: {Stay(t)}", 14, Ui.Soft, 326)); if (t.Best > 0) v.AddChild(Wide($"Best time {Planner.Clock(t.Best % 1440)}: {Ui.Money(A.LandingPay(t, t.Best) - t.Type.LandingFee)} more", 14, Ui.Gold, 326));
         v.AddChild(Wide(Ui.Money(A.WorthAt(t, t.Best > 0 ? t.Best : t.Early)) + (t.Best > 0 ? " at the best time" : ""), 14, Ui.Good, 326)); var fits = Wide("", 14, Ui.Soft, 326); v.AddChild(fits);
         var place = Ui.Main(Ui.Button("Find a place", () => { Open(FieldWindow.Schedule); tomorrow = (int)(t.Moves[0].At / 1440) > (int)(A.Now / 1440); windowKey = ""; Refresh(); if (Board is { } b) b.Picked = t; })); var no = Ui.Button("Decline", () => { A.Decline(t); Refresh(); }); v.AddChild(Row(place, no));
         string seen = ""; void Update()
         {   // worked out again only when something on the board has changed, or once in a while as time passes
             if (t.State != TripState.Asking) return; string now = $"{(int)(A.Now / 5)} " + string.Join(',', A.Trips.Where(o => o.State == TripState.Booked).Select(o => $"{o.Id}{o.Spot}{o.Moves[0].At}")); if (now == seen) return; seen = now;
-            int drags = A.Drags(t); fits.Text = drags switch { 0 => "Fits", 1 => "Fits if others slide aside", 2 => "Fits if one visit moves elsewhere first", _ => "No room in this range" }; fits.LabelSettings.FontColor = drags == 0 ? Ui.Good : drags < 3 ? Ui.Gold : Ui.Bad;
+            int drags = A.Drags(t); fits.Text = drags switch { 0 => "Fits", 1 => "Fits if others slide aside", 2 => "Fits if one visit moves elsewhere first", _ => A.OneDrag(t, outside: true) is not null ? "Full. Fits outside the range, for half the landing fee" : "Full" }; fits.LabelSettings.FontColor = drags == 0 ? Ui.Good : drags < 3 ? Ui.Gold : Ui.Bad;
         }
         Update(); rightLive.Add(Update); var card = Card(v); cards.Add((card, t)); return card;
     }
@@ -55,14 +64,14 @@ public partial class FieldHud
     {
         Head("Schedule"); int wide = Wide2; Board = new RangeBoard(this, A) { CustomMinimumSize = new(wide, 100) };
         var a = Ui.Button("Today", () => { tomorrow = false; windowKey = ""; Refresh(); }, true); var b = Ui.Button("Tomorrow", () => { tomorrow = true; windowKey = ""; Refresh(); }, true); a.SetPressedNoSignal(!tomorrow); b.SetPressedNoSignal(tomorrow);
-        var total = Live(windowLive, () => { double from = ShownDay; var day = A.Trips.Where(t => t.Visitor && (t.State == TripState.Booked || t.Moves[0].Done) && t.Moves[0].At >= from && t.Moves[0].At < from + 1440).ToList(); return $"{day.Count} {(day.Count == 1 ? "visit" : "visits")}  ·  {Ui.Money(day.Sum(t => A.WorthAt(t, t.Moves[0].At)))}"; }, 16, Ui.Good); total.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill; total.HorizontalAlignment = HorizontalAlignment.Right;
+        var total = Live(windowLive, () => { double from = ShownDay; var day = A.Trips.Where(t => t.Visitor && (t.State == TripState.Booked || t.Moves[0].Done) && t.Moves[0].At >= from && t.Moves[0].At < from + 1440).ToList(); int stay = A.Trips.Count(t => t.Visitor && (t.State == TripState.Booked || t.Moves[0].Done) && t.Moves[0].At < from && t.Moves[^1].At > from); return $"{(stay > 0 ? $"{stay} from the night before  ·  " : "")}{day.Count} {(day.Count == 1 ? "visit" : "visits")}  ·  {Ui.Money(day.Sum(t => A.WorthAt(t, t.Moves[0].At)))}"; }, 16, Ui.Good); total.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill; total.HorizontalAlignment = HorizontalAlignment.Right;
         window.AddChild(Row(a, b, total)); var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled }; scroll.AddChild(Board); window.AddChild(scroll);
         void Fit() { float h = Board!.Need(), most = root.Size.Y - 360; if (Board.CustomMinimumSize.Y == h && scroll.CustomMinimumSize.Y == MathF.Min(h, most)) return; Board.CustomMinimumSize = new(wide, h); scroll.CustomMinimumSize = new(wide, MathF.Min(h, most)); windowBox.ResetSize(); } Fit(); windowLive.Add(Fit);
         var about = Row(); about.CustomMinimumSize = new(wide, 34); window.AddChild(about); string shown = "-";
         void About()
         {
             var t = Board!.Shown; if (t is not null && (t.State == TripState.Over || !A.Trips.Contains(t))) t = null; bool can = t is { State: TripState.Booked } && !t.Moves.Exists(m => m.Done || m.Started);
-            string text = t is null ? "Drag a request onto a tie-down" : string.Join("  ·  ", new[] { t.Name, PlaneName(t.Plane), t.Ranged && !t.Outside ? $"{(t.Visitor ? "lands" : "takes off")} {Range(t)}" : $"{(t.Visitor ? "lands" : "takes off")} {Planner.Clock(t.Moves[0].At % 1440)}", $"{(t.Visitor ? "stays" : "flies")} {Aerodrome.Span(t.Length)}", t.Best > 0 ? $"best time {Planner.Clock(t.Best % 1440)}" : "", Ui.Money(A.WorthAt(t, t.Moves[0].At)), t.RunsLate > 0 ? $"{t.RunsLate} min late" : "" }.Where(s => s.Length > 0));
+            string text = t is null ? Board.AnyAsking ? "Drag a request onto a tie-down" : "" : string.Join("  ·  ", new[] { t.Name, PlaneName(t.Plane), t.Ranged && !t.Outside ? $"{(t.Visitor ? "lands" : "takes off")} {Range(t)}" : $"{(t.Visitor ? "lands" : "takes off")} {Planner.Clock(t.Moves[0].At % 1440)}", $"{(t.Visitor ? "stays" : "flies")} {Stay(t)}", t.Best > 0 ? $"best time {Planner.Clock(t.Best % 1440)}" : "", Ui.Money(A.WorthAt(t, t.Moves[0].At)), t.RunsLate > 0 ? $"{t.RunsLate} min late" : "" }.Where(s => s.Length > 0));
             string key = text + can + t?.State + (t is not null && A.CanUnbook(t)); if (key == shown) return; shown = key; Ui.Clear(about); var l = Ui.Text(text, 15, t is null ? Ui.Soft : Ui.White); l.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill; l.ClipText = true; about.AddChild(l); if (t is null) return;
             if (t.State == TripState.Asking) about.AddChild(Ui.Button("Decline", () => { A.Decline(t); Board!.Picked = null; Refresh(); }));
             else if (A.CanUnbook(t)) about.AddChild(Ui.Button("Take out", () => { A.Unbook(t); Refresh(); }));
@@ -96,7 +105,11 @@ public partial class RangeBoard : Control
     /// <summary>The places visitors can use, also those the builders are still working on.</summary>
     List<Thing> Spots() => [.. a.Ground.Things.Where(t => t.Kind == ThingKind.TieDown && t.Pilot == 0), .. a.Jobs.Where(j => j.Kind == JobKind.Build && j.Thing!.Kind == ThingKind.TieDown).Select(j => j.Thing!)];
     List<Trip> Tray() => [.. a.Asking.Where(t => !t.Jet && Seen(t.Early, t.Late + 1)).OrderBy(t => t.Early).ThenBy(t => t.Id)];
-    float TrayTop => Top + Tall * Spots().Count + Lane + Gap;
+    public bool AnyAsking => Tray().Count > 0;
+    /// <summary>Visitors whose tie-down is gone. They get a row of their own, so they can be dragged to another.</summary>
+    bool Homeless(Trip t) => t.Visitor && t.State == TripState.Booked && !t.Moves[0].Done && a.Spot(t.Spot) is null;
+    int Rows => Spots().Count + (a.Trips.Exists(Homeless) ? 1 : 0);
+    float TrayTop => Top + Tall * Rows + Lane + Gap;
     public float Need() => TrayTop + Slim * Math.Max(3, Tray().Count) + 8;
     internal Vector2 OnSpot(int place, double at) => new(X(at), Top + Tall * (Spots().FindIndex(s => s.Id == place) + 0.5f));
     internal Vector2 InTray(Trip t) => new(X(t.Moves[0].At) + 8, TrayTop + Slim * (Tray().IndexOf(t) + 0.5f));
@@ -135,7 +148,7 @@ public partial class RangeBoard : Control
         else if (want < from) want = asks && from <= t.Early && want < from - Sticks ? Math.Max(want, t.Early - RangeTuning.OutsideMost) : from;
         else if (want > to) want = asks && want > to + Sticks ? Math.Min(want, t.Late + RangeTuning.OutsideMost) : to;
         if (t.Best > 0 && Math.Abs(want - t.Best) < 12 && t.Best >= from && a.RunwayFree(t, t.Best)) want = t.Best; else if (!a.Fixed(t) || asks) want = a.Snap(t, want);
-        var spots = Spots(); int row = (int)MathF.Floor((mouse.Y - Top) / Tall); bool below = mouse.Y > TrayTop - Gap; int place = !t.Visitor ? t.Spot : below || spots.Count == 0 ? 0 : spots[Math.Clamp(row, 0, spots.Count - 1)].Id; bool out1 = below && a.CanUnbook(t);
+        var spots = Spots(); int row = (int)MathF.Floor((mouse.Y - Top) / Tall); bool below = mouse.Y > TrayTop - Gap; int place = !t.Visitor ? below ? 0 : t.Spot : below || spots.Count == 0 ? 0 : spots[Math.Clamp(row, 0, spots.Count - 1)].Id; bool out1 = below && a.CanUnbook(t);
         string key = $"{want} {place} {out1} {a.Ticks}"; if (key == planKey) return; bool moved = want != first || place != spot; planKey = key; (first, spot, back) = (want, place, out1); why = "";
         plan = place == 0 ? null : a.Squeeze(t, want, place, out why); if (moved && lifted) Sounds.Tick(12);
     }
@@ -147,7 +160,7 @@ public partial class RangeBoard : Control
         float k = 1 - MathF.Exp(-(float)delta * 18); var spots = Spots();
         foreach (var x in a.Trips.Where(x => x.Visitor && (x.State == TripState.Booked || x.Moves[0].Done)))
         {
-            int row = spots.FindIndex(s => s.Id == x.Spot); double to = x.Moves[0].Done && x.Moves[0].From > 0 ? x.Moves[0].From : x.Moves[0].At; if (plan is not null && lifted && x != held && plan.FindIndex(p => p.Trip == x) is >= 0 and var i) to = plan[i].First;
+            int row = Homeless(x) ? spots.Count : spots.FindIndex(s => s.Id == x.Spot); double to = x.Moves[0].Done && x.Moves[0].From > 0 ? x.Moves[0].From : x.Moves[0].At; if (plan is not null && lifted && x != held && plan.FindIndex(p => p.Trip == x) is >= 0 and var i) to = plan[i].First;
             float y = Top + Tall * row; if (!drawn.TryGetValue(x.Id, out var d)) { drawn[x.Id] = (to, y); continue; }
             drawn[x.Id] = (Math.Abs(to - d.first) < 0.3 ? to : d.first + (to - d.first) * k, MathF.Abs(y - d.y) < 0.4f ? y : d.y + (y - d.y) * k);
         }
@@ -158,13 +171,13 @@ public partial class RangeBoard : Control
     static readonly Color Visit = new("b79be0"), Asks = new("8fb8d8"), Hurry = new("f0a860"), Lands = new("7fb8ee"), Leaves = new("eec07a");
     public override void _Draw()
     {
-        hits.Clear(); double day = h.ShownDay; var font = Ui.Font; var spots = Spots(); var tray = Tray(); float right = Size.X - 8, lane = Top + Tall * spots.Count;
+        hits.Clear(); double day = h.ShownDay; var font = Ui.Font; var spots = Spots(); var tray = Tray(); float right = Size.X - 8, lane = Top + Tall * Rows;
         DrawRect(new(Left, Top, right - Left, lane + Lane - Top), Ui.Well); DrawRect(new(Left, TrayTop, right - Left, Size.Y - TrayTop - 4), Ui.Well);
         foreach (var (f, t) in new[] { (From, (double)a.Dawn), (a.Dusk, To) }) DrawRect(new(X(day + f), Top, X(day + t) - X(day + f), Size.Y - Top - 4), new(0.16f, 0.2f, 0.36f, 0.6f));
         for (int q = (int)Math.Ceiling(From / 60); q <= To / 60; q++) { float x = X(day + q * 60); DrawLine(new(x, Top), new(x, Size.Y - 4), new(1, 1, 1, q % 2 == 0 ? 0.1f : 0.045f)); DrawString(font, new(x - 8, 15), $"{q}", HorizontalAlignment.Left, -1, 13, Ui.Soft); }
         void Name(string s, float y, float tall) => DrawString(font, new(0, y + tall / 2 + 5), s, HorizontalAlignment.Left, Left - 8, 13, Ui.Soft);
         for (int i = 0; i < spots.Count; i++) { Name(a.PlaceName(spots[i]), Top + Tall * i, Tall); if (i > 0) DrawLine(new(Left, Top + Tall * i), new(right, Top + Tall * i), new(1, 1, 1, 0.06f)); if (a.Jobs.Find(j => j.Thing == spots[i]) is { } job && a.ReadyAt(job) is var ready && Seen(day, ready)) { DrawRect(new(X(day), Top + Tall * i + 4, X(ready) - X(day), Tall - 8), new("6f6a4a")); DrawString(font, new(X(day) + 6, Top + Tall * i + 23), "being built", HorizontalAlignment.Left, -1, 12, Ui.Ink); } }
-        Name("Runway", lane, Lane); Name(tray.Count == 1 ? "1 request" : $"{tray.Count} requests", TrayTop, Slim);
+        if (Rows > spots.Count) Name("No tie-down", Top + Tall * spots.Count, Tall); Name("Runway", lane, Lane); Name(tray.Count == 1 ? "1 request" : $"{tray.Count} requests", TrayTop, Slim);
 
         // The range of the block in hand, over all tie-downs
         if (Shown is { Ranged: true } show && show.State != TripState.Over && !show.Outside && !show.Moves[0].Done && Seen(show.Early, show.Late + show.Length))
@@ -174,7 +187,7 @@ public partial class RangeBoard : Control
         }
 
         // Booked visits
-        foreach (var t in a.Trips.Where(t => t.Visitor && (t.State == TripState.Booked || t.Moves[0].Done) && spots.Exists(s => s.Id == t.Spot)).OrderBy(t => t == held))
+        foreach (var t in a.Trips.Where(t => t.Visitor && (t.State == TripState.Booked || t.Moves[0].Done) && (Homeless(t) || spots.Exists(s => s.Id == t.Spot))).OrderBy(t => t == held))
         {
             if (t == held && lifted || !drawn.TryGetValue(t.Id, out var d)) continue; double end = t.Moves[^1].Done && t.Moves[^1].From > 0 ? t.Moves[^1].From : d.first + (t.Moves[^1].At - t.Moves[0].At); if (t.Moves[0].Done && t.Moves[^1] is { Done: false } m) end = Math.Max(m.At, a.Now); if (!Seen(d.first, end)) continue;
             bool pushed = lifted && plan is not null && plan.Exists(p => p.Trip == t); if (pushed) DrawRect(new(X(t.Moves[0].At), d.y + 4, X(t.Moves[^1].At) - X(t.Moves[0].At), Tall - 8), Visit with { A = 0.5f }, false, 1); float fade = t.Moves[^1].Done || t.State == TripState.Over ? 0.35f : 1; Block(t, d.first, end, d.y, Tall, pushed ? Visit.Lightened(0.3f) : Visit, fade, lifted && pushed ? plan!.Find(p => p.Trip == t).First : t.Moves[0].At);
@@ -220,11 +233,13 @@ public partial class RangeBoard : Control
 
     void Block(Trip t, double f, double e, float y, float tall, Color c, float fade, double at)
     {
-        var r = new Rect2(X(f), y + 4, MathF.Max(6, X(e) - X(f)), tall - 8); hits.Add((r, t)); DrawRect(r, c with { A = fade }); DrawRect(new(r.Position, 2, r.Size.Y), c.Darkened(0.55f) with { A = fade }); DrawRect(new(r.End.X - 1, r.Position.Y, 1, r.Size.Y), c.Darkened(0.55f) with { A = fade }); if (t == over || t == Picked) DrawRect(r.Grow(1), Colors.White, false, 2); bool asks = t.State == TripState.Asking, best = t.AtBest(at) && !asks; float room = r.Size.X - 8, x = r.Position.X + 6, mid = r.GetCenter().Y + 5;
+        var r = new Rect2(X(f), y + 4, MathF.Max(6, X(e) - X(f)), tall - 8); hits.Add((r, t)); DrawRect(r, c with { A = fade }); DrawRect(new(r.Position, 2, r.Size.Y), c.Darkened(0.55f) with { A = fade }); DrawRect(new(r.End.X - 1, r.Position.Y, 1, r.Size.Y), c.Darkened(0.55f) with { A = fade }); if (t == over || t == Picked) DrawRect(r.Grow(1), Colors.White, false, 2); bool asks = t.State == TripState.Asking, best = t.AtBest(at) && !asks; float room = r.Size.X - 8, x = r.Position.X + 6; if (t.Nights > 0) Moon(new(MathF.Min(r.End.X, Size.X - 8) - 11, r.GetCenter().Y), c); if (t.Nights > 0) { room -= 18; } float mid = r.GetCenter().Y + 5;
         if (!asks && fade == 1 && a.Fixed(t) && room > 14) { Lock(new(x + 4, r.GetCenter().Y)); x += 14; room -= 14; } if (best && room > 14) { Star(new(x + 5, r.GetCenter().Y), 6); x += 15; room -= 15; }
-        string money = Ui.Money(asks ? a.WorthAt(t, t.Best > 0 ? t.Best : at) : a.WorthAt(t, at)); float w = Ui.Font.GetStringSize(money, fontSize: 12).X; if (room > w + 30) { DrawString(Ui.Strong, new(r.End.X - w - 8, mid), money, HorizontalAlignment.Left, -1, 12, Ui.Ink); room -= w + 8; } string name = Ui.Font.GetStringSize(t.Name, fontSize: 12).X <= room ? t.Name : t.Name.Split(' ')[0]; if (room > 12) DrawString(Ui.Font, new(x, mid), name, HorizontalAlignment.Left, room, 12, Ui.Ink);
+        string money = Ui.Money(asks ? a.WorthAt(t, t.Best > 0 ? t.Best : at) : a.WorthAt(t, at)); float w = Ui.Font.GetStringSize(money, fontSize: 12).X; if (room > w) { DrawString(Ui.Strong, new(r.End.X - w - (t.Nights > 0 ? 24 : 8), mid), money, HorizontalAlignment.Left, -1, 12, Ui.Ink); room -= w + 8; } string name = Ui.Font.GetStringSize(t.Name, fontSize: 12).X <= room ? t.Name : t.Name.Split(' ')[0]; if (room > 22) DrawString(Ui.Font, new(x, mid), name, HorizontalAlignment.Left, room, 12, Ui.Ink);
     }
     void Star(Vector2 p, float size) { var v = new Vector2[10]; for (int i = 0; i < 10; i++) v[i] = p + Vector2.Up.Rotated(i * MathF.PI / 5) * (i % 2 == 0 ? size : size * 0.45f); DrawColoredPolygon(v, Ui.Gold); DrawPolyline([.. v, v[0]], Ui.Ink with { A = 0.6f }, 1); }
+    /// <summary>Marks a visitor who stays the night.</summary>
+    void Moon(Vector2 p, Color behind) { DrawCircle(p, 6, Ui.Ink); DrawCircle(p + new Vector2(3, -2), 5, behind); }
     void Lock(Vector2 p) { DrawRect(new(p.X - 4, p.Y - 1, 8, 6), Ui.Ink); DrawArc(p + new Vector2(0, -1), 3, MathF.PI, MathF.Tau, 8, Ui.Ink, 1.5f); }
 }
 

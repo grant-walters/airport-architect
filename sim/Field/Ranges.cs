@@ -21,6 +21,8 @@ public sealed partial class Trip
     public bool Fueled;
     /// <summary>Talked into a time outside the range, for less money. That time is final.</summary>
     public bool Outside;
+    /// <summary>The player took this booking back, so the front desk leaves it alone.</summary>
+    public bool TakenOut;
     [JsonIgnore] public double Length => Moves[^1].At - Moves[0].At;
     public bool AtBest(double first) => Best > 0 && Math.Abs(first - Best) <= RangeTuning.BestWithin;
 }
@@ -32,6 +34,8 @@ public sealed partial class Aerodrome
 {
     /// <summary>This airport books flights inside time ranges.</summary>
     public bool Ranges;
+    /// <summary>A field made for comparing ways to schedule. It keeps its few tie-downs for visitors and stays in the first stage.</summary>
+    public bool Trial;
 
     /// <summary>Gives a new request its range. The stay always ends in daylight, wherever in the range it starts.</summary>
     void GiveRange(Trip t)
@@ -65,14 +69,14 @@ public sealed partial class Aerodrome
     /// <summary>Makes a new airport the small field of the trial.</summary>
     internal void FillSmallField()
     {
-        var g = Ground; for (int x = 50; x <= 71; x++) g[Grounds.At(x, 15)] = Cover.DirtTaxiway; for (int y = 12; y <= 14; y++) g[Grounds.At(71, y)] = Cover.DirtTaxiway;
+        Trial = true; var g = Ground; for (int x = 50; x <= 71; x++) g[Grounds.At(x, 15)] = Cover.DirtTaxiway; for (int y = 12; y <= 14; y++) g[Grounds.At(71, y)] = Cover.DirtTaxiway;
         Thing Add(ThingKind k, int x, int y, int rot = 0) { var t = new Thing { Id = NextId++, Kind = k, X = x, Y = y, Rot = rot }; g.Things.Add(t); return t; }
         Settle(Waiting.First(p => p.WantsHangar), Add(ThingKind.Hangar, 50, 16)); Settle(MakePilot(true), Add(ThingKind.Hangar, 52, 16)); Settle(Waiting.First(p => !p.WantsHangar), Add(ThingKind.TieDown, 66, 16)); Add(ThingKind.Pump, 56, 13, 2);
         while (g.Things.Count(t => t.Kind == ThingKind.TieDown && t.Pilot == 0) is var free && free != RangeTuning.TrialSpots) if (free < RangeTuning.TrialSpots) Add(ThingKind.TieDown, 58 + 2 * free, 16); else g.Things.Remove(g.Things.Last(t => t.Kind == ThingKind.TieDown && t.Pilot == 0));
         Shed.Desk = true; Hire(true); Money = RangeTuning.TrialMoney; Goodwill = RangeTuning.TrialGoodwill; Today.Goodwill = Goodwill; Coming.Clear(); PlanDay(first: false); GroundVersion++;
         if (!Ranges) return;
         // Today's share of the planned visitors is waiting for an answer already.
-        float busy = VisitorsToday(); for (int i = 0; i < (int)Math.Round(busy * RangeTuning.PlannedShare); i++) Coming.Add((Now, true, 0, (int)FlyingTime(RangeTuning.FirstLanding, FieldTuning.Dusk - 90), StayFor()));
+        float busy = VisitorsToday(); for (int i = 0; i < (int)Math.Round(busy * RangeTuning.PlannedShare); i++) { double land = FlyingTime(RangeTuning.FirstLanding, FieldTuning.Dusk - 90); int stay = StayFor(); Coming.Add((Now, true, 0, (int)(stay > RangeTuning.StayMost ? LandsForNight(0, stay) : land), stay)); }
         StepRequests();
     }
 
@@ -104,7 +108,7 @@ public sealed partial class Aerodrome
         }
         if (Spot(spot) is not { } place || CantHold(t, place, first) is not null) { why = Spot(spot) is { } s ? CantHold(t, s, first)! : "There is no parking there."; return null; }
         var there = Trips.Where(o => o != t && o.State == TripState.Booked && o.Visitor && At(o, moved).spot == spot).Select(o => (o, at: At(o, moved).first)).OrderBy(x => x.at).ToList();
-        string told = "";
+        string told = ""; bool done = Ground.Things.Contains(place);
         for (int room = RangeTuning.Room; room >= 0; room -= FieldTuning.SlotStep)
         {
             var list = new List<Put> { new(t, first, spot) };
@@ -114,8 +118,8 @@ public sealed partial class Aerodrome
                 if (later ? at >= edge : at + len <= edge) return true;
                 var (a, b) = CanStart(o); double? plain = null, clear = null;
                 if (Fixed(o)) { told = o.Moves[0].Done ? $"{o.Name} is parked there until {Planner.Clock((at + len) % 1440)}." : $"{o.Name} is there {Planner.Clock(at % 1440)} to {Planner.Clock((at + len) % 1440)} and can't move any more."; return false; }
-                for (double x = want; clear is null && x >= a && x <= b && Math.Abs(x - want) <= 30; x += later ? FieldTuning.SlotStep : -FieldTuning.SlotStep) if (Blocked(o, x) is null) { plain ??= x; if (RunwayFree(o, x, moved, list)) clear = x; }
-                if ((clear ?? plain) is not { } put) { told = later ? $"{o.Name} can't land after {Planner.Clock(b % 1440)}." : $"{o.Name} can't land before {Planner.Clock(a % 1440)}."; return false; }
+                for (double x = want; clear is null && x >= a && x <= b && Math.Abs(x - want) <= 30; x += later ? FieldTuning.SlotStep : -FieldTuning.SlotStep) if (Blocked(o, x) is null && (done || CantHold(o, place, x) is null)) { plain ??= x; if (RunwayFree(o, x, moved, list)) clear = x; }
+                if ((clear ?? plain) is not { } put) { told = !done && CantHold(o, place, a) is { } unfinished ? unfinished : later ? $"{o.Name} can't land after {Planner.Clock(b % 1440)}." : $"{o.Name} can't land before {Planner.Clock(a % 1440)}."; return false; }
                 list.Add(new(o, put, spot)); return true;
             }
             double Gap(double now) => Math.Clamp(now, 0, room);      // visits that are already close together may stay so
@@ -195,9 +199,9 @@ public sealed partial class Aerodrome
     /// <summary>Everything this flight brings in if it starts at this time.</summary>
     public float WorthAt(Trip t, double first) => Worth(t) - LandingPay(t, t.Moves[0].At) + LandingPay(t, first) + (t.Fueled ? t.Type.FuelProfit : 0);
     /// <summary>Whether a booking can still be taken back for nothing: while the evening's planning goes on.</summary>
-    public bool CanUnbook(Trip t) => t is { Ranged: true, Planned: true, State: TripState.Booked } && Now < t.Deadline && !t.Moves[0].Started && !t.Moves[0].Done;
+    public bool CanUnbook(Trip t) => t is { Ranged: true, Planned: true, State: TripState.Booked } && Now < t.Deadline && t.Moves[0].At >= Now + Notice(t) && !t.Moves[0].Started && !t.Moves[0].Done;
     /// <summary>Puts a flight that was planned a moment ago back among the requests.</summary>
-    public bool Unbook(Trip t) { if (!CanUnbook(t)) return false; t.State = TripState.Asking; t.Outside = false; t.Spot = t.Chosen = 0; if (t.Best > 0 && t.Best >= CanStart(t).from) { double by = t.Best - t.Moves[0].At; foreach (var m in t.Moves) m.At += by; } return true; }
+    public bool Unbook(Trip t) { if (!CanUnbook(t)) return false; t.State = TripState.Asking; t.TakenOut = true; t.Outside = false; t.Spot = t.Chosen = 0; if (t.Best > 0 && t.Best >= CanStart(t).from) { double by = t.Best - t.Moves[0].At; foreach (var m in t.Moves) m.At += by; } return true; }
     /// <summary>Puts a flight there, or says why not.</summary>
     public string? Fit(Trip t, double first, int spot) => Squeeze(t, first, spot, out var why) is { } moves ? Carry(moves) : why;
 
@@ -206,15 +210,15 @@ public sealed partial class Aerodrome
     /// <summary>Some visitors call to say they are late. Their booking moves, whatever stands there then.</summary>
     void StepLateCalls()
     {
-        if (Minute >= RangeTuning.PlannedUntil && !Today.Summed) { Today.Summed = true; if (Today.Visits > 0) Tell($"{Today.Visits} {(Today.Visits == 1 ? "visitor" : "visitors")} landed today, {Today.BestVisits} at their best time.", 1); }
+        if (Minute >= RangeTuning.PlannedUntil && !Today.Summed) { Today.Summed = true; if (Today.Visits > 0) Tell($"Today: {Today.Visits} {(Today.Visits == 1 ? "visit" : "visits")}, {Today.BestVisits} of {Today.BestAsked} best times, ${Today.Sums[(int)MoneyKind.Landing] + Today.Sums[(int)MoneyKind.Fuel] + Today.Sums[(int)MoneyKind.VisitorParking]:N0} in fees.", 1); }
         foreach (var t in Trips)
         {
             if (!t.Ranged || !t.Visitor || t.DropIn || t.RunsLate != 0 || t.State != TripState.Booked || t.Moves[0].Started || t.Moves[0].Done || Now < t.Moves[0].At - RangeTuning.LateCall) continue;
             t.RunsLate = -1; if (Dice() >= RangeTuning.LateShare) continue;
             int by = RangeTuning.LateLeast + Dice((RangeTuning.LateMost - RangeTuning.LateLeast) / FieldTuning.SlotStep + 1) * FieldTuning.SlotStep; double first = t.Moves[0].At + by, second = t.Nights > 0 ? t.Moves[^1].At : t.Moves[^1].At + by;
             if (first % 1440 > Dusk - 15 || second % 1440 > Dusk - 5) continue;
-            t.RunsLate = by; if (t.AtBest(t.Moves[0].At)) t.Best = first; t.Late = Math.Max(t.Late, first); t.Moves[0].At = first; t.Moves[^1].At = second;
-            var clash = ParkingClashes().Find(x => x.a == t || x.b == t); Tell($"{t.Name} is running {by} min late and lands {When(first)}.{(clash.a is null ? "" : $" {PlaceName(Spot(t.Spot)!)} isn't free then.")}", clash.a is null ? 0 : -1);
+            t.RunsLate = by; if (t.AtBest(t.Moves[0].At)) t.Best = first; t.Early = first; t.Late = Math.Max(t.Late, first); t.Moves[0].At = first; t.Moves[^1].At = second;
+            var clash = ParkingClashes().Find(x => x.a == t || x.b == t); Tell($"{t.Name} is running {by} min late and lands {When(first)}.{(clash.a is null ? "" : clash.a == t ? $" Overlaps {clash.b.Name} on {PlaceName(Spot(t.Spot)!)}." : $" {clash.a.Name} is still on {PlaceName(Spot(t.Spot)!)} then.")}", clash.a is null ? 0 : -1);
             if (clash.a is not null) PlanBroken++;
         }
     }
@@ -224,7 +228,7 @@ public sealed partial class Aerodrome
     public List<(Trip a, Trip b)> ParkingClashes()
     {
         var list = new List<(Trip, Trip)>(); if (!Ranges) return list;
-        foreach (var b in Trips) if (b.Visitor && b.State == TripState.Booked && !b.Moves[0].Done && !b.Moves[0].Started)
+        foreach (var b in Trips) if (b.Visitor && Spot(b.Spot) is not null && b.State == TripState.Booked && !b.Moves[0].Done && !b.Moves[0].Started)
             foreach (var o in Trips) if (o != b && o.Visitor && o.State == TripState.Booked && o.Spot == b.Spot && (o.Moves[0].At < b.Moves[0].At || o.Moves[0].At == b.Moves[0].At && o.Id < b.Id) && Math.Max(o.Moves[^1].At, o.Moves[0].Done ? Now : 0) > b.Moves[0].At) list.Add((o, b));
         return list;
     }

@@ -82,6 +82,7 @@ public sealed partial class Aerodrome
         {
             double land = midnight + FlyingTime(FieldTuning.Dawn + 45, FieldTuning.Dusk - 90);
             int stay = StayFor();
+            if (Ranges && stay > RangeTuning.StayMost) land = LandsForNight(midnight, stay);
             // Most ask on the day, an hour or three before. Some ask the evening before, so the next day starts with something in it.
             bool ahead = Dice() < (Ranges ? RangeTuning.PlannedShare : 0.25); if (ahead) land += 1440;
             double ask = ahead ? Ranges ? midnight + RangeTuning.PlannedFrom + Dice() * (RangeTuning.PlannedTo - RangeTuning.PlannedFrom) : midnight + 16 * 60 + Dice() * 240 : AskAt(midnight, land, true);
@@ -92,7 +93,9 @@ public sealed partial class Aerodrome
     }
 
     float VisitorsToday() => FieldTuning.VisitorsPerDay * (0.4f + Goodwill * 0.012f) * (Weekend ? FieldTuning.WeekendFactor : 1) * (Ranges ? (float)RangeTuning.Visitors : 1);
-    int StayFor() => Dice() < (Ranges ? RangeTuning.OvernightShare : 0.22) ? 1440 * (1 + Dice(2)) + (int)Between(-240, 120) : Ranges ? RangeTuning.StayLeast + Dice((RangeTuning.StayMost - RangeTuning.StayLeast) / 10 + 1) * 10 : 45 + Dice(20) * 10;
+    int StayFor() => Dice() < (Ranges ? RangeTuning.OvernightShare : 0.22) ? Ranges ? RangeTuning.NightLeast + Dice((RangeTuning.NightMost - RangeTuning.NightLeast) / 10 + 1) * 10 : 1440 * (1 + Dice(2)) + (int)Between(-240, 120) : Ranges ? RangeTuning.StayLeast + Dice((RangeTuning.StayMost - RangeTuning.StayLeast) / 10 + 1) * 10 : 45 + Dice(20) * 10;
+    /// <summary>When somebody who sleeps over lands: late enough to leave after dawn.</summary>
+    double LandsForNight(double midnight, int stay) => midnight + Between(FieldTuning.Dawn + 1440 - stay + 15, FieldTuning.Dusk - 40);
     /// <summary>Stands in the list of coming requests in place of a pilot's number, for a visitor who is in the air nearby.</summary>
     const int InAHurry = -1;
 
@@ -149,7 +152,7 @@ public sealed partial class Aerodrome
     }
 
     /// <summary>The front desk takes a request that clashes with nothing, if it may.</summary>
-    bool Desk(Trip t) { if (!Clerk || !(t.Jet ? AutoJets : t.Visitor ? AutoVisitors : AutoLocals)) return false; if (t.Ranged) return OneDrag(t, false, clear: true) is { } way && Carry(way) is null; if (Clashes(t).Count > 0) return false; Approve(t); return true; }
+    bool Desk(Trip t) { if (!Clerk || !(t.Jet ? AutoJets : t.Visitor ? AutoVisitors : AutoLocals)) return false; if (t.Ranged) return !t.TakenOut && OneDrag(t, false, clear: true) is { } way && Carry(way) is null; if (Clashes(t).Count > 0) return false; Approve(t); return true; }
 
     /// <summary>After a long quiet spell in daylight, someone at the field decides to go up, or someone nearby drops in. Never a request that couldn't be met.</summary>
     void BreakSilence()
@@ -368,7 +371,7 @@ public sealed partial class Aerodrome
     /// <summary>Why these times can't even be asked about, or null. Meeting another flight on the runway is allowed: one of the two will wait.</summary>
     public string? CantPropose(Trip t, double first, double second)
     {
-        if (t.State == TripState.Over) return "That flight is over."; if (t.Ranged && !t.Moves[0].Done && !InRange(t, first, second)) return $"{t.Name} can only {(t.Visitor ? "land" : "take off")} between {Planner.Clock(t.Early % 1440)} and {Planner.Clock(t.Late % 1440)}.";
+        if (t.State == TripState.Over) return "That flight is over."; if (t.Ranged && !t.Moves[0].Done && !InRange(t, first, second)) return t.State == TripState.Booked && Fixed(t) ? $"{t.Name} can't change the time any more." : $"{t.Name} can only {(t.Visitor ? "land" : "take off")} between {Planner.Clock(t.Early % 1440)} and {Planner.Clock(t.Late % 1440)}.";
         if (t.Next is not { } next || next.Started) return $"{t.Name} is under way already.";
         if (t.State == TripState.Booked && t.Noes >= FieldTuning.MostNoes) return $"{t.Name} has said no twice and won't move again.";
         bool two = t.Moves.Count > 1, firstFlown = t.Moves[0].Done; double soonest = firstFlown ? second : first;

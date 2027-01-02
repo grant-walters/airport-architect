@@ -11,7 +11,7 @@ public sealed class DayBook
 {
     public int Day, Landings, Takeoffs, Requests, Declined, Ignored; public float Goodwill;
     /// <summary>Visitors who landed, and how many of them at their best time. Counted in the trial of time ranges, which sums the day up in the evening.</summary>
-    public int Visits, BestVisits; public bool Summed;
+    public int Visits, BestVisits, BestAsked; public bool Summed;
     public float[] Sums = new float[Enum.GetValues<MoneyKind>().Length];
     [JsonIgnore] public float Running => Sums[..(int)MoneyKind.Building].Sum();
     [JsonIgnore] public float Total => Sums.Sum();
@@ -197,7 +197,7 @@ public sealed partial class Aerodrome
     /// <summary>Null if this pilot can have this place, or why not.</summary>
     public string? CantLease(Pilot p, Thing home)
     {
-        if (Going(home)) return "It's being removed.";
+        if (Going(home)) return "It's being removed."; if (Trial && home.Kind == ThingKind.TieDown) return "Kept for visitors in this trial.";
         if (CantLeaseJet(p, home, out string? jet)) return jet;
         if (home.Pilot != 0) return "Someone else leases it.";
         if (p.WantsHangar && home.Kind != ThingKind.Hangar) return $"{p.Name} wants a hangar.";
