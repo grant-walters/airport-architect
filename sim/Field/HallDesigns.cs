@@ -62,7 +62,7 @@ public sealed partial class Aerodrome
     /// <summary>Saves from before players shaped their terminals: gives each terminal the same rooms in the new form, and pays rooms back that weren't finished.</summary>
     void ShapeTerminals()
     {
-        foreach (var t in Ground.Things.Concat(Jobs.Select(j => j.Thing!))) t?.Hall?.Modernize();
+        foreach (var t in Ground.Things.Concat(Jobs.Select(j => j.Thing!))) t?.Hall?.Modernize(); Sketch?.Modernize();
         bool old = Ground.Things.Exists(t => t.Kind == ThingKind.Terminal && t.Hall is null);
         foreach (var t in Ground.Things.Concat(Jobs.Select(j => j.Thing!).Where(t => t is not null)).Where(t => t.Kind == ThingKind.Terminal && t.Hall is null))
         {

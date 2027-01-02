@@ -324,6 +324,8 @@ public partial class TodayStrip : Control
     public TodayStrip() : this(null!, null!, () => { }) { }
     public TodayStrip(FieldHud h, Aerodrome a, Action open) { this.h = h; this.a = a; this.open = open; MouseDefaultCursorShape = CursorShape.PointingHand; }
     public override void _GuiInput(InputEvent e) { if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left }) { open(); AcceptEvent(); } }
+    /// <summary>How far along the strip a time is.</summary>
+    public float PlaceOf(double at) => 10 + (Size.X - 20) * (float)Math.Clamp((at - Math.Floor(a.Now / 1440) * 1440 - From) / (To - From), 0, 1);
     int drawn;
     public override void _Process(double delta)
     {   // drawn again only when the clock moved or a flight changed

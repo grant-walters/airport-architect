@@ -233,6 +233,20 @@ public class HallTests
         Assert.Equal(0, Bill("tile")); Assert.True(Bill("carpet") > 0);
     }
 
+    [Fact]
+    public void A_plan_that_was_not_ordered_is_kept_in_the_save()
+    {
+        var a = Scenario.Get("terminal")!.Make("Test", "TST", 1, "field"); Assert.DoesNotContain("Sketch", a.Save()); var h = new Hall(); h.Build(1000, 300, 1009, 307); h.Line(1005, 300, 1005, 308); h.Put("door", 1002, 300, 0); a.Sketch = h;
+        var again = Aerodrome.Load(a.Save()); Assert.Null(again.Terminal); Assert.Null(again.HallJob); Assert.Equal((0, 0f, 0f), Hall.Change(h, again.Sketch!)); Assert.Equal(h.Rooms.Count, again.Sketch!.Rooms.Count); Assert.Equal(a.Save(), again.Save());
+    }
+
+    [Fact]
+    public void A_tile_says_why_nothing_can_be_built_there()
+    {
+        var a = Scenario.Get("terminal")!.Make("Test", "TST", 1, "field"); int road = Enumerable.Range(0, Grounds.Cells).First(c => a.Ground[c] == Cover.Road && c / Grounds.W < Grounds.PublicRoad); Assert.Equal("Blocked by a road.", a.Taken(road % Grounds.W, road / Grounds.W));
+        var shed = a.Ground.Things.First(t => t.Kind == ThingKind.Shed); Assert.Equal("Blocked by the", a.Taken(shed.X, shed.Y)![..14]); Assert.Null(a.Taken(shed.X, shed.Y, shed.Id)); Assert.Equal("Outside your land.", a.Taken(-1, 3));
+    }
+
     [Theory]
     [InlineData(4), InlineData(5), InlineData(1005)]
     public void Airports_of_the_live_directing_trial_are_refused_clearly(int version)

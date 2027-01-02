@@ -41,12 +41,24 @@ public partial class PlanView : Node3D
     /// <summary>The grid opens outward from the mouse and closes the same way.</summary>
     public void Grid(bool on, V2 focus, bool fine = false)
     {
-        if (fine != fineGrid) { fineGrid = fine; gridLook.SetShaderParameter("cell", fine ? 1 : Cell); gridLook.SetShaderParameter("reach", fine ? 38 : 120); gridLook.SetShaderParameter("tint", new Color(1, 1, 1, fine ? 0.13f : 0.16f)); }
+        if (fine != fineGrid) { fineGrid = fine; gridLook.SetShaderParameter("cell", fine ? 1 : Cell); gridLook.SetShaderParameter("reach", fine ? 38 : 120); gridLook.SetShaderParameter("major", fine ? Cell : 5); gridLook.SetShaderParameter("heavy", fine ? 3f : 1.5f); gridLook.SetShaderParameter("tint", new Color(1, 1, 1, fine ? 0.13f : 0.16f)); }
         gridShown += ((on ? 1 : 0) - gridShown) * (1 - MathF.Exp(-(float)GetProcessDeltaTime() * 9)); grid.Visible = gridShown > 0.01f; if (!grid.Visible) return;
         gridLook.SetShaderParameter("focus", new Vector2(focus.X, focus.Y)); gridLook.SetShaderParameter("shown", gridShown);
     }
     public void Box(V2 center, float w, float h, Color c, float height = 0.06f, float y = 0.12f) => flat.Add(At(center, y + height / 2), new(w, height, h), c);
     public void Tile(int c, Fit f, float strength = 1) => Box(Grounds.Mid(c), Cell - 0.35f, Cell - 0.35f, Tint(f) with { A = 0.45f * strength });
+
+    /// <summary>Colours the tiles round the mouse where nothing can be built, with a line where the free land begins. It fades out with distance.</summary>
+    public void Taken(V2 focus, bool[] blocked)
+    {
+        const int Far = 11; var (fx, fy) = Grounds.CellOf(focus); var red = Tint(Fit.Bad); bool At(int x, int y) => !Grounds.In(x, y) || blocked[Grounds.At(x, y)];
+        for (int y = fy - Far; y <= fy + Far; y++) for (int x = fx - Far; x <= fx + Far; x++)
+        {
+            if (!Grounds.In(x, y) || y > Grounds.PublicRoad || !At(x, y)) continue; var mid = Grounds.Mid(Grounds.At(x, y)); float near = (1 - Mathf.SmoothStep(45f, Cell * (Far - 0.5f), V2.Distance(mid, focus))) * gridShown; if (near <= 0.01f) continue;
+            Box(mid, Cell, Cell, red with { A = 0.22f * near }, 0.01f, 0.1f);
+            foreach (var (dx, dy) in new[] { (0, -1), (1, 0), (0, 1), (-1, 0) }) if (!At(x + dx, y + dy)) Box(mid + new V2(dx, dy) * (Cell / 2 - 0.1f), dx == 0 ? Cell : 0.2f, dx == 0 ? 0.2f : Cell, red with { A = 0.85f * near }, 0.02f, 0.11f);
+        }
+    }
 
     readonly List<Sheet> sheets = []; int usedSheets; static readonly Vector2 Corner0 = new(Grounds.X0, Grounds.Y0);
     /// <summary>What is being drawn out by hand. It springs, rings and shakes.</summary>

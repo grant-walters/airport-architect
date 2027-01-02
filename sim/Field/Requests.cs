@@ -152,7 +152,14 @@ public sealed partial class Aerodrome
     }
 
     /// <summary>The front desk takes a request that clashes with nothing, if it may.</summary>
-    bool Desk(Trip t) { if (!Clerk || !(t.Jet ? AutoJets : t.Visitor ? AutoVisitors : AutoLocals)) return false; if (t.Ranged) return !t.TakenOut && OneDrag(t, false, clear: true) is { } way && Carry(way) is null; if (Clashes(t).Count > 0) return false; Approve(t); return true; }
+    bool Desk(Trip t)
+    {
+        if (!Clerk || !(t.Jet ? AutoJets : t.Visitor ? AutoVisitors : AutoLocals)) return false;
+        if (t.Ranged) { if (t.TakenOut || OneDrag(t, false, clear: true) is not { } way || Carry(way) is not null) return false; DeskBooked?.Invoke(t); return true; }
+        if (Clashes(t).Count > 0) return false; if (Approve(t) is null) DeskBooked?.Invoke(t); return true;
+    }
+    /// <summary>Called for each flight the front desk takes by itself, so that the player can be told.</summary>
+    [JsonIgnore] public Action<Trip>? DeskBooked;
 
     /// <summary>After a long quiet spell in daylight, someone at the field decides to go up, or someone nearby drops in. Never a request that couldn't be met.</summary>
     void BreakSilence()

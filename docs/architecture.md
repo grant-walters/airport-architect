@@ -154,6 +154,7 @@ A visitor that has to stay longer keeps its parking place, and whoever is booked
 | --- | --- |
 | `FieldScreen.cs` | The recreational airfield: clock, tools and the control test |
 | `FieldHud.cs` | Its panels |
+| `DeskNotice.cs` | The small note under the timeline when the front desk books a flight by itself |
 | `HallEdit.cs`, `HallHud.cs`, `HallView.cs` | Designing a terminal: the mouse and keys, the cards and checklist, and drawing its floors, walls, furniture and roof |
 | `ExecutiveHud.cs`, `ExecutiveView.cs`, `ExecutiveTry.cs` | The panels, the drawing and the control test of the executive stage |
 | `FieldSchedule.cs` | The schedule window and its draggable timeline, the strip with today at the top, and the bar on a request that burns down |
@@ -223,7 +224,7 @@ godot --path game -- --play starter --until 06:50 --why MA118 --shot out.png
 
 `--play` also takes the name of a scenario: `executive`, `terminal` or `busy`. `--play field` starts the recreational airfield, and takes the same `--days`, `--until`, `--view`, `--panel` and `--tryui`. `--alone` leaves the automatic player out, `--wait landing` runs until a plane is doing that, `--site 0.5` until a hangar is half built, `--site 0.5,Terminal` until a terminal is, and `--tool DirtTaxiway,10,-105,199,-132` holds a drag, which `--commit` lets go of.
 
-`--play executive` starts straight in the executive stage and takes the same options. `--impatient` waits for a jet that wants to leave while the runway is taken, and `--guests` for people in the terminal. `--design build,140,-40,152,-31/lounge,146,-35/door,146,-40` opens the terminal designer and draws, each step from one place in metres to another, and `--holding on` keeps the last drag going. `--select Terminal --near 0,55,42` looks at the terminal: which way, how steep and how far.
+`--play executive` starts straight in the executive stage and takes the same options. `--impatient` waits for a jet that wants to leave while the runway is taken, and `--guests` for people in the terminal. `--design build,140,-40,152,-31/lounge,146,-35/door,146,-40` opens the terminal designer and draws, each step from one place in metres to another, and `--holding on` keeps the last drag going. A tool with a question mark, such as `build?,235,-42`, only points there. `--desk 1` waits until the front desk has booked a flight. `--select Terminal --near 0,55,42` looks at the terminal: which way, how steep and how far.
 
 `--tryui` clicks through the building tools, or through a first campaign day, and says which work. `--view x,z,turn,tilt,distance` places the camera, `--overlay crowding` colors the floor, `--panel review` opens a window and `--crowdtest 12` runs the performance test with 12 seconds a step.
 

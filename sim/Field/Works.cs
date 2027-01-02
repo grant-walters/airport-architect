@@ -54,15 +54,19 @@ public sealed partial class Aerodrome
         if (Trial && ignore == 0 && t.Kind == ThingKind.TieDown && Ground.Things.Count(o => o.Kind == ThingKind.TieDown && o.Pilot == 0) + Jobs.Count(j => j.Kind == JobKind.Build && j.Thing!.Kind == ThingKind.TieDown) >= RangeTuning.TrialSpots) return "No more tie-downs in this trial.";
         foreach (int c in t.Cells())
         {
-            int x = c % Grounds.W, y = c / Grounds.W;
             if (t.X < 0 || t.Y < 0 || t.X + t.W > Grounds.W || t.Y + t.H > Grounds.H) return "Outside your land.";
-            if (y >= Grounds.PublicRoad) return "Outside your land.";
-            if (Ground.ThingAt(x, y) is { } o && o.Id != ignore) return $"Blocked by {(o.Kind == ThingKind.Shed ? "the" : "a")} {o.Def.Name.ToLowerInvariant()}.";
-            if (Ground.Strips.Exists(s => s.Near(x, y))) return "Too close to the runway.";
-            if (Ground[c] != Cover.Grass) return "Blocked by paving.";
-            if (Claimed(x, y)) return "Already planned here.";
+            if (Taken(c % Grounds.W, c / Grounds.W, ignore) is { } why) return why;
         }
         return null;
+    }
+    /// <summary>Why nothing can be built on this tile, or null when it's free.</summary>
+    public string? Taken(int x, int y, int ignore = 0)
+    {
+        if (!Grounds.In(x, y) || y >= Grounds.PublicRoad) return "Outside your land.";
+        if (Ground.ThingAt(x, y) is { } o && o.Id != ignore) return $"Blocked by {(o.Kind == ThingKind.Shed ? "the" : "a")} {o.Def.Name.ToLowerInvariant()}.";
+        if (Ground.Strips.Exists(s => s.Near(x, y))) return "Too close to the runway.";
+        if (Ground[Grounds.At(x, y)] is var cover and not Cover.Grass) return cover == Cover.Road ? "Blocked by a road." : "Blocked by paving.";
+        return Claimed(x, y) ? "Already planned here." : null;
     }
 
     /// <summary>Whether its open side touches what it needs, counting taxiways and roads that are ordered but not built yet.</summary>
