@@ -95,7 +95,7 @@ public sealed partial class Aerodrome
         why = ""; double stay = t.Length, second = first + stay;
         if (t.State == TripState.Over) { why = "That request is gone."; return null; }
         if (t.State == TripState.Booked && Fixed(t) && (first != t.Moves[0].At || spot == t.Spot || t.Moves[0].Done || t.Moves[0].Started)) { why = t.Outside ? $"{t.Name} can't come at any other time." : t.Moves[0].Done || t.Moves[0].Started ? $"{t.Name} is under way already." : $"{t.Name} is on the way. Only the parking can change."; return null; }
-        var (from, to) = CanStart(t); double beyond = t.State == TripState.Asking ? RangeTuning.OutsideMost : 0;
+        var (from, to) = CanStart(t); double beyond = t.State == TripState.Asking ? RangeTuning.OutsideMost : first == t.Moves[0].At ? double.MaxValue : 0;      // who keeps the time may always change places
         if (first < Now + FieldTuning.MoveNotice && first != t.Moves[0].At) { why = "Too soon."; return null; }
         if (first < t.Early - beyond) { why = $"{t.Name} can't come before {Planner.Clock((t.Early - beyond) % 1440)}."; return null; }
         if (first > t.Late + beyond) { why = $"{t.Name} can't come after {Planner.Clock((t.Late + beyond) % 1440)}."; return null; }
@@ -201,7 +201,7 @@ public sealed partial class Aerodrome
     /// <summary>Whether a booking can still be taken back for nothing: while the evening's planning goes on.</summary>
     public bool CanUnbook(Trip t) => t is { Ranged: true, Planned: true, State: TripState.Booked } && Now < t.Deadline && t.Moves[0].At >= Now + Notice(t) && !t.Moves[0].Started && !t.Moves[0].Done;
     /// <summary>Puts a flight that was planned a moment ago back among the requests.</summary>
-    public bool Unbook(Trip t) { if (!CanUnbook(t)) return false; t.State = TripState.Asking; t.TakenOut = true; t.Outside = false; t.Spot = t.Chosen = 0; if (t.Best > 0 && t.Best >= CanStart(t).from) { double by = t.Best - t.Moves[0].At; foreach (var m in t.Moves) m.At += by; } return true; }
+    public bool Unbook(Trip t) { if (!CanUnbook(t)) return false; t.State = TripState.Asking; t.TakenOut = true; t.Outside = false; t.Spot = t.Chosen = 0; var (from, to) = CanStart(t); double by = (t.Best > 0 && t.Best >= from ? t.Best : Math.Clamp(t.Moves[0].At, from, Math.Max(from, to))) - t.Moves[0].At; foreach (var m in t.Moves) m.At += by; Measure(t); return true; }
     /// <summary>Puts a flight there, or says why not.</summary>
     public string? Fit(Trip t, double first, int spot) => Squeeze(t, first, spot, out var why) is { } moves ? Carry(moves) : why;
 

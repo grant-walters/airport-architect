@@ -167,7 +167,7 @@ public partial class FieldHud : CanvasLayer
         for (int i = 0; i < Math.Min(6, alerts.Count); i++)
         {
             int n = i; var a = alerts[i]; string Text() => A.Alerts().ElementAtOrDefault(n)?.Text ?? "";
-            if (a.At is null && a.Craft == 0) left.AddChild(Live(leftLive, Text, 15, a.Bad ? Ui.White : Ui.Soft, true, 300));
+            if (a.At is null && a.Craft == 0 && !a.Plan) left.AddChild(Live(leftLive, Text, 15, a.Bad ? Ui.White : Ui.Soft, true, 300));
             else { var b = (Button)Ui.LinkText(a.Text, a.Bad ? Ui.White : Ui.Soft, () => { if (A.Alerts().ElementAtOrDefault(n) is { } now) { Fly(now.At, now.Craft); if (now.Plan) Open(FieldWindow.Schedule); } }, 300); leftLive.Add(() => { if (Text() is { Length: > 0 } t && b.Text != t) b.Text = t; }); left.AddChild(b); }
         }
         if (!A.Trial) left.AddChild(new HSeparator()); if (!A.Trial) { var fold = Fold(A.Stage >= 2 ? "Mission: Regional Airport" : "Mission: Executive Airport", ref hideNext, () => hideNext = !hideNext); fold.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill; left.AddChild(Row(fold, Ui.Text($"{next.Count(r => r.Done)} / {next.Count}", 14, Ui.Soft))); }

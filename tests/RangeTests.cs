@@ -107,4 +107,17 @@ public class RangeTests
         foreach (string id in new[] { "ranges", "timetable" }) { var a = Scenario.Get(id)!.Make("Port Merrow", "PMR", 1, "field"); Assert.Equal("No more tie-downs in this trial.", a.OrderThing(ThingKind.TieDown, 30, 20, 0)); Assert.True(Aerodrome.Load(a.Save()).Trial); }
         Assert.NotEqual("No more tie-downs in this trial.", Aerodrome.New("Port Merrow", "PMR", 1, "field").OrderThing(ThingKind.TieDown, 30, 20, 0));
     }
+
+    [Fact]
+    public void AVisitOutsideItsRangeCanStillChangePlaceAndGoesBackInsideWhenTakenOut()
+    {
+        var a = Empty(); var s = Spots(a); var t = Visit(a, "Ann", 600, 720, 60); t.Planned = true; Assert.Null(a.Fit(t, 740, s[0])); Assert.Null(a.Fit(t, 740, s[1])); Assert.Equal(s[1], t.Spot); Assert.NotNull(a.Fit(t, 745, s[1]));
+        t.Spot = 99999; Assert.Null(a.Fit(t, 740, s[2])); Assert.True(a.Unbook(t)); Assert.Equal(720, t.Moves[0].At); Assert.Equal(60, t.Length);
+    }
+
+    [Fact]
+    public void TheLocalOnATieDownStaysForTheTrial()
+    {
+        var a = Field(); var p = a.Locals.First(p => a.Ground.Find(p.Home)?.Kind == ThingKind.TieDown); Assert.Equal("This pilot stays for the trial.", a.Evict(p)); Assert.Equal(3, Spots(a).Count);
+    }
 }

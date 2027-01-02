@@ -44,7 +44,7 @@ Automatic players, 16 starts of 3 days each, with three tie-downs for visitors. 
 - **It isn't fiddly by count:** about 14 drags a day, 9 of them in one sitting in the evening, and three or four visits slide aside.
 - **The day is quieter than with fixed times.** About 9 things a day need an answer, against 15. The longest wait on a typical day is about 4 hours of game time, which is 6 to 7 minutes at 3×.
 - **The late day isn't solved.** After 14:30 about 1.6 visitors a day still ask for today, and only four in ten get in, because the board is full by then. They cost no goodwill.
-- **Broken plans are rare and cheap.** Somebody late breaks the plan about every other day, and a bit over half of those can be put right.
+- **Broken plans are rare and cheap.** Somebody late breaks the plan a little less than once a day, and a bit over half of those can be put right.
 
 ## Known limits
 

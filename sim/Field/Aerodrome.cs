@@ -170,7 +170,7 @@ public sealed partial class Aerodrome
         {   // people already in a tie-down ask for a hangar first
             var here = Locals.Where(p => !p.WantsHangar && p.Keen > 0.6f && Ground.Find(p.Home)?.Kind == ThingKind.TieDown).ToList();
             var a = MakePilot(Dice() < 0.65 || here.Count > 3);
-            Tell($"{a.Name} wants to lease a {(a.WantsHangar ? "hangar" : "tie-down")} for ${a.Rent:N0}/day.", 1);
+            if (!Trial || a.WantsHangar) Tell($"{a.Name} wants to lease a {(a.WantsHangar ? "hangar" : "tie-down")} for ${a.Rent:N0}/day.", 1);
         }
         JetMidnight(); PlanDay(first: false);
     }
@@ -222,7 +222,7 @@ public sealed partial class Aerodrome
         return null;
     }
 
-    public string? CantEvict(Pilot p) => Crafts.Exists(c => c.Pilot == p.Id && c.State is not (CraftState.Parked or CraftState.Away)) ? "Their plane is moving just now." : null;
+    public string? CantEvict(Pilot p) => Trial && Ground.Find(p.Home)?.Kind == ThingKind.TieDown ? "This pilot stays for the trial." : Crafts.Exists(c => c.Pilot == p.Id && c.State is not (CraftState.Parked or CraftState.Away)) ? "Their plane is moving just now." : null;
     /// <summary>Ends a lease early, which people hear about.</summary>
     public string? Evict(Pilot p)
     {

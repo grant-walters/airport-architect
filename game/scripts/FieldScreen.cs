@@ -88,12 +88,12 @@ public partial class FieldScreen : Node3D
         if (SlowForRequests && (hold > 0 || A.Asking.Any(t => !t.Planned) || A.Impatient.Any())) return; Speed = steady = Resume; Resume = 0; hold = 0;
     }
 
-    int broken, reminded;
+    int broken; double reminded;
     /// <summary>Slows the clock for a broken plan, and once before the requests for tomorrow leave. Leaving people out takes no clicks, so those never hold the clock up.</summary>
     void MindPlan()
     {
         if (A.PlanBroken != broken) { broken = A.PlanBroken; Sounds.Play(Sound.Refuse); Slow(NoticeSeconds); }
-        if (reminded != A.Day && A.Ticks > 0 && A.Asking.Count(t => t.Planned && t.Deadline < A.Now + RangeTuning.RemindBefore) is > 0 and var n) { reminded = A.Day; Say($"{n} planned {(n == 1 ? "request leaves" : "requests leave")} at {Planner.Clock(A.Asking.First(t => t.Planned).Deadline % 1440)}."); Slow(NoticeSeconds); }
+        if (A.Ticks > 0 && A.Asking.Count(t => t.Planned && t.Deadline != reminded && t.Deadline < A.Now + RangeTuning.RemindBefore) is > 0 and var n) { reminded = A.Asking.First(t => t.Planned).Deadline; Say($"{n} planned {(n == 1 ? "request leaves" : "requests leave")} at {Planner.Clock(A.Asking.First(t => t.Planned).Deadline % 1440)}."); Slow(NoticeSeconds); }
     }
 
     public void Save() => Saves.WriteAirport(slot, Whole());
