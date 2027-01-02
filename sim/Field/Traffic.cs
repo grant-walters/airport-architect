@@ -474,7 +474,7 @@ public sealed partial class Aerodrome
         switch (c.State)
         {
             case CraftState.Pumping:
-                if (c.FuelLeft > 0 && !Lightning && (c.FuelLeft -= Tuning.Tick / Tuning.SecondsPerGameMinute) <= 0) { c.Fueled = true; c.WantsFuel = false; Earn(MoneyKind.Fuel, c.Type.FuelProfit); if (Trips.Find(t => t.Id == c.Trip) is { } t) t.WantsFuel = false; Paid?.Invoke(c.Pos, c.Type.FuelProfit); }
+                if (c.FuelLeft > 0 && !Lightning && (c.FuelLeft -= Tuning.Tick / Tuning.SecondsPerGameMinute) <= 0) { c.Fueled = true; c.WantsFuel = false; Earn(MoneyKind.Fuel, c.Type.FuelProfit); if (Trips.Find(t => t.Id == c.Trip) is { } t) { t.WantsFuel = false; t.Fueled = true; } Paid?.Invoke(c.Pos, c.Type.FuelProfit); }
                 break;
             case CraftState.Holding: c.Speed = 0; if (Ticks % 5 == 0) { if (Trips.Find(t => t.Id == c.Trip) is { AtRunway: 0 } there) there.AtRunway = Now; LineUp(c); if (c.State == CraftState.Holding) NoteWait(c); } break;
             case CraftState.Landing: StepLanding(c); break;
@@ -507,7 +507,7 @@ public sealed partial class Aerodrome
     void TouchDown(Craft c)
     {
         var t = Trips.Find(t => t.Id == c.Trip)!; var m = t.Next!; Handled++; Today.Landings++;
-        Earn(MoneyKind.Landing, c.Type.LandingFee); float pay = c.Type.LandingFee;
+        float pay = LandingPay(t, t.Moves[0].At); if (t.Ranged && t.Visitor) { Today.Visits++; if (t.Best > 0) Today.BestAsked++; if (t.AtBest(t.Moves[0].At)) Today.BestVisits++; } Earn(MoneyKind.Landing, pay);
         if (t.Visitor && t.Nights > 0) { Earn(MoneyKind.VisitorParking, t.Nights * NightFee(t)); pay += t.Nights * NightFee(t); }
         Paid?.Invoke(c.Pos, pay);
         Judge(t, m); m.Done = true; if (Pilots.Find(p => p.Id == t.Pilot) is { } p) p.Flights++;

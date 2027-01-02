@@ -1,6 +1,7 @@
 // Runs whole days without graphics. Usage: dotnet run --project tools/SimRunner -c Release [starter|thoughtful|openbox] [seed] [-v]
 // Or check speed work: fingerprint (must not change, or fingerprint field), bench (should go down), or bench field or bench vehicles for one part.
 // Or the first stage with an automatic player: field [seed] [days] [-v] [-news] [-clear] [-storms]
+// Or the trial of booking inside time ranges, with players of different habits: ranges [starts] [days] [-spots 3] [-goodwill 70]
 // Or how long that stage takes, over many starts: pace [starts] [-clear: no weather] [-storms: thunderstorms too] [-runway: paves the runway before most else]
 // Or a save of an airfield with far more planes than a player can have today, to load in the game: busyfield 200 big.json
 // Or a whole campaign with the automatic player: campaign [seed] [days] [-v]
@@ -13,6 +14,7 @@ if (args.FirstOrDefault() == "field") { FieldRun.Go(args); return; }
 if (args.FirstOrDefault() == "executive") { ExecutiveRun.Go(args); return; }
 if (args.FirstOrDefault() == "tight") { TightRun.Go(args); return; }
 if (args.FirstOrDefault() == "pace") { PaceRun.Go(args); return; }
+if (args.FirstOrDefault() == "ranges") { RangeRun.Go(args); return; }
 if (args.FirstOrDefault() == "campaign") { Campaign(args.Contains("-v"), [.. args.Skip(1).Where(a => a != "-v").Select(int.Parse)]); return; }
 
 string name = args.FirstOrDefault(a => char.IsLetter(a[0])) ?? "starter";

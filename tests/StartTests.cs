@@ -9,7 +9,7 @@ public class StartTests
         Assert.Equal(Scenario.All.Length, Scenario.All.Select(s => s.Id).Distinct().Count());
         foreach (var s in Scenario.All)
         {
-            var a = s.Make("Port Merrow", "PMR", 3, "field"); Assert.Equal(2, a.Stage); Assert.True(a.Money > 1000); Assert.Equal(a.Save(), Aerodrome.Load(a.Save()).Save());
+            var a = s.Make("Port Merrow", "PMR", 3, "field"); Assert.Equal(s.Id is "ranges" or "timetable" ? 1 : 2, a.Stage); Assert.True(a.Money > 1000); Assert.Equal(a.Save(), Aerodrome.Load(a.Save()).Save());
             for (int i = 0; i < 2000; i++) a.Step();
         }
     }

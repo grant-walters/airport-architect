@@ -11,8 +11,18 @@ public sealed record Scenario(string Id, string Name, string About, Func<string,
         new("executive", "Executive stage", "A paved runway, based pilots and a front desk, on the day private jets begin to call.", Aerodrome.NewExecutive),
         new("terminal", "First private terminal", "Jet stands, fuel, a road and money in the bank. Only the private terminal is missing.", FirstTerminal),
         new("busy", "Busy executive airport", "Six days in, with a good terminal and jets every day. Large stands and luxury come next.", Busy),
+        new("ranges", "Trial: time ranges", "A small airfield that is filling up. Pilots give a time range, and you slide flights around to fit one more in.", (n, c, s, t) => SmallField(n, c, s, t, true)),
+        new("timetable", "The same field, today's scheduling", "For comparing: the same airfield and pilots, with fixed times you negotiate.", (n, c, s, t) => SmallField(n, c, s, t, false)),
     ];
     public static Scenario? Get(string id) => Array.Find(All, s => s.Id == id);
+
+    /// <summary>
+    /// The first stage a few days in: based pilots, a clerk who takes their bookings, three tie-downs for visitors and a good name. The sky is clear, so the two ways of booking can be compared.
+    /// </summary>
+    static Aerodrome SmallField(string name, string code, int seed, string title, bool ranges)
+    {
+        var a = Aerodrome.New(name, code, seed, title); a.Ranges = ranges; a.ClearSkies = true; a.FillSmallField(); return a;
+    }
 
     static Aerodrome FirstTerminal(string name, string code, int seed, string title)
     {

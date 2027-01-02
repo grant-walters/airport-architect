@@ -69,6 +69,7 @@ public partial class FieldHud
 
     void Schedule()
     {
+        if (A.Ranges) { BoardWindow(); return; }
         Head("Schedule"); int wide = Wide2; chart = new FieldChart(this, A) { CustomMinimumSize = new(wide - 14, 100) };
         var a = Ui.Button("Today", () => { tomorrow = false; windowKey = ""; Refresh(); }, true); var b = Ui.Button("Tomorrow", () => { tomorrow = true; windowKey = ""; Refresh(); }, true); a.SetPressedNoSignal(!tomorrow); b.SetPressedNoSignal(tomorrow);
         var day = Ui.Button("All 24 hours", () => { fullDay = !fullDay; windowKey = ""; Refresh(); }, true); day.SetPressedNoSignal(fullDay); day.TooltipText = "Show the night too";

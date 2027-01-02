@@ -51,6 +51,7 @@ public sealed partial class Aerodrome
     public string? CantPlace(Thing t, int ignore = 0)
     {
         if (t.Kind == ThingKind.Terminal && (Terminal is { } had && had.Id != ignore || ignore == 0 && HallJob is not null)) return "You can have one terminal for now.";
+        if (Trial && ignore == 0 && t.Kind == ThingKind.TieDown && Ground.Things.Count(o => o.Kind == ThingKind.TieDown && o.Pilot == 0) + Jobs.Count(j => j.Kind == JobKind.Build && j.Thing!.Kind == ThingKind.TieDown) >= RangeTuning.TrialSpots) return "No more tie-downs in this trial.";
         foreach (int c in t.Cells())
         {
             if (t.X < 0 || t.Y < 0 || t.X + t.W > Grounds.W || t.Y + t.H > Grounds.H) return "Outside your land.";

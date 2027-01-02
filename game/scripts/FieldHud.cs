@@ -167,11 +167,11 @@ public partial class FieldHud : CanvasLayer
         for (int i = 0; i < Math.Min(6, alerts.Count); i++)
         {
             int n = i; var a = alerts[i]; string Text() => A.Alerts().ElementAtOrDefault(n)?.Text ?? "";
-            if (a.At is null && a.Craft == 0) left.AddChild(Live(leftLive, Text, 15, a.Bad ? Ui.White : Ui.Soft, true, 300));
-            else { var b = (Button)Ui.LinkText(a.Text, a.Bad ? Ui.White : Ui.Soft, () => { if (A.Alerts().ElementAtOrDefault(n) is { } now) Fly(now.At, now.Craft); }, 300); leftLive.Add(() => { if (Text() is { Length: > 0 } t && b.Text != t) b.Text = t; }); left.AddChild(b); }
+            if (a.At is null && a.Craft == 0 && !a.Plan) left.AddChild(Live(leftLive, Text, 15, a.Bad ? Ui.White : Ui.Soft, true, 300));
+            else { var b = (Button)Ui.LinkText(a.Text, a.Bad ? Ui.White : Ui.Soft, () => { if (A.Alerts().ElementAtOrDefault(n) is { } now) { Fly(now.At, now.Craft); if (now.Plan) Open(FieldWindow.Schedule); } }, 300); leftLive.Add(() => { if (Text() is { Length: > 0 } t && b.Text != t) b.Text = t; }); left.AddChild(b); }
         }
-        left.AddChild(new HSeparator()); { var fold = Fold(A.Stage >= 2 ? "Mission: Regional Airport" : "Mission: Executive Airport", ref hideNext, () => hideNext = !hideNext); fold.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill; left.AddChild(Row(fold, Ui.Text($"{next.Count(r => r.Done)} / {next.Count}", 14, Ui.Soft))); }
-        if (!hideNext) for (int i = 0; i < next.Count; i++)
+        if (!A.Trial) left.AddChild(new HSeparator()); if (!A.Trial) { var fold = Fold(A.Stage >= 2 ? "Mission: Regional Airport" : "Mission: Executive Airport", ref hideNext, () => hideNext = !hideNext); fold.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill; left.AddChild(Row(fold, Ui.Text($"{next.Count(r => r.Done)} / {next.Count}", 14, Ui.Soft))); }
+        if (!hideNext && !A.Trial) for (int i = 0; i < next.Count; i++)
         {   // a box that is ticked or empty, the goal, and how far it is
             int n = i; bool done = next[i].Done; var box = new TextureRect { Texture = Pictures.Icon(done ? "done" : "todo"), CustomMinimumSize = new(17, 17), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, Modulate = done ? Ui.Good : Ui.Soft };
             var goal = Ui.Text(next[i].Text, 15, done ? Ui.Soft : Ui.White); goal.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill; left.AddChild(Row(box, goal, Live(leftLive, () => A.NextStage()[n].Detail, 15, done ? Ui.Good : Ui.Gold)));
@@ -197,10 +197,10 @@ public partial class FieldHud : CanvasLayer
     static string PlaneName(string id) => AircraftType.Get(id).Name;
     void FillRight()
     {
-        var asking = A.Asking.OrderBy(t => t.Deadline).ToList(); string key = $"{DesignKey()}{g.Chosen} {ChosenKey()} " + string.Join(',', asking.Select(t => t.Id)) + "!" + string.Join(',', A.Impatient.Select(t => $"{t.Id} {t.Next!.At}"));
+        var asking = A.Asking.Where(t => !t.Planned).OrderBy(t => t.Deadline).ToList(); string key = $"{PlannedKey()}{DesignKey()}{g.Chosen} {ChosenKey()} " + string.Join(',', asking.Select(t => t.Id)) + "!" + string.Join(',', A.Impatient.Select(t => $"{t.Id} {t.Next!.At}"));
         if (key == rightKey) return;
-        rightKey = key; cards.Clear(); Ui.Clear(right); rightLive.Clear(); FillDesign(); FillChosen(); FillImpatient();
-        if (g.Designing && asking.Count == 0) return;
+        rightKey = key; cards.Clear(); Ui.Clear(right); rightLive.Clear(); FillDesign(); FillChosen(); FillImpatient(); FillPlanned();
+        if ((g.Designing || PlannedKey().Length > 0) && asking.Count == 0) return;
         var count = Ui.Text(asking.Count == 0 ? "No requests" : asking.Count == 1 ? "1 request" : $"{asking.Count} requests", 18, asking.Count == 0 ? Ui.Soft : Ui.Gold); count.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         var bell = Cross(() => { Sounds.RequestPop = !Sounds.RequestPop; rightKey = ""; Refresh(); }, "RequestSound"); bell.Icon = Pictures.Icon(Sounds.RequestPop ? "bell" : "muted"); bell.AddThemeConstantOverride("icon_max_width", 17); bell.Modulate = new(1, 1, 1, Sounds.RequestPop ? 0.85f : 0.5f); bell.TooltipText = Sounds.RequestPop ? "Request sound: on" : "Request sound: off";
         right.AddChild(Row(count, bell));
@@ -210,6 +210,7 @@ public partial class FieldHud : CanvasLayer
     string Moment(double at, double than) => (int)(at / 1440) == (int)(than / 1440) ? Planner.Clock(at % 1440) : A.When(at).Replace("at ", "");
     Control Request(Trip t)
     {
+        if (t.Ranged) return RangedRequest(t);
         var v = Column(326); v.AddThemeConstantOverride("separation", 4);
         var name = Ui.Text(t.Name, 16); name.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill; v.AddChild(Row(name, Live(rightLive, () => $"{Aerodrome.Span(Math.Max(0, t.Deadline - A.Now))} left", 13, Ui.Soft))); double given = t.Deadline - t.Asked; v.AddChild(new Fuse(() => (float)((t.Deadline - A.Now) / given)));
         v.AddChild(Wide($"{(t.Visitor ? "Visitor" : "Local")}  ·  {PlaneName(t.Plane)}  ·  {t.People} {(t.Jet ? t.People == 1 ? "guest" : "guests" : t.People == 1 ? "person" : "people")}", 14, Ui.Soft, 326));
@@ -265,7 +266,7 @@ public partial class FieldHud : CanvasLayer
     /// <summary>The open window in words, or empty.</summary>
     public string Showing => open == FieldWindow.None ? "" : open.ToString().ToLowerInvariant();
     public void Open(FieldWindow w) { open = w; windowKey = ""; confirm = null; tomorrow = false; PickFlight(null); if (g.Designing) g.EndDesign(); if (g.Building) { g.Pick(FieldTool.Select); OpenCategory(""); } moved = false; Refresh(); Ui.Reveal(windowBox, true, new(0, 14), 0.22f, 0, 0.97f); }
-    public bool Close() { bool was = open != FieldWindow.None; open = FieldWindow.None; if (windowBox is not null) Ui.Reveal(windowBox, false, new(0, 10), 0.2f, 0, 0.98f); chart = null; detail = flights = null; PickFlight(null); drafts.Clear(); windowLive.Clear(); return was; }
+    public bool Close() { bool was = open != FieldWindow.None; open = FieldWindow.None; if (windowBox is not null) Ui.Reveal(windowBox, false, new(0, 10), 0.2f, 0, 0.98f); chart = null; Board = null; detail = flights = null; PickFlight(null); drafts.Clear(); windowLive.Clear(); return was; }
     public void CloseRunway() { if (open == FieldWindow.Runway) Close(); }
     public void OpenRunway(Strip s) { runway = s.Id; closeAt = Math.Ceiling(A.Now / 60 + 1) * 60; Open(FieldWindow.Runway); }
     int seenDay; public void DayOver() { seenDay = A.Day - 1; if (open == FieldWindow.None) g.Say($"Day {seenDay} complete."); }
@@ -280,10 +281,10 @@ public partial class FieldHud : CanvasLayer
             FieldWindow.Runway => A.Ground.Strips.Find(s => s.Id == runway) is { } s ? $"{s.Beam}{A.Money > FieldTuning.BeamCost}{s.Closed}{s.Lit}{A.Money > Aerodrome.LightsPrice(s)}{s.ClosedAt(A.Now)}{s.Length}{s.Paved.Sum(p => p)}{A.Jobs.Exists(j => j.Strip == s.Id)}{confirm}{A.Money > A.PavePrice(s).cost}" + string.Join(',', Hit(s).Select(t => $"{t.Id}{t.Next?.At}")) : "", _ => "",
         };
         if (key == windowKey) return;
-        windowKey = key; Ui.Clear(window); windowLive.Clear(); chart = null; detail = flights = null; window.CustomMinimumSize = new(open == FieldWindow.Schedule ? Wide2 : Wd, 0);
+        windowKey = key; Ui.Clear(window); windowLive.Clear(); chart = null; Board = null; detail = flights = null; window.CustomMinimumSize = new(open == FieldWindow.Schedule ? Wide2 : Wd, 0);
         switch (open)
         {
-            case FieldWindow.Welcome: if (A.Stage >= 2) JetWelcome(); else Welcome(); break; case FieldWindow.Help: Help(); break; case FieldWindow.Menu: Menu(); break; case FieldWindow.Schedule: Schedule(); break; case FieldWindow.Pilots: Pilots(); break;
+            case FieldWindow.Welcome: if (A.Stage >= 2) JetWelcome(); else if (A.Ranges) RangeWelcome(); else if (A.Trial) CompareWelcome(); else Welcome(); break; case FieldWindow.Help: Help(); break; case FieldWindow.Menu: Menu(); break; case FieldWindow.Schedule: Schedule(); break; case FieldWindow.Pilots: Pilots(); break;
             case FieldWindow.Builders: Builders(); break; case FieldWindow.Office: Office(); break; case FieldWindow.Money: Money(); break; case FieldWindow.Runway: Runway(); break; case FieldWindow.Next: Next(); break; case FieldWindow.Guests: Guests(); break;
         }
         windowBox.ResetSize(); Callable.From(() =>
@@ -318,8 +319,8 @@ public partial class FieldHud : CanvasLayer
         {
             ("Camera", "Move: WASD or right drag. Zoom: wheel. Turn: Q, E or middle drag"), ("Speed", "Pause: Space. Speed: 1 to 5. 100× only works while nothing is happening. The clock drops to 1× when someone needs you (see Menu)"),
             ("Building", "Menu: B. Rotate: R. Move: M. Remove: X. Undo: Ctrl+Z. Put a tool away: right click. Drag to build a row. Shift + drag draws a straight road or taxiway"), ("Colors", "Green: fits. Yellow: no taxiway or road access yet. Red: doesn't fit. Blue: waiting for builders"),
-            ("Runway", "Click it to pave, light or close it. Planes land and take off from left to right"), ("Schedule", "Drag a flight or request to another time, then ask the pilot. Shift + drag moves both times. Drag a parking bar up or down to switch spots. The further you move it, the lower the chance"),
-            ("Requests", "Gold text shows what matters most to the pilot. Change the other times first"), ("Weather", "Wind grounds small planes. Fog stops landings without a landing beam. Rain spaces landings out. Moving flights out of bad weather is free"),
+            ("Runway", "Click it to pave, light or close it. Planes land and take off from left to right"), ("Schedule", A.Ranges ? "Drag a request onto a tie-down, anywhere in its range. Booked visits slide aside if they can, and can be dragged too. Gold: the best time, which pays more. Drag a new booking back down to take it out. A lock means the visit can't change its time any more" : "Drag a flight or request to another time, then ask the pilot. Shift + drag moves both times. Drag a parking bar up or down to switch spots. The further you move it, the lower the chance"),
+            ("Requests", A.Ranges ? "Requests for tomorrow come in the afternoon and wait until 20:00. Those who don't fit leave without hard feelings" : "Gold text shows what matters most to the pilot. Change the other times first"), ("Weather", "Wind grounds small planes. Fog stops landings without a landing beam. Rain spaces landings out. Moving flights out of bad weather is free"),
             ("Goodwill", "Rises with flights on time. Drops with ignored requests, long waits on the ground, circling for a free spot and cancelled flights"), ("Night", "No flights after dusk without runway lights"),
         }) window.AddChild(Row(Wide(a, 15, Ui.Gold, 130), Wide(b, 15, Ui.White, Wd - 140)));
         Line("This game was created by AI.", Ui.Soft, 13);

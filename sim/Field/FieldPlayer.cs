@@ -7,6 +7,8 @@ namespace AirportSim;
 public sealed class FieldPlayer(Aerodrome a, bool careful = true, bool builds = true, bool runwayFirst = false)
 {
     public readonly List<string> Log = [], Refused = [];
+    /// <summary>Whether it gives free places to people on the waiting list.</summary>
+    public bool Leases = true;
     /// <summary>Days on which each step of the plan was ordered.</summary>
     int step; double last = double.MinValue;
 
@@ -20,7 +22,7 @@ public sealed class FieldPlayer(Aerodrome a, bool careful = true, bool builds = 
             if (!careful) { if (a.Approve(t) is not null) a.Decline(t); continue; }
             if (a.Clashes(t).Count == 0) a.Approve(t); else if (a.NearestFree(t) is { } o && a.Chance(t, o.First, o.Second) >= 0.7) a.Propose(t, o.First, o.Second); else { Refused.Add(a.Clashes(t)[0]); a.Decline(t); }
         }
-        foreach (var home in a.FreeHomes.ToList())
+        if (Leases) foreach (var home in a.FreeHomes.ToList())
         {   // keeps three tie-downs for visitors
             if (home.Kind == ThingKind.TieDown && a.FreeHomes.Count(h => h.Kind == ThingKind.TieDown) <= (a.Day < 3 ? 2 : 3)) continue;
             var p = a.Waiting.Where(p => a.CantLease(p, home) is null && (home.Kind == ThingKind.TieDown || p.WantsHangar)).MaxBy(p => p.Rent + p.Keen * 60);

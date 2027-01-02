@@ -68,7 +68,7 @@ public sealed partial class Aerodrome
     [JsonIgnore] public IEnumerable<Trip> Asking => Trips.Where(t => t.State == TripState.Asking);
 
     /// <summary>What a request brings in if it goes ahead, without repeats.</summary>
-    public float Worth(Trip t) => t.Type.LandingFee + (t.WantsFuel ? t.Type.FuelProfit : 0) + (t.Visitor ? t.Nights * NightFee(t) : 0);
+    public float Worth(Trip t) => LandingPay(t, t.Moves[0].At) + (t.WantsFuel ? t.Type.FuelProfit : 0) + (t.Visitor ? t.Nights * NightFee(t) : 0);
 
     // ---- Who wants to fly today ----
 
@@ -76,19 +76,28 @@ public sealed partial class Aerodrome
     {
         double midnight = Math.Floor(Now / 1440) * 1440;
         foreach (var p in Locals) PlanPilot(p, midnight, first);
-        float busy = FieldTuning.VisitorsPerDay * (0.4f + Goodwill * 0.012f) * (Weekend ? FieldTuning.WeekendFactor : 1);
+        float busy = VisitorsToday();
         int visitors = (int)busy + (Dice() < busy % 1 ? 1 : 0);
         for (int i = 0; i < visitors; i++)
         {
             double land = midnight + FlyingTime(FieldTuning.Dawn + 45, FieldTuning.Dusk - 90);
-            int stay = Dice() < 0.22 ? 1440 * (1 + Dice(2)) + (int)Between(-240, 120) : 45 + Dice(20) * 10;
+            int stay = StayFor();
+            if (Ranges && stay > RangeTuning.StayMost) land = LandsForNight(midnight, stay);
             // Most ask on the day, an hour or three before. Some ask the evening before, so the next day starts with something in it.
-            bool ahead = Dice() < 0.25; if (ahead) land += 1440;
-            double ask = ahead ? midnight + 16 * 60 + Dice() * 240 : AskAt(midnight, land);
-            if (ask > Now && land > ask + 30) Coming.Add((ask, true, 0, (int)land, stay));
+            bool ahead = Dice() < (Ranges ? RangeTuning.PlannedShare : 0.25); if (ahead) land += 1440;
+            double ask = ahead ? Ranges ? midnight + RangeTuning.PlannedFrom + Dice() * (RangeTuning.PlannedTo - RangeTuning.PlannedFrom) : midnight + 16 * 60 + Dice() * 240 : AskAt(midnight, land, true);
+            int hurry = 0; if (Ranges && !ahead && Dice() < RangeTuning.DropInShare) { hurry = InAHurry; ask = Math.Min(land, midnight + FieldTuning.Dusk - RangeTuning.DropInTo - RangeTuning.DropInStayMost); land = ask + RangeTuning.DropInFrom + 5; stay = RangeTuning.DropInStay + Dice((RangeTuning.DropInStayMost - RangeTuning.DropInStay) / 10 + 1) * 10; }
+            if (ask > Now && land > ask + (hurry == 0 ? 30 : 0)) Coming.Add((ask, true, hurry, (int)land, stay));
         }
         PlanJets(midnight);
     }
+
+    float VisitorsToday() => FieldTuning.VisitorsPerDay * (0.4f + Goodwill * 0.012f) * (Weekend ? FieldTuning.WeekendFactor : 1) * (Ranges ? (float)RangeTuning.Visitors : 1);
+    int StayFor() => Dice() < (Ranges ? RangeTuning.OvernightShare : 0.22) ? Ranges ? RangeTuning.NightLeast + Dice((RangeTuning.NightMost - RangeTuning.NightLeast) / 10 + 1) * 10 : 1440 * (1 + Dice(2)) + (int)Between(-240, 120) : Ranges ? RangeTuning.StayLeast + Dice((RangeTuning.StayMost - RangeTuning.StayLeast) / 10 + 1) * 10 : 45 + Dice(20) * 10;
+    /// <summary>When somebody who sleeps over lands: late enough to leave after dawn.</summary>
+    double LandsForNight(double midnight, int stay) => midnight + Between(FieldTuning.Dawn + 1440 - stay + 15, FieldTuning.Dusk - 40);
+    /// <summary>Stands in the list of coming requests in place of a pilot's number, for a visitor who is in the air nearby.</summary>
+    const int InAHurry = -1;
 
     void PlanPilot(Pilot p, double midnight, bool first)
     {
@@ -107,9 +116,9 @@ public sealed partial class Aerodrome
     }
 
     /// <summary>When someone asks for a flight later that day: one to three hours before. Early flights are asked for all through the morning, not all at six.</summary>
-    double AskAt(double midnight, double fly)
+    double AskAt(double midnight, double fly, bool visitor = false)
     {
-        double open = midnight + 6 * 60 + 5, ask = fly - Between(FieldTuning.AskLeast, FieldTuning.AskMost);
+        double open = midnight + 6 * 60 + 5, ask = fly - (visitor && Ranges ? Between(RangeTuning.AskLeast, RangeTuning.AskMost) : Between(FieldTuning.AskLeast, FieldTuning.AskMost));
         return ask >= open ? ask : open + Dice() * Math.Max(5, Math.Min(150, fly - 50 - open));
     }
 
@@ -122,25 +131,33 @@ public sealed partial class Aerodrome
 
     void StepRequests()
     {
+        if (Ranges) StepLateCalls();
         for (int i = Coming.Count - 1; i >= 0; i--)
         {
-            var c = Coming[i]; if (c.at > Now || Now < LastAsked + FieldTuning.AskApart && c.first > Now + 50) continue;      // one after the other, not all at once
+            var c = Coming[i]; if (c.at > Now || !Ranges && Now < LastAsked + FieldTuning.AskApart && c.first > Now + 50) continue;      // one after the other, not all at once
             Coming.RemoveAt(i);
-            if (c.visitor) Ask(null, c.first, c.stay);
+            if (c.visitor) Ask(null, c.first, c.stay, c.pilot == InAHurry);
             else if (Pilots.Find(p => p.Id == c.pilot) is { Home: not 0 } p && Crafts.Exists(x => x.Pilot == p.Id && x.State is CraftState.Parked or CraftState.Away) && !Trips.Exists(t => t.Pilot == p.Id && t.State != TripState.Over && t.Moves[^1].At + 40 > c.first && t.Moves[0].At < c.first + c.stay)) Ask(p, c.first, c.stay);
         }
         if (Ticks % 50 == 0) BreakSilence();
         foreach (var t in Asking.ToList())
         {
+            if (t.Ranged && CanStart(t).from is var soonest && soonest > t.Moves[0].At) { double by = soonest - t.Moves[0].At; foreach (var m in t.Moves) m.At += by; }      // the time shown moves on with the clock
             if (Desk(t)) continue;
             if (Now < t.Deadline) continue;
+            if (t.Ranged && t.Visitor) { End(t); Today.Declined++; continue; }      // one who didn't fit just goes elsewhere
             End(t); Today.Ignored++; Please(t, FieldTuning.Ignored);
             Tell($"{t.Name} never got an answer and gave up.", -1);
         }
     }
 
     /// <summary>The front desk takes a request that clashes with nothing, if it may.</summary>
-    bool Desk(Trip t) { if (!Clerk || !(t.Jet ? AutoJets : t.Visitor ? AutoVisitors : AutoLocals) || Clashes(t).Count > 0) return false; if (Approve(t) is null) DeskBooked?.Invoke(t); return true; }
+    bool Desk(Trip t)
+    {
+        if (!Clerk || !(t.Jet ? AutoJets : t.Visitor ? AutoVisitors : AutoLocals)) return false;
+        if (t.Ranged) { if (t.TakenOut || OneDrag(t, false, clear: true) is not { } way || Carry(way) is not null) return false; DeskBooked?.Invoke(t); return true; }
+        if (Clashes(t).Count > 0) return false; if (Approve(t) is null) DeskBooked?.Invoke(t); return true;
+    }
     /// <summary>Called for each flight the front desk takes by itself, so that the player can be told.</summary>
     [JsonIgnore] public Action<Trip>? DeskBooked;
 
@@ -148,7 +165,7 @@ public sealed partial class Aerodrome
     void BreakSilence()
     {
         if (Minute < FieldTuning.Dawn || Minute > FieldTuning.Dusk - 150) { LastAsked = Math.Max(LastAsked, Now - FieldTuning.QuietAtMost / 2); return; }
-        if (Now < LastAsked + FieldTuning.QuietAtMost || Asking.Any()) return;
+        if (Now < LastAsked + FieldTuning.QuietAtMost || Asking.Any(t => !t.Planned)) return;
         double first = Round(Now + Between(45, 80)); int stay = 40 + Dice(5) * 10; if (WeatherAt(first) is { Kind: not SkyKind.Rain } sky) first = Round(sky.To + 5); if (WeatherAt(first + stay) is { Kind: not SkyKind.Rain } late) stay = (int)(late.To + 5 - first); double latest = Math.Floor(Now / 1440) * 1440 + FieldTuning.Dusk - 25; if (first + stay > latest) return;
         var home = Locals.Where(p => !p.Jet && Crafts.Exists(c => c.Pilot == p.Id && c.State == CraftState.Parked) && !Trips.Exists(t => t.Pilot == p.Id && t.State != TripState.Over && t.Moves[0].At < first + stay + 60)).OrderByDescending(p => p.Keen).ToList();
         bool visit = Ground.Things.Exists(s => s.Kind == ThingKind.TieDown && !Going(s) && s.Pilot == 0 && Ground.Lacks(s) is null && !Trips.Exists(o => o.State == TripState.Booked && o.Spot == s.Id && o.Moves[0].At - 10 < first + stay && first < o.Moves[^1].At + 20));
@@ -158,11 +175,11 @@ public sealed partial class Aerodrome
     /// <summary>How long someone waits for an answer to a flight this many minutes away.</summary>
     static double AnswerTime(double until, double least) => Math.Clamp(until * FieldTuning.AnswerShare, least, FieldTuning.AnswerMost);
 
-    void Ask(Pilot? p, double first, int stay)
+    void Ask(Pilot? p, double first, int stay, bool hurry = false)
     {
         LastAsked = Now;
         first = Round(first); double second = Round(first + stay);
-        var t = new Trip { Id = NextId++, Asked = Now, State = TripState.Asking };
+        var t = new Trip { Id = NextId++, Asked = Now, State = TripState.Asking, DropIn = hurry };
         if (p is null)
         {
             t.Name = NewName(); t.Plane = AnyPlane(x => x.Visitor); t.Paint = Dice(300); t.Flex = 10 + Dice(10) * 6; t.WantsFuel = Dice() < 0.55; t.People = 1 + Dice(t.Plane == "guzzy-127" ? 3 : 7);
@@ -175,7 +192,7 @@ public sealed partial class Aerodrome
         t.Limit = FieldTuning.MoveSure + Dice() * (FieldTuning.MoveNever - FieldTuning.MoveSure); t.Ahead = first - Now > 5 * 60;
         t.Deadline = Now + AnswerTime(first - Now, FieldTuning.AnswerLeast); double cares = Dice(); if (t.Days == 1 && cares < 3 * FieldTuning.CareShare) t.Care = (Care)(1 + (int)(cares / FieldTuning.CareShare));
         t.Moves.Add(new Slot { Landing = p is null, At = first }); t.Moves.Add(new Slot { Landing = p is not null, At = second });
-        Measure(t); Trips.Add(t); Today.Requests++;
+        GiveRange(t); Measure(t); Trips.Add(t); Today.Requests++;
     }
 
     // ---- The timetable ----
@@ -322,6 +339,7 @@ public sealed partial class Aerodrome
             for (int d = 0; d <= 600; d += FieldTuning.SlotStep) if (b + d >= after && Clash(t, t.Moves[^1], b + d) is null && (d == 0 || MakeRoom(t, b + d + Unsure(t), false, tight: false) is null)) return t.Moves.Count < 2 ? new(b + d, b + d) : new(a, b + d);
             return null;
         }
+        if (t.Ranged) { for (double x = Math.Max(Round(after), CanStart(t).from); x <= t.Late; x += FieldTuning.SlotStep) if (Clash(t, t.Moves[0], x) is null && Clash(t, t.Moves[1], x + t.Length) is null && (!t.Visitor || FreeSpot(t, x, x + t.Length) is not null)) return new(x, x + t.Length); return null; }
         for (int d = 0; d <= FieldTuning.OfferWithin; d += FieldTuning.SlotStep)
             foreach (int s in d == 0 ? new[] { 0 } : [d, -d])
             {
@@ -353,14 +371,14 @@ public sealed partial class Aerodrome
     /// <summary>How likely they are to say yes, from 0 to 1. A few minutes is always fine, and further is less and less likely. What they answered before counts.</summary>
     public double Chance(Trip t, double first, double second)
     {
-        if (t.MovingIn) return 1;
+        if (t.MovingIn) return 1; if (t.Ranged) return InRange(t, first, second) ? 1 : 0;
         double f = Shift(t, first, second); return f <= t.AgreedTo ? 1 : f >= t.Refused ? 0 : (t.Refused - f) / (t.Refused - t.AgreedTo);
     }
 
     /// <summary>Why these times can't even be asked about, or null. Meeting another flight on the runway is allowed: one of the two will wait.</summary>
     public string? CantPropose(Trip t, double first, double second)
     {
-        if (t.State == TripState.Over) return "That flight is over.";
+        if (t.State == TripState.Over) return "That flight is over."; if (t.Ranged && !t.Moves[0].Done && !InRange(t, first, second)) return t.State == TripState.Booked && Fixed(t) ? $"{t.Name} can't change the time any more." : $"{t.Name} can only {(t.Visitor ? "land" : "take off")} between {Planner.Clock(t.Early % 1440)} and {Planner.Clock(t.Late % 1440)}.";
         if (t.Next is not { } next || next.Started) return $"{t.Name} is under way already.";
         if (t.State == TripState.Booked && t.Noes >= FieldTuning.MostNoes) return $"{t.Name} has said no twice and won't move again.";
         bool two = t.Moves.Count > 1, firstFlown = t.Moves[0].Done; double soonest = firstFlown ? second : first;
@@ -389,14 +407,14 @@ public sealed partial class Aerodrome
         if (CantPropose(t, first, second) is { } why) return (false, why);
         double f = Shift(t, first, second); bool booked = t.State == TripState.Booked; if (t.Limit < 0) t.Limit = FieldTuning.MoveSure + Dice() * (FieldTuning.MoveNever - FieldTuning.MoveSure);
         string what = Planner.Clock((t.Moves[0].Done || first == t.Moves[0].At ? second : first) % 1440);
-        if (!t.MovingIn && f > t.Limit)
+        if (!t.MovingIn && !t.Ranged && f > t.Limit)
         {
             t.Refused = Math.Min(t.Refused, f); t.Noes++;
             if (booked) return (false, $"{t.Name} says no to {what} and keeps the time you promised.");
             if (t.Noes < FieldTuning.MostNoes) return (false, $"{t.Name} can't do {what}. You can suggest one more time.");
             End(t); Today.Declined++; return (false, $"{t.Name} can't do {what} either, and will try elsewhere.");
         }
-        t.AgreedTo = Math.Max(t.AgreedTo, f); bool soon = booked && ShortNotice(t) && Excuse(t) is (0, 0);
+        t.AgreedTo = Math.Max(t.AgreedTo, f); bool soon = booked && !t.Ranged && ShortNotice(t) && Excuse(t) is (0, 0);
         foreach (var (m, at) in new[] { (t.Moves[0], first), (t.Moves[^1], second) }) if (!m.Done && m.At != at) { m.Wanted ??= m.At; Agreed(t, m, at); m.At = at; }
         if (!booked) return Approve(t) is { } no ? (false, no) : (true, $"{t.Name} says yes to {what}.");
         if (soon) Please(t, FieldTuning.BrokenPromise / 2);

@@ -10,6 +10,8 @@ public enum MoneyKind { Landing, Fuel, VisitorParking, Rent, Wages, Upkeep, Buil
 public sealed class DayBook
 {
     public int Day, Landings, Takeoffs, Requests, Declined, Ignored; public float Goodwill;
+    /// <summary>Visitors who landed, and how many of them at their best time. Counted in the trial of time ranges, which sums the day up in the evening.</summary>
+    public int Visits, BestVisits, BestAsked; public bool Summed;
     public float[] Sums = new float[Enum.GetValues<MoneyKind>().Length];
     [JsonIgnore] public float Running => Sums[..(int)MoneyKind.Building].Sum();
     [JsonIgnore] public float Total => Sums.Sum();
@@ -168,7 +170,7 @@ public sealed partial class Aerodrome
         {   // people already in a tie-down ask for a hangar first
             var here = Locals.Where(p => !p.WantsHangar && p.Keen > 0.6f && Ground.Find(p.Home)?.Kind == ThingKind.TieDown).ToList();
             var a = MakePilot(Dice() < 0.65 || here.Count > 3);
-            Tell($"{a.Name} wants to lease a {(a.WantsHangar ? "hangar" : "tie-down")} for ${a.Rent:N0}/day.", 1);
+            if (!Trial || a.WantsHangar) Tell($"{a.Name} wants to lease a {(a.WantsHangar ? "hangar" : "tie-down")} for ${a.Rent:N0}/day.", 1);
         }
         JetMidnight(); PlanDay(first: false);
     }
@@ -195,7 +197,7 @@ public sealed partial class Aerodrome
     /// <summary>Null if this pilot can have this place, or why not.</summary>
     public string? CantLease(Pilot p, Thing home)
     {
-        if (Going(home)) return "It's being removed.";
+        if (Going(home)) return "It's being removed."; if (Trial && home.Kind == ThingKind.TieDown) return "Kept for visitors in this trial.";
         if (CantLeaseJet(p, home, out string? jet)) return jet;
         if (home.Pilot != 0) return "Someone else leases it.";
         if (p.WantsHangar && home.Kind != ThingKind.Hangar) return $"{p.Name} wants a hangar.";
@@ -220,7 +222,7 @@ public sealed partial class Aerodrome
         return null;
     }
 
-    public string? CantEvict(Pilot p) => Crafts.Exists(c => c.Pilot == p.Id && c.State is not (CraftState.Parked or CraftState.Away)) ? "Their plane is moving just now." : null;
+    public string? CantEvict(Pilot p) => Trial && Ground.Find(p.Home)?.Kind == ThingKind.TieDown ? "This pilot stays for the trial." : Crafts.Exists(c => c.Pilot == p.Id && c.State is not (CraftState.Parked or CraftState.Away)) ? "Their plane is moving just now." : null;
     /// <summary>Ends a lease early, which people hear about.</summary>
     public string? Evict(Pilot p)
     {
@@ -271,13 +273,16 @@ public sealed partial class Aerodrome
     sealed record Header(string Name, string Code, string Title, int Day, string Mode);
     sealed record File(int Version, Header Career, Aerodrome Field);
     public const int SaveVersion = 5;
-    public string Save() => JsonSerializer.Serialize(new File(SaveVersion, new(Name, Code, Title, Day, "Airfield"), this), Json);
+    /// <summary>Added to the number of airports that book inside time ranges, a trial. Builds without it refuse them, instead of quietly turning them into ordinary ones.</summary>
+    public const int RangeVersions = 2000;
+    public string Save() => JsonSerializer.Serialize(new File(SaveVersion + (Ranges ? RangeVersions : 0), new(Name, Code, Title, Day, "Airfield"), this), Json);
     public static bool IsField(string json) { using var d = JsonDocument.Parse(json); return d.RootElement.TryGetProperty("Field", out _); }
     public static Aerodrome Load(string json)
     {
         // The trial of directing planes live keeps its airports in the same folder. Opened here, they would lose that.
         using (var d = JsonDocument.Parse(json)) if (d.RootElement.TryGetProperty("Field", out var field) && field.TryGetProperty("Live", out var live) && live.ValueKind == JsonValueKind.True) throw new InvalidDataException("This airport belongs to the live directing trial. Open it there.");
         var f = JsonSerializer.Deserialize<File>(SaveFile.Renamed(json), Json) ?? throw new InvalidDataException("The save is empty.");
+        if (f.Field.Ranges && f.Version > RangeVersions) f = f with { Version = f.Version - RangeVersions };
         if (f.Version > SaveVersion) throw new InvalidDataException("This airport was saved by a newer version of the game.");
         foreach (var t in f.Field.Trips.Where(t => t.State != TripState.Over)) f.Field.Measure(t);      // older saves know less about each flight
         if (f.Version < 2) foreach (var p in f.Field.Pilots.Where(p => !p.Jet)) p.Rent = MathF.Round(p.Rent * (p.WantsHangar ? 2 : 1.4f));       // rents were lower before build 9
